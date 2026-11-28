@@ -1258,7 +1258,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                         qtdMinhaOficina,
                                         () => Navigator.push(
                                           context,
-                                          MaterialPageRoute(builder: (_) => TelaOficina(usuarioLogado: widget.usuarioLogado, modoIndividual: true)),
+                                          MaterialPageRoute(builder: (_) => TelaOficina(usuarioLogado: widget.usuarioLogado)),
                                         ).then((_) => _sincronizar()),
                                       ),
                                     ),
@@ -1272,7 +1272,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                         qtdOficinaGeral,
                                         () => Navigator.push(
                                           context,
-                                          MaterialPageRoute(builder: (_) => TelaOficina(usuarioLogado: widget.usuarioLogado, modoIndividual: false)),
+                                          MaterialPageRoute(builder: (_) => TelaOficina(usuarioLogado: widget.usuarioLogado)),
                                         ).then((_) => _sincronizar()),
                                       ),
                                     ),

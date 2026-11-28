@@ -85,6 +85,12 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
       final tec = os.tecnicoDesignado.trim().toLowerCase().replaceAll('@', '');
       if (tec.isEmpty) return false;
       final st = os.status.trim().toLowerCase();
+      if (st == 'concluída' || st == 'concluida' || st == 'faturada' ||
+          st.contains('escritório') || st.contains('escritorio') ||
+          st == 'aguardando orçamento' || st.contains('bancada')) {
+        return false;
+      }
+      final st = os.status.trim().toLowerCase();
       if (st == 'concluída' || st == 'concluida' || st == 'faturada' || st.contains('escritório') || st.contains('escritorio') || st == 'aguardando orçamento') {
         return false;
       }

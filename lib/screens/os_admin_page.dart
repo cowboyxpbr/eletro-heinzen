@@ -474,12 +474,14 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                               'cliente': os.cliente,
                               'telefone': os.telefone,
                               'endereco': os.endereco,
-                              'descricao': "[OS-] \nLaudo: \nDespacho: ",
+                              'descricao': "[OS-${os.numeroOS}] ${os.descricaoProblema}\nLaudo: ${os.observacaoTecnico ?? ''}\nDespacho: $motivo",
                               'tecnico': tecnicoSel,
                               'valor': 0.0,
                               'faturado': false,
                               'data': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
                             });
+                          } catch (_) {}
+                        });
                           } catch (_) {}
                         }
 

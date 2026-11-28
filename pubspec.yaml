@@ -1,7 +1,7 @@
 name: eletro_heinzen
 description: "App de Campo e Faturamento - Eletro Heinzen"
 publish_to: "none"
-version: 1.0.1+2
+version: 1.0.1+3
 
 environment:
   sdk: ">=3.0.0 <4.0.0"

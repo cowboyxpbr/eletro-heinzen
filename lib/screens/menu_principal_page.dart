@@ -1163,7 +1163,8 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                           final meuLogin = widget.usuarioLogado.usuario.trim().toLowerCase().replaceAll('@', '');
                           final meuNome = widget.usuarioLogado.nome.trim().toLowerCase();
 
-                          int qtdOficina = 0;
+                          int qtdOficinaGeral = 0;
+                          int qtdMinhaOficina = 0;
                           int qtdRua = 0;
                           for (var o in todasOS) {
                             final st = (o['status'] ?? '').toString().trim().toLowerCase();
@@ -1171,11 +1172,13 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                             final bool ehMeu = tec == meuLogin || tec == meuNome;
 
                             if (st == 'em reparo de bancada' || st.contains('bancada') || st.contains('oficina')) {
-                              if (temAcessoAdmin || ehMeu) qtdOficina++;
+                              qtdOficinaGeral++;
+                              if (ehMeu) qtdMinhaOficina++;
                             } else if (st == 'pendente' || st == 'em andamento') {
                               if (ehMeu) qtdRua++;
                             }
                           }
+                          final qtdOficina = temAcessoAdmin ? qtdOficinaGeral : qtdMinhaOficina;
 
                           return ListView(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -1243,6 +1246,38 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                   ),
                                 ),
                               ] else ...[
+                                _tituloSecao("OFICINA & BANCADA"),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _cardCompactoComBadge(
+                                        "Minha Oficina",
+                                        "Minha Bancada",
+                                        Icons.build_circle_rounded,
+                                        Colors.orangeAccent,
+                                        qtdMinhaOficina,
+                                        () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(builder: (_) => TelaOficina(usuarioLogado: widget.usuarioLogado, modoIndividual: true)),
+                                        ).then((_) => _sincronizar()),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: _cardCompactoComBadge(
+                                        "Oficina Geral",
+                                        "Supervisão & Todos",
+                                        Icons.precision_manufacturing_rounded,
+                                        corCianoEletrico,
+                                        qtdOficinaGeral,
+                                        () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(builder: (_) => TelaOficina(usuarioLogado: widget.usuarioLogado, modoIndividual: false)),
+                                        ).then((_) => _sincronizar()),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                                 _tituloSecao("OPERAÇÃO & FATURAMENTO"),
                                 Row(
                                   children: [
@@ -1260,16 +1295,15 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
-                                      child: _cardCompactoComBadge(
-                                        "Oficina",
-                                        "Bancada Geral",
-                                        Icons.build_circle_rounded,
-                                        Colors.orangeAccent,
-                                        qtdOficina,
+                                      child: _cardCompacto(
+                                        "Ordens de Serviço",
+                                        "Despacho & Gestão",
+                                        Icons.assignment_rounded,
+                                        corAmareloSuave,
                                         () => Navigator.push(
                                           context,
-                                          MaterialPageRoute(builder: (_) => TelaOficina(usuarioLogado: widget.usuarioLogado)),
-                                        ).then((_) => _sincronizar()),
+                                          MaterialPageRoute(builder: (_) => const TelaOSAdmin()),
+                                        ),
                                       ),
                                     ),
                                   ],

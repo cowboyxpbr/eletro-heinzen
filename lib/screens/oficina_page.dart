@@ -6,7 +6,13 @@ import 'os_admin_page.dart';
 
 class TelaOficina extends StatefulWidget {
   final UsuarioApp usuarioLogado;
-  const TelaOficina({super.key, required this.usuarioLogado});
+  final bool modoIndividual;
+
+  const TelaOficina({
+    super.key,
+    required this.usuarioLogado,
+    this.modoIndividual = false,
+  });
 
   @override
   State<TelaOficina> createState() => _TelaOficinaState();
@@ -26,7 +32,12 @@ class _TelaOficinaState extends State<TelaOficina> {
         .from('ordens_servico')
         .stream(primaryKey: ['id'])
         .order('id', ascending: false);
-    _carregarTecnicos();
+
+    if (widget.modoIndividual) {
+      _filtroTecnico = widget.usuarioLogado.nome;
+    } else {
+      _carregarTecnicos();
+    }
   }
 
   Future<void> _carregarTecnicos() async {
@@ -115,10 +126,12 @@ class _TelaOficinaState extends State<TelaOficina> {
 
   @override
   Widget build(BuildContext context) {
+    final titulo = widget.modoIndividual ? 'Minha Bancada (Oficina)' : 'Gestão da Oficina (Geral)';
+
     return Scaffold(
       body: Column(
         children: [
-          const BannerOSPrime(subtituloTela: 'Gestão da Oficina (Geral)', exibirBotaoVoltar: true),
+          BannerOSPrime(subtituloTela: titulo, exibirBotaoVoltar: true),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
             child: SingleChildScrollView(
@@ -128,10 +141,12 @@ class _TelaOficinaState extends State<TelaOficina> {
                   _chipStatus('Bancada', '🛠️ Em Bancada', Colors.orangeAccent),
                   const SizedBox(width: 6),
                   _chipStatus('Executadas', '🟢 Executadas', corVerdeWhats),
-                  const SizedBox(width: 6),
-                  _chipStatus('AEnviar', '📋 A Enviar p/ Oficina', Colors.amberAccent),
-                  const SizedBox(width: 6),
-                  _chipStatus('Todas', 'Todas', corCianoEletrico),
+                  if (!widget.modoIndividual) ...[
+                    const SizedBox(width: 6),
+                    _chipStatus('AEnviar', '📋 A Enviar p/ Oficina', Colors.amberAccent),
+                    const SizedBox(width: 6),
+                    _chipStatus('Todas', 'Todas', corCianoEletrico),
+                  ],
                 ],
               ),
             ),
@@ -140,29 +155,31 @@ class _TelaOficinaState extends State<TelaOficina> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Row(
               children: [
-                Expanded(
-                  flex: 5,
-                  child: DropdownButtonFormField<String>(
-                    value: _filtroTecnico,
-                    dropdownColor: corCardFundo,
-                    decoration: const InputDecoration(
-                      labelText: 'Funcionário',
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                if (!widget.modoIndividual) ...[
+                  Expanded(
+                    flex: 5,
+                    child: DropdownButtonFormField<String>(
+                      value: _filtroTecnico,
+                      dropdownColor: corCardFundo,
+                      decoration: const InputDecoration(
+                        labelText: 'Funcionário',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      ),
+                      items: [
+                        const DropdownMenuItem(value: 'Todos', child: Text('Todos', style: TextStyle(fontSize: 12))),
+                        ..._tecnicos.map((t) => DropdownMenuItem(value: t.nome, child: Text(t.nome, style: const TextStyle(fontSize: 12)))),
+                      ],
+                      onChanged: (v) => setState(() => _filtroTecnico = v ?? 'Todos'),
                     ),
-                    items: [
-                      const DropdownMenuItem(value: 'Todos', child: Text('Todos', style: TextStyle(fontSize: 12))),
-                      ..._tecnicos.map((t) => DropdownMenuItem(value: t.nome, child: Text(t.nome, style: const TextStyle(fontSize: 12)))),
-                    ],
-                    onChanged: (v) => setState(() => _filtroTecnico = v ?? 'Todos'),
                   ),
-                ),
-                const SizedBox(width: 8),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   flex: 5,
                   child: TextField(
                     decoration: const InputDecoration(
-                      hintText: 'Buscar O.S...',
+                      hintText: 'Buscar O.S, cliente...',
                       prefixIcon: Icon(Icons.search, size: 16, color: corCianoEletrico),
                       isDense: true,
                       contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -178,11 +195,19 @@ class _TelaOficinaState extends State<TelaOficina> {
               stream: _stream,
               builder: (context, snap) {
                 final todos = (snap.data ?? []).map((m) => OrdemServico.fromMap(m)).toList();
+                final meuNome = widget.usuarioLogado.nome.trim().toLowerCase();
+                final meuUser = widget.usuarioLogado.usuario.trim().toLowerCase().replaceAll('@', '');
+
                 final filtrados = todos.where((os) {
                   final st = os.status.trim().toLowerCase();
-                  final tec = os.tecnicoDesignado.trim().toLowerCase();
+                  final tec = os.tecnicoDesignado.trim().toLowerCase().replaceAll('@', '');
 
-                  if (_filtroTecnico != 'Todos' && tec != _filtroTecnico.toLowerCase()) return false;
+                  if (widget.modoIndividual) {
+                    final bool ehMeu = (tec == meuUser || tec == meuNome);
+                    if (!ehMeu) return false;
+                  } else {
+                    if (_filtroTecnico != 'Todos' && tec != _filtroTecnico.toLowerCase()) return false;
+                  }
 
                   if (_filtroStatus == 'Bancada') {
                     if (st != 'em reparo de bancada' && !st.contains('bancada')) return false;

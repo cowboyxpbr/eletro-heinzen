@@ -84,6 +84,10 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
     return lista.where((os) {
       final tec = os.tecnicoDesignado.trim().toLowerCase().replaceAll('@', '');
       if (tec.isEmpty) return false;
+      final st = os.status.trim().toLowerCase();
+      if (st == 'concluída' || st == 'concluida' || st == 'faturada' || st.contains('escritório') || st.contains('escritorio') || st == 'aguardando orçamento') {
+        return false;
+      }
       return tec == meuLogin || tec == meuNome || (meuPrimeiroNome.isNotEmpty && tec == meuPrimeiroNome);
     }).toList();
   }
@@ -931,7 +935,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                     style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
                                     icon: const Icon(Icons.build_circle_rounded, size: 16),
                                     label: const Text('Concluir Reparo e Enviar ao Escritório', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                    onPressed: () => _modalConcluirBancadaFuncionario(os),
+                                    onPressed: () => null,
                                   ),
                                 ),
 

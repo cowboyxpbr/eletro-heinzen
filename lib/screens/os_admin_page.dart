@@ -63,7 +63,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
   late final Stream<List<Map<String, dynamic>>> _stream;
   List<OrdemServico> _offlineOS = [];
   List<UsuarioApp> _tecnicos = [];
-  String _filtroStatus = 'Todas';
+  String _filtroStatus = 'Pendente';
   String _filtroPesquisa = '';
   bool _mostrarBusca = false;
 
@@ -468,7 +468,19 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                         } else if (destinoEscolhido == 'Rua') {
                           novoStatus = 'Em Andamento';
                         } else if (destinoEscolhido == 'Faturamento') {
-                          novoStatus = 'Concluída';
+                          novoStatus = 'Aguardando Faturamento';
+                          try {
+                            await Supabase.instance.client.from('servicos').insert({
+                              'cliente': os.cliente,
+                              'telefone': os.telefone,
+                              'endereco': os.endereco,
+                              'descricao': "[OS-] \nLaudo: \nDespacho: ",
+                              'tecnico': tecnicoSel,
+                              'valor': 0.0,
+                              'faturado': false,
+                              'data': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
+                            });
+                          } catch (_) {}
                         }
 
                         final idNum = int.tryParse(os.id.toString()) ?? os.id;
@@ -593,10 +605,10 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: Row(
               children: [
-                {'id': 'Todas', 'label': 'Todas', 'cor': corCianoEletrico},
                 {'id': 'Pendente', 'label': 'Pendentes', 'cor': Colors.orangeAccent},
                 {'id': 'Em Andamento', 'label': 'Em Andamento', 'cor': Colors.amberAccent},
                 {'id': 'Concluída', 'label': 'Concluídas', 'cor': corVerdeWhats},
+                {'id': 'Todas', 'label': 'Todas', 'cor': corCianoEletrico},
               ].map((item) {
                 final String id = item['id'] as String;
                 final String label = item['label'] as String;

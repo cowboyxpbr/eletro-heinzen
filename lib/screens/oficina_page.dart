@@ -6,13 +6,7 @@ import 'os_admin_page.dart';
 
 class TelaOficina extends StatefulWidget {
   final UsuarioApp usuarioLogado;
-  final bool modoIndividual;
-
-  const TelaOficina({
-    super.key,
-    required this.usuarioLogado,
-    this.modoIndividual = false,
-  });
+  const TelaOficina({super.key, required this.usuarioLogado});
 
   @override
   State<TelaOficina> createState() => _TelaOficinaState();
@@ -24,6 +18,7 @@ class _TelaOficinaState extends State<TelaOficina> {
   String _filtroStatus = 'Bancada';
   String _filtroTecnico = 'Todos';
   String _filtroTexto = '';
+  bool _modoGeral = false;
 
   @override
   void initState() {
@@ -33,9 +28,8 @@ class _TelaOficinaState extends State<TelaOficina> {
         .stream(primaryKey: ['id'])
         .order('id', ascending: false);
 
-    if (widget.modoIndividual) {
-      _filtroTecnico = widget.usuarioLogado.nome;
-    } else {
+    final ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
+    if (ehGestor) {
       _carregarTecnicos();
     }
   }
@@ -126,12 +120,41 @@ class _TelaOficinaState extends State<TelaOficina> {
 
   @override
   Widget build(BuildContext context) {
-    final titulo = widget.modoIndividual ? 'Minha Bancada (Oficina)' : 'Gestão da Oficina (Geral)';
+    final bool ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
+    final titulo = _modoGeral ? 'Oficina (Visão Geral da Empresa)' : 'Oficina (Minha Bancada)';
 
     return Scaffold(
       body: Column(
         children: [
-          BannerOSPrime(subtituloTela: titulo, exibirBotaoVoltar: true),
+          BannerOSPrime(
+            subtituloTela: titulo,
+            exibirBotaoVoltar: true,
+            acaoDireita: ehGestor
+                ? InkWell(
+                    onTap: () => setState(() => _modoGeral = !_modoGeral),
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: _modoGeral ? Colors.orangeAccent.withOpacity(0.25) : corCianoEletrico.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: _modoGeral ? Colors.orangeAccent : corCianoEletrico, width: 1.2),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_modoGeral ? Icons.person : Icons.groups_rounded, size: 14, color: _modoGeral ? Colors.orangeAccent : corCianoEletrico),
+                          const SizedBox(width: 5),
+                          Text(
+                            _modoGeral ? 'Minha Bancada' : 'Ver Geral',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _modoGeral ? Colors.orangeAccent : corCianoEletrico),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : null,
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
             child: SingleChildScrollView(
@@ -141,7 +164,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                   _chipStatus('Bancada', '🛠️ Em Bancada', Colors.orangeAccent),
                   const SizedBox(width: 6),
                   _chipStatus('Executadas', '🟢 Executadas', corVerdeWhats),
-                  if (!widget.modoIndividual) ...[
+                  if (_modoGeral) ...[
                     const SizedBox(width: 6),
                     _chipStatus('AEnviar', '📋 A Enviar p/ Oficina', Colors.amberAccent),
                     const SizedBox(width: 6),
@@ -155,7 +178,7 @@ class _TelaOficinaState extends State<TelaOficina> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Row(
               children: [
-                if (!widget.modoIndividual) ...[
+                if (_modoGeral) ...[
                   Expanded(
                     flex: 5,
                     child: DropdownButtonFormField<String>(
@@ -202,7 +225,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                   final st = os.status.trim().toLowerCase();
                   final tec = os.tecnicoDesignado.trim().toLowerCase().replaceAll('@', '');
 
-                  if (widget.modoIndividual) {
+                  if (!_modoGeral) {
                     final bool ehMeu = (tec == meuUser || tec == meuNome);
                     if (!ehMeu) return false;
                   } else {
@@ -230,7 +253,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                   return const Center(
                     child: Padding(
                       padding: EdgeInsets.all(24),
-                      child: Text('Nenhuma O.S. encontrada para este filtro.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 13)),
+                      child: Text('Nenhuma O.S. encontrada para este filtro na bancada.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 13)),
                     ),
                   );
                 }

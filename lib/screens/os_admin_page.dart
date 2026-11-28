@@ -1,6 +1,6 @@
 // ============================================================================
 // GESTÃO DE O.S. (ADMIN): DESPACHO DIRETO, 1 CLIQUE DETALHES, ALTERAR CLIENTE
-// lib/screens/os_admin_page.dart (VERSÃO OFICIAL)
+// lib/screens/os_admin_page.dart (VERSÃO OFICIAL CORRIGIDA)
 // ============================================================================
 
 import 'package:flutter/material.dart';
@@ -38,15 +38,6 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     } catch (_) {}
   }
 
-  String? _extrairAtendente(String desc) {
-    if (!desc.contains('[Atender no Local:')) return null;
-    try {
-      return desc.split('[Atender no Local:').last.split(']').first.trim();
-    } catch (_) {
-      return null;
-    }
-  }
-
   List<DadosCliente> _listaClientesCache = [];
   Future<void> _carregarClientesCache() async {
     try {
@@ -79,44 +70,19 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
         .order('id', ascending: false);
     _carregarOfflineETecnicos();
     _carregarDocsSupabaseAdm();
-    _executarLimpezaInicial();
   }
 
   Future<void> _carregarOfflineETecnicos() async {
     final locais = await ServicoOS.carregarLocal();
     try {
       final res = await Supabase.instance.client.from('usuarios').select().order('nome');
-      _tecnicos = res.map((m) => UsuarioApp.fromMap(m)).toList();
+      _tecnicos = (res as List).map((m) => UsuarioApp.fromMap(m)).toList();
     } catch (_) {
       _tecnicos = await CacheOffline.carregarUsuariosLocais();
     }
     _carregarClientesCache();
     if (mounted) {
       setState(() => _offlineOS = locais);
-    }
-  }
-
-  Future<void> _executarLimpezaInicial() async {
-    try {
-      final res = await Supabase.instance.client.from('ordens_servico').select();
-      final lista = (res as List).map((m) => OrdemServico.fromMap(m)).toList();
-      _limparOSAntigas90Dias(lista);
-    } catch (_) {}
-  }
-
-  void _limparOSAntigas90Dias(List<OrdemServico> lista) {
-    final hoje = DateTime.now();
-    final fmt = DateFormat('dd/MM/yyyy');
-    for (var os in lista) {
-      if (os.id != null && os.dataAbertura.isNotEmpty) {
-        try {
-          final dataLimpa = os.dataAbertura.split('•')[0].trim();
-          final dt = fmt.parse(dataLimpa);
-          if (hoje.difference(dt).inDays >= 90) {
-            Supabase.instance.client.from('ordens_servico').delete().eq('id', os.id!).then((_) {});
-          }
-        } catch (_) {}
-      }
     }
   }
 
@@ -270,29 +236,29 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                 ),
                 Text("📄 CPF/CNPJ: ${_mapaDocClientesAdm[os.cliente.trim().toLowerCase()] ?? 'Não informado'}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 if (os.telefone.isNotEmpty) Text("📞 Telefone: ${os.telefone}", style: const TextStyle(fontSize: 11.5, color: corCianoSuave)),
-                                              if (os.status.toLowerCase().contains('escritório') || os.status.toLowerCase().contains('escritorio'))
-                                Container(
-                                  margin: const EdgeInsets.only(top: 4, bottom: 4),
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.orange.withOpacity(0.2),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: Colors.orangeAccent, width: 1.2),
-                                  ),
-                                  child: const Row(
-                                    children: [
-                                      Icon(Icons.notification_important_rounded, color: Colors.orangeAccent, size: 16),
-                                      SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          '⚠️ AGUARDANDO DECISÃO DO ESCRITÓRIO (DESPACHE O DESTINO)',
-                                          style: TextStyle(color: Colors.orangeAccent, fontSize: 10.5, fontWeight: FontWeight.bold),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              if (os.endereco.isNotEmpty) Text("📍 Endereço: ${os.endereco}", style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
+                if (os.status.toLowerCase().contains('escritório') || os.status.toLowerCase().contains('escritorio'))
+                  Container(
+                    margin: const EdgeInsets.only(top: 4, bottom: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.orangeAccent, width: 1.2),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.notification_important_rounded, color: Colors.orangeAccent, size: 16),
+                        SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '⚠️ AGUARDANDO DECISÃO DO ESCRITÓRIO (DESPACHE O DESTINO)',
+                            style: TextStyle(color: Colors.orangeAccent, fontSize: 10.5, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (os.endereco.isNotEmpty) Text("📍 Endereço: ${os.endereco}", style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
                 const SizedBox(height: 10),
                 Text("👤 Técnico Designado: ${os.tecnicoDesignado}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
                 Text("📅 Aberta em: ${os.dataAbertura}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
@@ -481,35 +447,29 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                               'data': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
                             });
                           } catch (_) {}
-                        });
-                          } catch (_) {}
                         }
 
                         final idNum = int.tryParse(os.id.toString()) ?? os.id;
                         final novoProb = "${os.descricaoProblema}\n\n⚠️ [DESPACHO ESCRITÓRIO - $destinoEscolhido]: $motivo";
 
-                        await Supabase.instance.client.from('ordens_servico').update({
-                          'status': novoStatus,
-                          'prioridade': prioridade,
-                          'tecnico_designado': tecnicoSel,
-                          'descricao_problema': novoProb,
-                          'observacao_tecnico': "[ESCRITÓRIO -> $destinoEscolhido]: $motivo",
-                          'visualizado_pelo_tecnico': false,
-                        }).eq('id', idNum!);
-
-                        if (destinoEscolhido == 'Oficina') {
-                          ServicoNotificacaoOneSignal.enviarNotificacaoOficina(
-                            tecnicoLogin: tecnicoSel,
-                            numeroOS: os.numeroOS,
-                            cliente: os.cliente,
-                          );
-                        } else {
-                          ServicoNotificacaoOneSignal.enviarNotificacaoOS(
-                            tecnicoLogin: tecnicoSel,
-                            numeroOS: os.numeroOS,
-                            cliente: os.cliente,
-                            categoria: prioridade,
-                          );
+                        try {
+                          await Supabase.instance.client.from('ordens_servico').update({
+                            'status': novoStatus,
+                            'prioridade': prioridade,
+                            'tecnico_designado': tecnicoSel,
+                            'descricao_problema': novoProb,
+                            'observacao_tecnico': "[ESCRITÓRIO -> $destinoEscolhido]: $motivo",
+                            'visualizado_pelo_tecnico': false,
+                          }).eq('id', idNum!);
+                        } catch (_) {
+                          await Supabase.instance.client.from('ordens_servico').update({
+                            'status': novoStatus,
+                            'prioridade': prioridade,
+                            'tecnico_designado': tecnicoSel,
+                            'descricao_problema': novoProb,
+                            'observacao_tecnico': "[ESCRITÓRIO -> $destinoEscolhido]: $motivo",
+                            'visualizado_pelo_tecnico': false,
+                          }).eq('numero_os', os.numeroOS);
                         }
 
                         if (ctx.mounted) Navigator.pop(ctx);
@@ -610,7 +570,6 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                 {'id': 'Pendente', 'label': 'Pendentes', 'cor': Colors.orangeAccent},
                 {'id': 'Em Andamento', 'label': 'Em Andamento', 'cor': Colors.amberAccent},
                 {'id': 'Concluída', 'label': 'Concluídas', 'cor': corVerdeWhats},
-                {'id': 'Todas', 'label': 'Todas', 'cor': corCianoEletrico},
                 {'id': 'Todas', 'label': 'Todas', 'cor': corCianoEletrico},
               ].map((item) {
                 final String id = item['id'] as String;
@@ -749,7 +708,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                                   style: const TextStyle(fontSize: 11, color: corTextoClaro, fontWeight: FontWeight.bold),
                                 ),
                               ),
-                                                            if (os.status.toLowerCase().contains('escritório') || os.status.toLowerCase().contains('escritorio'))
+                              if (os.status.toLowerCase().contains('escritório') || os.status.toLowerCase().contains('escritorio'))
                                 Container(
                                   margin: const EdgeInsets.only(top: 4, bottom: 4),
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

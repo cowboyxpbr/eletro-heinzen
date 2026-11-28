@@ -84,16 +84,6 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
     return lista.where((os) {
       final tec = os.tecnicoDesignado.trim().toLowerCase().replaceAll('@', '');
       if (tec.isEmpty) return false;
-      final st = os.status.trim().toLowerCase();
-      if (st == 'concluída' || st == 'concluida' || st == 'faturada' ||
-          st.contains('escritório') || st.contains('escritorio') ||
-          st == 'aguardando orçamento' || st.contains('bancada')) {
-        return false;
-      }
-      final st = os.status.trim().toLowerCase();
-      if (st == 'concluída' || st == 'concluida' || st == 'faturada' || st.contains('escritório') || st.contains('escritorio') || st == 'aguardando orçamento') {
-        return false;
-      }
       return tec == meuLogin || tec == meuNome || (meuPrimeiroNome.isNotEmpty && tec == meuPrimeiroNome);
     }).toList();
   }
@@ -220,85 +210,6 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  void _modalConcluirBancadaFuncionario(OrdemServico os) {
-    final relatorioC = TextEditingController(text: os.observacaoTecnico ?? '');
-    bool enviando = false;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          backgroundColor: corCardFundo,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.orangeAccent)),
-          title: Row(
-            children: [
-              const Icon(Icons.build_circle_rounded, color: Colors.orangeAccent, size: 22),
-              const SizedBox(width: 8),
-              Expanded(child: Text("Concluir Oficina #${os.numeroOS}", style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold))),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text("Cliente: ${os.cliente}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: corCianoSuave)),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: relatorioC,
-                  minLines: 4,
-                  maxLines: 8,
-                  decoration: const InputDecoration(
-                    labelText: 'Relatório do Reparo / Peças Trocadas *',
-                    hintText: 'Descreva os reparos feitos e peças trocadas na bancada...',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
-              icon: enviando
-                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
-                  : const Icon(Icons.send_rounded, size: 16),
-              label: const Text('Concluir e Enviar ao Escritório', style: TextStyle(fontWeight: FontWeight.bold)),
-              onPressed: enviando
-                  ? null
-                  : () async {
-                      final rel = relatorioC.text.trim();
-                      if (rel.isEmpty) return;
-                      setD(() => enviando = true);
-                      try {
-                        final idNum = int.tryParse(os.id.toString()) ?? os.id;
-                        await Supabase.instance.client.from('ordens_servico').update({
-                          'status': 'Pronta para Entrega',
-                          'observacao_tecnico': "[REPARO EM BANCADA]: $rel",
-                          'visualizado_pelo_tecnico': false,
-                        }).eq('id', idNum!);
-
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(backgroundColor: Colors.green, content: Text('✅ O.S. #${os.numeroOS} concluída na bancada e enviada ao escritório!')),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
-                      } finally {
-                        if (ctx.mounted) setD(() => enviando = false);
-                      }
-                    },
-            ),
-          ],
         ),
       ),
     );
@@ -696,11 +607,9 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
             child: Row(
               children: [
                 _botaoAbaOS('Ativas', '🟡 Rua', Colors.amberAccent),
-                const SizedBox(width: 4),
-                _botaoAbaOS('Oficina', '🛠️ Oficina', Colors.orangeAccent),
-                const SizedBox(width: 4),
+                const SizedBox(width: 6),
                 _botaoAbaOS('Aguardando', '🟠 Escritório', corCianoSuave),
-                const SizedBox(width: 4),
+                const SizedBox(width: 6),
                 _botaoAbaOS('Concluidas', '🟢 Concluídas', corVerdeWhats),
               ],
             ),
@@ -724,19 +633,24 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                 final filtradas = listaBase.where((os) {
                   final st = os.status.trim().toLowerCase();
                   if (_abaSelecionada == 'Ativas') {
-                    return (st == 'pendente' || st == 'em andamento') && !st.contains('bancada') && !st.contains('oficina');
-                  } else if (_abaSelecionada == 'Oficina') {
-                    return st == 'em reparo de bancada' || st.contains('bancada') || st.contains('oficina');
+                    return (st == 'pendente' || st == 'em andamento') &&
+                        !st.contains('bancada') &&
+                        !st.contains('oficina') &&
+                        !st.contains('escritório') &&
+                        !st.contains('escritorio');
                   } else if (_abaSelecionada == 'Aguardando') {
-                    return st == 'concluída' || st == 'concluida' || st == 'aguardando orçamento' || st == 'aguardando orcamento' || st == 'pronta para entrega' || st == 'aguardando escritório';
+                    return st.contains('escritório') ||
+                        st.contains('escritorio') ||
+                        st == 'aguardando orçamento' ||
+                        st == 'aguardando orcamento' ||
+                        st == 'pronta para entrega';
                   } else {
-                    return st == 'faturada' || st == 'finalizada' || st.contains('faturad');
+                    return st == 'concluída' || st == 'concluida' || st == 'faturada' || st.contains('faturad');
                   }
                 }).toList();
 
                 if (filtradas.isEmpty) {
                   String msg = 'Nenhuma O.S. ativa de rua no momento.';
-                  if (_abaSelecionada == 'Oficina') msg = 'Nenhum equipamento destinado a você na oficina.';
                   if (_abaSelecionada == 'Aguardando') msg = 'Nenhuma O.S. aguardando escritório.';
                   if (_abaSelecionada == 'Concluidas') msg = 'Nenhuma O.S. faturada/concluída ainda.';
 
@@ -772,9 +686,6 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                       corStatus = Colors.orangeAccent;
                     } else if (concluidaEscritorio) {
                       statusRotulo = 'Aguardando Faturamento';
-                      corStatus = Colors.orangeAccent;
-                    } else if (_abaSelecionada == 'Oficina') {
-                      statusRotulo = 'Em Oficina';
                       corStatus = Colors.orangeAccent;
                     } else {
                       statusRotulo = 'Faturada';
@@ -932,18 +843,6 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                 ),
                               ],
                               const SizedBox(height: 10),
-
-                              if (_abaSelecionada == 'Oficina')
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 40,
-                                  child: ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                                    icon: const Icon(Icons.build_circle_rounded, size: 16),
-                                    label: const Text('Concluir Reparo e Enviar ao Escritório', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                    onPressed: () => null,
-                                  ),
-                                ),
 
                               if (_abaSelecionada == 'Ativas' && pendente)
                                 SizedBox(

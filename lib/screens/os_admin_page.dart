@@ -609,6 +609,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                 {'id': 'Em Andamento', 'label': 'Em Andamento', 'cor': Colors.amberAccent},
                 {'id': 'Concluída', 'label': 'Concluídas', 'cor': corVerdeWhats},
                 {'id': 'Todas', 'label': 'Todas', 'cor': corCianoEletrico},
+                {'id': 'Todas', 'label': 'Todas', 'cor': corCianoEletrico},
               ].map((item) {
                 final String id = item['id'] as String;
                 final String label = item['label'] as String;

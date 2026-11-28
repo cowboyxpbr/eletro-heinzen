@@ -1251,7 +1251,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                   children: [
                                     Expanded(
                                       child: _cardCompactoComBadge(
-                                        "Minha Oficina",
+                                        "Oficina",
                                         "Minha Bancada",
                                         Icons.build_circle_rounded,
                                         Colors.orangeAccent,
@@ -1265,7 +1265,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: _cardCompactoComBadge(
-                                        "Oficina Geral",
+                                        "Oficina",
                                         "Supervisão & Todos",
                                         Icons.precision_manufacturing_rounded,
                                         corCianoEletrico,

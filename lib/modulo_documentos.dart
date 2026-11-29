@@ -219,7 +219,6 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     try {
       final res = await supabase.from('usuarios').select('nome, cargo, usuario').order('nome');
       final lista = (res as List)
-          .where((u) => (u['cargo'] ?? '').toString().toLowerCase() != 'master' && (u['usuario'] ?? '').toString().toLowerCase() != 'admin')
           .map((u) => (u['nome'] ?? u['usuario'] ?? '').toString().trim())
           .where((n) => n.isNotEmpty)
           .toList();
@@ -460,11 +459,19 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                         };
 
                         try {
-                          final checar = await supabase.from('ordens_servico').select('id').ilike('numero_os', numOS).maybeSingle();
-                          if (checar != null && checar['id'] != null) {
-                            await supabase.from('ordens_servico').update(dadosOS).eq('id', checar['id']);
+                          final numLimpo = numOS.replaceAll(RegExp(r'[^\d]'), '');
+                          Map<String, dynamic>? osExistente;
+
+                          try {
+                            final res = await supabase.from('ordens_servico').select('id, numero_os').or('numero_os.eq.' + numOS + ',numero_os.eq.' + numLimpo + ',numero_os.ilike.%' + numLimpo + '%').limit(1).maybeSingle();
+                            osExistente = res;
+                          } catch (_) {}
+
+                          if (osExistente != null && osExistente['id'] != null) {
+                            await supabase.from('ordens_servico').update(dadosOS).eq('id', osExistente['id']);
                           } else if (orc['id_os_origem'] != null) {
-                            await supabase.from('ordens_servico').update(dadosOS).eq('id', orc['id_os_origem']);
+                            final idNumOrig = int.tryParse(orc['id_os_origem'].toString()) ?? orc['id_os_origem'];
+                            await supabase.from('ordens_servico').update(dadosOS).eq('id', idNumOrig);
                           } else {
                             await supabase.from('ordens_servico').insert(dadosOS);
                           }

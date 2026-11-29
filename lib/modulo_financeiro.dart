@@ -1,6 +1,6 @@
 // ============================================================================
-// ARQUIVO: FATURAMENTO NA NUVEM, PRECIFICAÇÃO EM TELA CHEIA E RELATÓRIOS
-// lib/modulo_financeiro.dart
+// ARQUIVO: FATURAMENTO NA NUVEM, CARREGAMENTO REAL DE O.S. E ORÇAMENTOS
+// lib/modulo_financeiro.dart (VERSÃO OFICIAL COM O.S. CONECTADA)
 // ============================================================================
 
 import 'package:flutter/material.dart';
@@ -19,7 +19,8 @@ class TelaFaturamento extends StatefulWidget {
 }
 
 class _TelaFaturamentoState extends State<TelaFaturamento> {
-  late final Stream<List<Map<String, dynamic>>> _stream;
+  late final Stream<List<Map<String, dynamic>>> _streamServicos;
+  late final Stream<List<Map<String, dynamic>>> _streamOS;
   List<Map<String, dynamic>> _offline = [];
   String _aba = 'Pendente';
   String _filtroPesquisa = '';
@@ -29,7 +30,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   @override
   void initState() {
     super.initState();
-    _stream = ServicoLicencaBugs.streamTabelaSegura('servicos', orderBy: 'id', ascending: false);
+    _streamServicos = ServicoLicencaBugs.streamTabelaSegura('servicos', orderBy: 'id', ascending: false);
+    _streamOS = ServicoLicencaBugs.streamTabelaSegura('ordens_servico', orderBy: 'id', ascending: false);
     _carregarOffline();
   }
 
@@ -152,10 +154,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   }
 
   void _modalDevolverOS(Map<String, dynamic> servico) async {
-    final desc = (servico['descricao'] ?? '').toString();
-    final regexOS = RegExp(r'\[(OS-[^\]]+|O\.S\.[^\]]+)\]', caseSensitive: false);
-    final match = regexOS.firstMatch(desc);
-    String numOS = match != null ? match.group(1)! : "OS-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
+    final numOS = (servico['numero_os'] ?? '').toString().isNotEmpty
+        ? servico['numero_os'].toString()
+        : "OS-${servico['id']}";
 
     List<String> tecnicosDisponiveis = [];
     try {
@@ -165,7 +166,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           .where((n) => n.isNotEmpty)
           .toList();
     } catch (_) {}
-    if (tecnicosDisponiveis.isEmpty) tecnicosDisponiveis = ['Técnico de Campo'];
+    if (tecnicosDisponiveis.isEmpty) tecnicosDisponiveis = ['Técnico Responsável'];
 
     String tecnicoPadrao = (servico['tecnico'] != null && servico['tecnico'].toString().trim().isNotEmpty)
         ? servico['tecnico'].toString().trim()
@@ -276,14 +277,13 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                 }
                 setD(() => enviando = true);
                 try {
-                  final checarOS = await supabase.from('ordens_servico').select('id').ilike('numero_os', numOS).maybeSingle();
-
+                  final numLimpo = numOS.replaceAll(RegExp(r'[^\d]'), '');
                   final dadosOS = {
                     'numero_os': numOS,
                     'cliente': servico['cliente'] ?? '',
                     'telefone': servico['telefone'] ?? '',
                     'endereco': servico['endereco'] ?? '',
-                    'descricao_problema': "⚠️ [$tipoEtiqueta - $numOS]: $motivo\nServiço original: ${servico['descricao'] ?? ''}".trim(),
+                    'descricao_problema': "⚠️ [$tipoEtiqueta - $numOS]: $motivo\nServiço: ${servico['descricao'] ?? ''}".trim(),
                     'tecnico_designado': tecnicoSel,
                     'prioridade': destinoOSDevolvida == 'Oficina' ? 'Oficina' : tipoEtiqueta,
                     'status': destinoOSDevolvida == 'Oficina' ? 'Em Reparo de Bancada' : 'Em Andamento',
@@ -291,29 +291,12 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     'visualizado_pelo_tecnico': false,
                   };
 
-                  if (checarOS != null && checarOS['id'] != null) {
-                    await supabase.from('ordens_servico').update(dadosOS).eq('id', checarOS['id']);
-                  } else {
-                    await supabase.from('ordens_servico').insert(dadosOS);
-                  }
+                  try {
+                    await supabase.from('ordens_servico').update(dadosOS).ilike('numero_os', '%$numLimpo%');
+                  } catch (_) {}
 
-                  if (servico['id'] != null) {
-                    await supabase.from('servicos').delete().eq('id', servico['id']);
-                  }
-
-                  if (destinoOSDevolvida == 'Oficina') {
-                    ServicoNotificacaoOneSignal.enviarNotificacaoOficina(
-                      tecnicoLogin: tecnicoSel,
-                      numeroOS: numOS,
-                      cliente: servico['cliente'] ?? '',
-                    );
-                  } else {
-                    ServicoNotificacaoOneSignal.enviarNotificacaoOS(
-                      tecnicoLogin: tecnicoSel,
-                      numeroOS: numOS,
-                      cliente: servico['cliente'] ?? '',
-                      categoria: tipoEtiqueta,
-                    );
+                  if (servico['id'] != null && !servico['id'].toString().startsWith('os_')) {
+                    try { await supabase.from('servicos').delete().eq('id', servico['id']); } catch (_) {}
                   }
 
                   if (ctx.mounted) Navigator.pop(ctx);
@@ -388,13 +371,38 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           : () async {
                               setM(() => salvando = true);
                               final novaDescricao = _formatarItensEmDescricao(itens);
+                              final isOS = servico['id'].toString().startsWith('os_');
+
                               try {
-                                await supabase.from('servicos').update({
-                                  'descricao': novaDescricao,
-                                  'quantidade': 1,
-                                  'valor_unitario': totalAtualizado,
-                                  'status': situacaoFaturamento,
-                                }).eq('id', servico['id']).timeout(const Duration(seconds: 15));
+                                if (isOS) {
+                                  // Cria registro oficial no faturamento vinculado à O.S.
+                                  await supabase.from('servicos').insert({
+                                    'cliente': servico['cliente'],
+                                    'telefone': servico['telefone'] ?? '',
+                                    'endereco': servico['endereco'] ?? '',
+                                    'descricao': novaDescricao.isNotEmpty ? novaDescricao : servico['descricao'],
+                                    'quantidade': 1,
+                                    'valor_unitario': totalAtualizado,
+                                    'status': situacaoFaturamento,
+                                    'tecnico': servico['tecnico'] ?? 'Equipe Técnica',
+                                    'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+                                  });
+
+                                  // Atualiza status da O.S.
+                                  final numLimpo = (servico['numero_os'] ?? '').toString().replaceAll(RegExp(r'[^\d]'), '');
+                                  if (numLimpo.isNotEmpty) {
+                                    await supabase.from('ordens_servico').update({
+                                      'status': 'Aguardando Faturamento',
+                                    }).ilike('numero_os', '%$numLimpo%');
+                                  }
+                                } else {
+                                  await supabase.from('servicos').update({
+                                    'descricao': novaDescricao,
+                                    'quantidade': 1,
+                                    'valor_unitario': totalAtualizado,
+                                    'status': situacaoFaturamento,
+                                  }).eq('id', servico['id']).timeout(const Duration(seconds: 15));
+                                }
 
                                 if (ctx.mounted) Navigator.pop(ctx);
                                 if (mounted) {
@@ -548,27 +556,50 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     );
   }
 
-  // 1. MÉTODO DE CONFIRMAÇÃO DO TIPO DE FATURAMENTO (ÚNICO E OFICIAL)
-    Future<void> _confirmarFaturamentoComTipo(Map<String, dynamic> servico, String tipo) async {
+  Future<void> _confirmarFaturamentoComTipo(Map<String, dynamic> servico, String tipo) async {
     final novoStatus = tipo == 'Nota Fiscal' ? 'Faturado (NF)' : 'Faturado (Recibo)';
-    try {
-      await supabase.from('servicos').update({
-        'status': novoStatus,
-        'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-      }).eq('id', servico['id']).timeout(const Duration(seconds: 15));
+    final isOS = servico['id'].toString().startsWith('os_');
 
-      // Sincroniza a tabela ordens_servico para que atualize no celular do técnico!
-      try {
-        final desc = (servico['descricao'] ?? '').toString();
-        final regexOS = RegExp(r'\[(OS-[^\]]+|O\.S\.[^\]]+)\]', caseSensitive: false);
-        final match = regexOS.firstMatch(desc);
-        if (match != null) {
-          final numOS = match.group(1)!;
+    try {
+      if (isOS) {
+        // Insere registro oficial no faturamento
+        await supabase.from('servicos').insert({
+          'cliente': servico['cliente'],
+          'telefone': servico['telefone'] ?? '',
+          'endereco': servico['endereco'] ?? '',
+          'descricao': servico['descricao'],
+          'quantidade': 1,
+          'valor_unitario': servico['valor_unitario'] ?? 0.0,
+          'status': novoStatus,
+          'tecnico': servico['tecnico'] ?? 'Equipe Técnica',
+          'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+        });
+
+        // Marca a O.S. como faturada
+        final numLimpo = (servico['numero_os'] ?? '').toString().replaceAll(RegExp(r'[^\d]'), '');
+        if (numLimpo.isNotEmpty) {
           await supabase.from('ordens_servico').update({
             'status': 'Faturada',
-          }).ilike('numero_os', '%$numOS%');
+          }).ilike('numero_os', '%$numLimpo%');
         }
-      } catch (_) {}
+      } else {
+        await supabase.from('servicos').update({
+          'status': novoStatus,
+          'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+        }).eq('id', servico['id']).timeout(const Duration(seconds: 15));
+
+        try {
+          final desc = (servico['descricao'] ?? '').toString();
+          final regexOS = RegExp(r'\[(OS-[^\]]+|O\.S\.[^\]]+|OS\s*#?[^\]]+)\]', caseSensitive: false);
+          final match = regexOS.firstMatch(desc);
+          if (match != null) {
+            final numLimpo = match.group(1)!.replaceAll(RegExp(r'[^\d]'), '');
+            await supabase.from('ordens_servico').update({
+              'status': 'Faturada',
+            }).ilike('numero_os', '%$numLimpo%');
+          }
+        } catch (_) {}
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -577,7 +608,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           duration: const Duration(seconds: 2),
         ));
 
-        // Se for Recibo, já puxa e abre o recibo oficial preenchido na hora!
         if (tipo == 'Recibo') {
           _gerarDocDiretoDoServico(servico, 'RECIBO');
         }
@@ -615,20 +645,20 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       if (confirmar != true) return;
 
       try {
-                await supabase.from('servicos').update({
+        await supabase.from('servicos').update({
           'status': 'Pendente',
           'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
         }).eq('id', servico['id']).timeout(const Duration(seconds: 15));
 
         try {
           final desc = (servico['descricao'] ?? '').toString();
-          final regexOS = RegExp(r'\[(OS-[^\]]+|O\.S\.[^\]]+)\]', caseSensitive: false);
+          final regexOS = RegExp(r'\[(OS-[^\]]+|O\.S\.[^\]]+|OS\s*#?[^\]]+)\]', caseSensitive: false);
           final match = regexOS.firstMatch(desc);
           if (match != null) {
-            final numOS = match.group(1)!;
+            final numLimpo = match.group(1)!.replaceAll(RegExp(r'[^\d]'), '');
             await supabase.from('ordens_servico').update({
               'status': 'Concluída',
-            }).ilike('numero_os', '%$numOS%');
+            }).ilike('numero_os', '%$numLimpo%');
           }
         } catch (_) {}
 
@@ -743,7 +773,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
   void _modalRelatorioConsolidadoDetalhado(List<Map<String, dynamic>> todosServicos) {
     final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
-
     double totalPendente = 0.0;
     int qtdPendentes = 0;
     double totalFaturado = 0.0;
@@ -978,353 +1007,420 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           const BannerOSPrime(subtituloTela: 'Faturamento', exibirBotaoVoltar: true),
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
-              stream: _stream,
-              builder: (context, snap) {
-                final todos = snap.data ?? [];
-                if (todos.isNotEmpty) _limparAntigos(todos);
+              stream: _streamServicos,
+              builder: (context, snapServicos) {
+                return StreamBuilder<List<Map<String, dynamic>>>(
+                  stream: _streamOS,
+                  builder: (context, snapOS) {
+                    final listaServicos = snapServicos.data ?? [];
+                    final listaOS = snapOS.data ?? [];
 
-                double totalPendente = 0.0;
-                double totalFaturado = 0.0;
-                for (var s in todos) {
-                  final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
-                  final num val = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
-                  final t = qtd * val;
-                  final st = (s['status'] ?? '').toString().trim();
-                  if (st == 'Faturado' || st == 'Quitado' || st.startsWith('Faturado')) {
-                    totalFaturado += t;
-                  } else {
-                    totalPendente += t;
-                  }
-                }
+                    // 1. O.S. QUE ESTÃO PRONTAS PARA O FATURAMENTO
+                    final osProntasParaFaturar = listaOS.where((o) {
+                      final st = (o['status'] ?? '').toString().trim().toLowerCase();
+                      return st.contains('escritório') ||
+                          st.contains('escritorio') ||
+                          st.contains('faturam') ||
+                          st == 'aguardando faturamento' ||
+                          st == 'concluída' ||
+                          st == 'concluida' ||
+                          st == 'faturada' ||
+                          st.contains('faturad') ||
+                          st == 'pronta para entrega';
+                    }).toList();
 
-                final listaFiltrada = todos.where((s) {
-                  final st = (s['status'] ?? 'Pendente').toString().trim();
-                  final bool isQuitado = st == 'Faturado' || st == 'Quitado' || st.startsWith('Faturado');
+                    // 2. CONSOLIDA TUDO NUMA LISTA ÚNICA
+                    final List<Map<String, dynamic>> todos = List.from(listaServicos);
 
-                  if (_aba == 'Pendente') {
-                    if (isQuitado) return false;
-                  } else {
-                    if (!isQuitado) return false;
-                  }
+                    for (var o in osProntasParaFaturar) {
+                      final numOS = (o['numero_os'] ?? '').toString();
+                      final st = (o['status'] ?? '').toString().trim().toLowerCase();
+                      final bool jaExisteEmServicos = listaServicos.any((s) {
+                        final d = (s['descricao'] ?? '').toString();
+                        return d.contains("[$numOS]") || d.contains("[$numOS]") || d.contains("#$numOS");
+                      });
 
-                  if (_filtroPesquisa.isEmpty) return true;
-                  final c = (s['cliente'] ?? '').toString().toLowerCase();
-                  final d = (s['descricao'] ?? '').toString().toLowerCase();
-                  final t = (s['tecnico'] ?? '').toString().toLowerCase();
-                  return c.contains(_filtroPesquisa) || d.contains(_filtroPesquisa) || t.contains(_filtroPesquisa);
-                }).toList();
+                      if (!jaExisteEmServicos) {
+                        todos.add({
+                          'id': 'os_${o['id']}',
+                          'id_os_origem': o['id'],
+                          'numero_os': numOS,
+                          'cliente': o['cliente'] ?? 'Cliente sem nome',
+                          'telefone': o['telefone'] ?? '',
+                          'endereco': o['endereco'] ?? '',
+                          'descricao': "[OS #$numOS] ${(o['descricao_problema'] ?? '')}\n${(o['observacao_tecnico'] != null && o['observacao_tecnico'].toString().isNotEmpty) ? 'Laudo: ' + o['observacao_tecnico'].toString() : ''}".trim(),
+                          'tecnico': o['tecnico_designado'] ?? 'Técnico',
+                          'quantidade': 1,
+                          'valor_unitario': 0.0,
+                          'status': (st.contains('faturad')) ? 'Faturado' : (st.contains('escritório') || st.contains('escritorio') ? 'Aguardando Escritório' : 'Pendente'),
+                          'data': o['data_abertura'] ?? DateFormat('dd/MM/yyyy').format(DateTime.now()),
+                        });
+                      }
+                    }
 
-                final bool selPendente = _aba == 'Pendente';
-                final bool selFaturado = _aba == 'Faturado';
+                    if (todos.isNotEmpty) _limparAntigos(todos);
 
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: InkWell(
-                              onTap: () => setState(() => _aba = 'Pendente'),
-                              borderRadius: BorderRadius.circular(10),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: selPendente ? const Color(0x3DFFC107) : const Color(0x14FFC107),
+                    double totalPendente = 0.0;
+                    double totalFaturado = 0.0;
+                    for (var s in todos) {
+                      final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
+                      final num val = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
+                      final t = qtd * val;
+                      final st = (s['status'] ?? '').toString().trim();
+                      if (st == 'Faturado' || st == 'Quitado' || st.startsWith('Faturado')) {
+                        totalFaturado += t;
+                      } else {
+                        totalPendente += t;
+                      }
+                    }
+
+                    final listaFiltrada = todos.where((s) {
+                      final st = (s['status'] ?? 'Pendente').toString().trim();
+                      final bool isQuitado = st == 'Faturado' || st == 'Quitado' || st.startsWith('Faturado');
+
+                      if (_aba == 'Pendente') {
+                        if (isQuitado) return false;
+                      } else {
+                        if (!isQuitado) return false;
+                      }
+
+                      if (_filtroPesquisa.isEmpty) return true;
+                      final c = (s['cliente'] ?? '').toString().toLowerCase();
+                      final d = (s['descricao'] ?? '').toString().toLowerCase();
+                      final t = (s['tecnico'] ?? '').toString().toLowerCase();
+                      return c.contains(_filtroPesquisa) || d.contains(_filtroPesquisa) || t.contains(_filtroPesquisa);
+                    }).toList();
+
+                    final bool selPendente = _aba == 'Pendente';
+                    final bool selFaturado = _aba == 'Faturado';
+
+                    return Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => setState(() => _aba = 'Pendente'),
                                   borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: selPendente ? Colors.amberAccent : Colors.amberAccent.withOpacity(0.3),
-                                    width: selPendente ? 2.0 : 1.0,
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          "A FATURAR",
-                                          style: TextStyle(
-                                            color: selPendente ? Colors.amberAccent : Colors.amberAccent.withOpacity(0.7),
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        if (selPendente) const Icon(Icons.check_circle, size: 12, color: Colors.amberAccent),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      moeda.format(totalPendente),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.amberAccent,
-                                        fontSize: 13.5,
-                                        fontWeight: selPendente ? FontWeight.bold : FontWeight.w600,
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: selPendente ? const Color(0x3DFFC107) : const Color(0x14FFC107),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: selPendente ? Colors.amberAccent : Colors.amberAccent.withOpacity(0.3),
+                                        width: selPendente ? 2.0 : 1.0,
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: InkWell(
-                              onTap: () => setState(() => _aba = 'Faturado'),
-                              borderRadius: BorderRadius.circular(10),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: selFaturado ? const Color(0x3D25D366) : const Color(0x1425D366),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: selFaturado ? corVerdeWhats : corVerdeWhats.withOpacity(0.3),
-                                    width: selFaturado ? 2.0 : 1.0,
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          "FATURADO",
-                                          style: TextStyle(
-                                            color: selFaturado ? corVerdeWhats : corVerdeWhats.withOpacity(0.7),
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        if (selFaturado) const Icon(Icons.check_circle, size: 12, color: corVerdeWhats),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      moeda.format(totalFaturado),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: corVerdeWhats,
-                                        fontSize: 13.5,
-                                        fontWeight: selFaturado ? FontWeight.bold : FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: corCianoEletrico),
-                              foregroundColor: corCianoEletrico,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            icon: _gerandoRelatorio
-                                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: corCianoEletrico, strokeWidth: 2))
-                                : const Icon(Icons.print, size: 16),
-                            label: const Text('Relatório', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                            onPressed: _gerandoRelatorio ? null : () => _escolherEGerarRelatorio(todos),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                      child: TextField(
-                        decoration: const InputDecoration(
-                          hintText: 'Filtrar por cliente, técnico ou serviço...',
-                          prefixIcon: Icon(Icons.search, color: corCianoEletrico, size: 18),
-                          isDense: true,
-                        ),
-                        onChanged: (v) => setState(() => _filtroPesquisa = v.toLowerCase()),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Expanded(
-                      child: RefreshIndicator(
-                        onRefresh: () async {
-                          await CacheOffline.sincronizarFilaComNuvem();
-                          setState(() {});
-                        },
-                        child: ListView(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                          children: [
-                            if (_aba == 'Pendente' && _offline.isNotEmpty) ...[
-                              ..._offline.map((s) => Card(
-                                child: ListTile(
-                                  dense: true,
-                                  title: Text(s['cliente'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                  subtitle: Text("${s['descricao']}\n🟡 Salvo no Celular (Offline)", style: const TextStyle(color: Colors.amberAccent, fontSize: 11)),
-                                ),
-                              )),
-                              const Divider(color: corCianoEletrico),
-                            ],
-                            if (listaFiltrada.isEmpty)
-                              const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Nenhum registro encontrado.', style: TextStyle(color: Colors.grey, fontSize: 13))))
-                            else
-                              ...listaFiltrada.map((s) {
-                                final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
-                                final num unit = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
-                                final num totalValor = qtd * unit;
-                                final bool semPreco = totalValor <= 0;
-                                final String stAtual = (s['status'] ?? 'Pendente').toString().trim();
-                                final bool fat = stAtual == 'Faturado' || stAtual == 'Quitado' || stAtual.startsWith('Faturado');
-                                final String tecnico = s['tecnico']?.toString() ?? 'Escritório';
-
-                                Color corBadge = Colors.amberAccent;
-                                if (stAtual == 'Emitir Recibo') corBadge = corCianoEletrico;
-                                if (stAtual == 'Aguardando Parcela') corBadge = Colors.orangeAccent;
-                                if (fat) corBadge = corVerdeWhats;
-
-                                return Card(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(10),
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                                          Expanded(child: Text(s['cliente'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, color: corTextoClaro, fontSize: 15))),
-                                          Column(
-                                            crossAxisAlignment: CrossAxisAlignment.end,
-                                            children: [
-                                              Text(
-                                                semPreco ? 'Aguardando Valor' : moeda.format(totalValor),
-                                                style: TextStyle(fontWeight: FontWeight.bold, color: semPreco ? Colors.amberAccent : (fat ? corVerdeWhats : corCianoEletrico), fontSize: 14),
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              "A FATURAR",
+                                              style: TextStyle(
+                                                color: selPendente ? Colors.amberAccent : Colors.amberAccent.withOpacity(0.7),
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.bold,
                                               ),
-                                              Container(
-                                                margin: const EdgeInsets.only(top: 2),
-                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                                decoration: BoxDecoration(
-                                                  color: corBadge.withOpacity(0.18),
-                                                  borderRadius: BorderRadius.circular(4),
-                                                  border: Border.all(color: corBadge.withOpacity(0.5)),
-                                                ),
-                                                child: Text(
-                                                  stAtual.toUpperCase(),
-                                                  style: TextStyle(color: corBadge, fontSize: 9, fontWeight: FontWeight.bold),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ]),
-                                        if (s['endereco'] != null && s['endereco'].toString().isNotEmpty)
-                                          Padding(padding: const EdgeInsets.only(top: 2), child: Text("📍 ${s['endereco']}", style: const TextStyle(fontSize: 11, color: corCianoSuave))),
-                                        const SizedBox(height: 4),
-                                        Row(children: [
-                                          const Icon(Icons.person_pin, size: 13, color: corCianoSuave),
-                                          const SizedBox(width: 4),
-                                          Text("Técnico: $tecnico", style: const TextStyle(color: corCianoSuave, fontSize: 11, fontWeight: FontWeight.bold)),
-                                          const Spacer(),
-                                          Text("Data: ${s['data'] ?? ''}", style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                                        ]),
-                                        const SizedBox(height: 6),
-                                        Container(
-                                          width: double.infinity,
-                                          padding: const EdgeInsets.all(6),
-                                          decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(6)),
-                                          child: Text(s['descricao'] ?? '', style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                                            ),
+                                            if (selPendente) const Icon(Icons.check_circle, size: 12, color: Colors.amberAccent),
+                                          ],
                                         ),
-                                        const Divider(height: 12),
-                                        SingleChildScrollView(
-                                          scrollDirection: Axis.horizontal,
-                                          child: Row(
-                                            children: [
-                                              if (!fat) ...[
-                                                OutlinedButton.icon(
-                                                  style: OutlinedButton.styleFrom(
-                                                    side: const BorderSide(color: Colors.amberAccent, width: 1),
-                                                    foregroundColor: Colors.amberAccent,
-                                                    visualDensity: VisualDensity.compact,
-                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                                  ),
-                                                  icon: const Icon(Icons.attach_money, size: 15),
-                                                  label: const Text('Editar', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                                                  onPressed: () => _modalGerenciarItensDoServico(s),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                OutlinedButton.icon(
-                                                  style: OutlinedButton.styleFrom(
-                                                    side: const BorderSide(color: Colors.orangeAccent, width: 1),
-                                                    foregroundColor: Colors.orangeAccent,
-                                                    visualDensity: VisualDensity.compact,
-                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                                  ),
-                                                  icon: const Icon(Icons.replay_rounded, size: 13),
-                                                  label: const Text('O.S.', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                                                  onPressed: () => _modalDevolverOS(s),
-                                                ),
-                                                const SizedBox(width: 4),
-                                              ],
-                                              Container(
-                                                height: 26,
-                                                decoration: BoxDecoration(
-                                                  borderRadius: BorderRadius.circular(6),
-                                                  border: Border.all(color: corCianoEletrico.withOpacity(0.6), width: 1),
-                                                ),
-                                                child: PopupMenuButton<String>(
-                                                  tooltip: 'Gerar PDF',
-                                                  padding: EdgeInsets.zero,
-                                                  icon: const Icon(Icons.picture_as_pdf, color: corCianoEletrico, size: 15),
-                                                  onSelected: (tipo) => _gerarDocDiretoDoServico(s, tipo),
-                                                  itemBuilder: (_) => const [
-                                                    PopupMenuItem(value: 'ORÇAMENTO', child: Text('Gerar Orçamento PDF')),
-                                                    PopupMenuItem(value: 'RECIBO', child: Text('Gerar Recibo PDF')),
-                                                  ],
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              OutlinedButton.icon(
-                                                style: OutlinedButton.styleFrom(
-                                                  side: BorderSide(color: fat ? Colors.amberAccent : corVerdeWhats, width: 1),
-                                                  foregroundColor: fat ? Colors.amberAccent : corVerdeWhats,
-                                                  visualDensity: VisualDensity.compact,
-                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                                ),
-                                                icon: Icon(fat ? Icons.undo : Icons.check_circle, size: 13),
-                                                label: Text(fat ? 'Reverter' : 'Faturar', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
-                                                onPressed: () => _alternarStatusFaturado(s),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Container(
-                                                height: 26,
-                                                width: 26,
-                                                decoration: BoxDecoration(
-                                                  borderRadius: BorderRadius.circular(6),
-                                                  border: Border.all(color: Colors.redAccent.withOpacity(0.5), width: 1),
-                                                ),
-                                                child: IconButton(
-                                                  padding: EdgeInsets.zero,
-                                                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 15),
-                                                  tooltip: 'Excluir',
-                                                  onPressed: () => _confirmarExclusaoServico(s['id']),
-                                                ),
-                                              ),
-                                            ],
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          moeda.format(totalPendente),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: Colors.amberAccent,
+                                            fontSize: 13.5,
+                                            fontWeight: selPendente ? FontWeight.bold : FontWeight.w600,
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                );
-                              }),
-                          ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => setState(() => _aba = 'Faturado'),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: selFaturado ? const Color(0x3D25D366) : const Color(0x1425D366),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: selFaturado ? corVerdeWhats : corVerdeWhats.withOpacity(0.3),
+                                        width: selFaturado ? 2.0 : 1.0,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              "FATURADO",
+                                              style: TextStyle(
+                                                color: selFaturado ? corVerdeWhats : corVerdeWhats.withOpacity(0.7),
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            if (selFaturado) const Icon(Icons.check_circle, size: 12, color: corVerdeWhats),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          moeda.format(totalFaturado),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: corVerdeWhats,
+                                            fontSize: 13.5,
+                                            fontWeight: selFaturado ? FontWeight.bold : FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(color: corCianoEletrico),
+                                  foregroundColor: corCianoEletrico,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                icon: _gerandoRelatorio
+                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: corCianoEletrico, strokeWidth: 2))
+                                    : const Icon(Icons.print, size: 16),
+                                label: const Text('Relatório', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                onPressed: _gerandoRelatorio ? null : () => _escolherEGerarRelatorio(todos),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                          child: TextField(
+                            decoration: const InputDecoration(
+                              hintText: 'Filtrar por cliente, técnico ou O.S...',
+                              prefixIcon: Icon(Icons.search, color: corCianoEletrico, size: 18),
+                              isDense: true,
+                            ),
+                            onChanged: (v) => setState(() => _filtroPesquisa = v.toLowerCase()),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Expanded(
+                          child: RefreshIndicator(
+                            onRefresh: () async {
+                              await CacheOffline.sincronizarFilaComNuvem();
+                              setState(() {});
+                            },
+                            child: ListView(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                              children: [
+                                if (_aba == 'Pendente' && _offline.isNotEmpty) ...[
+                                  ..._offline.map((s) => Card(
+                                    child: ListTile(
+                                      dense: true,
+                                      title: Text(s['cliente'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                      subtitle: Text("${s['descricao']}\n🟡 Salvo no Celular (Offline)", style: const TextStyle(color: Colors.amberAccent, fontSize: 11)),
+                                    ),
+                                  )),
+                                  const Divider(color: corCianoEletrico),
+                                ],
+                                if (listaFiltrada.isEmpty)
+                                  const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Nenhum registro a faturar no momento.', style: TextStyle(color: Colors.grey, fontSize: 13))))
+                                else
+                                  ...listaFiltrada.map((s) {
+                                    final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
+                                    final num unit = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
+                                    final num totalValor = qtd * unit;
+                                    final bool semPreco = totalValor <= 0;
+                                    final String stAtual = (s['status'] ?? 'Pendente').toString().trim();
+                                    final bool fat = stAtual == 'Faturado' || stAtual == 'Quitado' || stAtual.startsWith('Faturado');
+                                    final String tecnico = s['tecnico']?.toString() ?? 'Escritório';
+                                    final String numOS = s['numero_os']?.toString() ?? '';
+
+                                    Color corBadge = Colors.amberAccent;
+                                    if (stAtual == 'Emitir Recibo') corBadge = corCianoEletrico;
+                                    if (stAtual == 'Aguardando Parcela') corBadge = Colors.orangeAccent;
+                                    if (stAtual == 'Aguardando Escritório') corBadge = Colors.orangeAccent;
+                                    if (fat) corBadge = corVerdeWhats;
+
+                                    return Card(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(10),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                                              Expanded(
+                                                child: Row(
+                                                  children: [
+                                                    if (numOS.isNotEmpty)
+                                                      Container(
+                                                        margin: const EdgeInsets.only(right: 6),
+                                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                                        decoration: BoxDecoration(color: Colors.orangeAccent.withOpacity(0.2), borderRadius: BorderRadius.circular(4)),
+                                                        child: Text("#$numOS", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.orangeAccent, fontSize: 11)),
+                                                      ),
+                                                    Expanded(
+                                                      child: Text(s['cliente'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, color: corTextoClaro, fontSize: 14.5)),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              Column(
+                                                crossAxisAlignment: CrossAxisAlignment.end,
+                                                children: [
+                                                  Text(
+                                                    semPreco ? 'Aguardando Valor' : moeda.format(totalValor),
+                                                    style: TextStyle(fontWeight: FontWeight.bold, color: semPreco ? Colors.amberAccent : (fat ? corVerdeWhats : corCianoEletrico), fontSize: 14),
+                                                  ),
+                                                  Container(
+                                                    margin: const EdgeInsets.only(top: 2),
+                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                                    decoration: BoxDecoration(
+                                                      color: corBadge.withOpacity(0.18),
+                                                      borderRadius: BorderRadius.circular(4),
+                                                      border: Border.all(color: corBadge.withOpacity(0.5)),
+                                                    ),
+                                                    child: Text(
+                                                      stAtual.toUpperCase(),
+                                                      style: TextStyle(color: corBadge, fontSize: 9, fontWeight: FontWeight.bold),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ]),
+                                            if (s['endereco'] != null && s['endereco'].toString().isNotEmpty)
+                                              Padding(padding: const EdgeInsets.only(top: 2), child: Text("📍 ${s['endereco']}", style: const TextStyle(fontSize: 11, color: corCianoSuave))),
+                                            const SizedBox(height: 4),
+                                            Row(children: [
+                                              const Icon(Icons.person_pin, size: 13, color: corCianoSuave),
+                                              const SizedBox(width: 4),
+                                              Text("Técnico: $tecnico", style: const TextStyle(color: corCianoSuave, fontSize: 11, fontWeight: FontWeight.bold)),
+                                              const Spacer(),
+                                              Text("Data: ${s['data'] ?? ''}", style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                            ]),
+                                            const SizedBox(height: 6),
+                                            Container(
+                                              width: double.infinity,
+                                              padding: const EdgeInsets.all(6),
+                                              decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(6)),
+                                              child: Text(s['descricao'] ?? '', style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                                            ),
+                                            const Divider(height: 12),
+                                            SingleChildScrollView(
+                                              scrollDirection: Axis.horizontal,
+                                              child: Row(
+                                                children: [
+                                                  if (!fat) ...[
+                                                    OutlinedButton.icon(
+                                                      style: OutlinedButton.styleFrom(
+                                                        side: const BorderSide(color: Colors.amberAccent, width: 1),
+                                                        foregroundColor: Colors.amberAccent,
+                                                        visualDensity: VisualDensity.compact,
+                                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                      ),
+                                                      icon: const Icon(Icons.attach_money, size: 15),
+                                                      label: const Text('Editar / Precificar', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                                                      onPressed: () => _modalGerenciarItensDoServico(s),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    OutlinedButton.icon(
+                                                      style: OutlinedButton.styleFrom(
+                                                        side: const BorderSide(color: Colors.orangeAccent, width: 1),
+                                                        foregroundColor: Colors.orangeAccent,
+                                                        visualDensity: VisualDensity.compact,
+                                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                      ),
+                                                      icon: const Icon(Icons.replay_rounded, size: 13),
+                                                      label: const Text('Devolver O.S.', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                                                      onPressed: () => _modalDevolverOS(s),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                  ],
+                                                  Container(
+                                                    height: 26,
+                                                    decoration: BoxDecoration(
+                                                      borderRadius: BorderRadius.circular(6),
+                                                      border: Border.all(color: corCianoEletrico.withOpacity(0.6), width: 1),
+                                                    ),
+                                                    child: PopupMenuButton<String>(
+                                                      tooltip: 'Gerar PDF',
+                                                      padding: EdgeInsets.zero,
+                                                      icon: const Icon(Icons.picture_as_pdf, color: corCianoEletrico, size: 15),
+                                                      onSelected: (tipo) => _gerarDocDiretoDoServico(s, tipo),
+                                                      itemBuilder: (_) => const [
+                                                        PopupMenuItem(value: 'ORÇAMENTO', child: Text('Gerar Orçamento PDF')),
+                                                        PopupMenuItem(value: 'RECIBO', child: Text('Gerar Recibo PDF')),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  OutlinedButton.icon(
+                                                    style: OutlinedButton.styleFrom(
+                                                      side: BorderSide(color: fat ? Colors.amberAccent : corVerdeWhats, width: 1),
+                                                      foregroundColor: fat ? Colors.amberAccent : corVerdeWhats,
+                                                      visualDensity: VisualDensity.compact,
+                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                    ),
+                                                    icon: Icon(fat ? Icons.undo : Icons.check_circle, size: 13),
+                                                    label: Text(fat ? 'Reverter' : 'Faturar', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
+                                                    onPressed: () => _alternarStatusFaturado(s),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    height: 26,
+                                                    width: 26,
+                                                    decoration: BoxDecoration(
+                                                      borderRadius: BorderRadius.circular(6),
+                                                      border: Border.all(color: Colors.redAccent.withOpacity(0.5), width: 1),
+                                                    ),
+                                                    child: IconButton(
+                                                      padding: EdgeInsets.zero,
+                                                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 15),
+                                                      tooltip: 'Excluir',
+                                                      onPressed: () => _confirmarExclusaoServico(s['id']),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 );
               },
             ),

@@ -1,3 +1,8 @@
+// ============================================================================
+// OFICINA PRIME: AÇÕES DE BANCADA, EDIÇÃO DE PEÇAS, TRAVA DE ORÇAMENTO E DESPACHO
+// lib/screens/oficina_page.dart (VERSÃO OFICIAL COM AÇÕES)
+// ============================================================================
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_base.dart';
@@ -46,6 +51,222 @@ class _TelaOficinaState extends State<TelaOficina> {
       final locais = await CacheOffline.carregarUsuariosLocais();
       if (mounted) setState(() => _tecnicos = locais);
     }
+  }
+
+  // 1. MODAL: EDITAR LAUDO E LISTAR PEÇAS PARA O ORÇAMENTO
+  void _modalEditarLaudoPecas(OrdemServico os) {
+    final laudoCtrl = TextEditingController(text: os.observacaoTecnico ?? '');
+    bool salvando = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corCianoEletrico)),
+          title: Row(
+            children: [
+              const Icon(Icons.edit_note_rounded, color: corCianoEletrico, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Laudo da Bancada & Peças (${os.numeroOS})', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Colors.white)),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("Cliente: ${os.cliente}", style: const TextStyle(color: corCianoSuave, fontSize: 13, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                const Text("Descreva o que foi averiguado na bancada e liste as peças/serviços que o escritório deve colocar no orçamento:", style: TextStyle(color: Colors.grey, fontSize: 11)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: laudoCtrl,
+                  minLines: 4,
+                  maxLines: 8,
+                  decoration: const InputDecoration(
+                    labelText: 'Itens / Peças / Diagnóstico da Oficina *',
+                    hintText: 'Ex: Troca de rolamento 6204, rebobinamento, capacitor 35uF...',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black),
+              onPressed: salvando
+                  ? null
+                  : () async {
+                      final txt = laudoCtrl.text.trim();
+                      if (txt.isEmpty) return;
+                      setD(() => salvando = true);
+                      try {
+                        final idNum = int.tryParse(os.id.toString()) ?? os.id;
+                        try {
+                          await Supabase.instance.client.from('ordens_servico').update({
+                            'observacao_tecnico': txt,
+                          }).eq('id', idNum!);
+                        } catch (_) {
+                          await Supabase.instance.client.from('ordens_servico').update({
+                            'observacao_tecnico': txt,
+                          }).eq('numero_os', os.numeroOS);
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(backgroundColor: Colors.green, content: Text('✅ Laudo e peças da bancada salvos com sucesso!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+                      } finally {
+                        if (ctx.mounted) setD(() => salvando = false);
+                      }
+                    },
+              child: salvando
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                  : const Text('Salvar Itens / Laudo', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 2. MODAL: ENVIAR DA BANCADA AO ESCRITÓRIO
+  void _modalEnviarAoEscritorio(OrdemServico os) {
+    final obsCtrl = TextEditingController(text: os.observacaoTecnico ?? '');
+    bool enviando = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.orangeAccent)),
+          title: const Row(
+            children: [
+              Icon(Icons.send_rounded, color: Colors.orangeAccent, size: 22),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('Enviar da Bancada ao Escritório', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Colors.white)),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("O.S. #${os.numeroOS} • ${os.cliente}", style: const TextStyle(color: corCianoSuave, fontSize: 13, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                const Text("Confirme as peças e laudo que o escritório usará para orçar:", style: TextStyle(color: Colors.grey, fontSize: 11)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: obsCtrl,
+                  minLines: 3,
+                  maxLines: 6,
+                  decoration: const InputDecoration(
+                    labelText: 'Laudo / Peças Apuradas *',
+                    hintText: 'Descreva as peças e tempo estimado...',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
+              icon: enviando
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                  : const Icon(Icons.check_circle_rounded, size: 16),
+              label: const Text('Confirmar Envio ao Escritório', style: TextStyle(fontWeight: FontWeight.bold)),
+              onPressed: enviando
+                  ? null
+                  : () async {
+                      final txt = obsCtrl.text.trim();
+                      if (txt.isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Preencha as peças / laudo!')));
+                        return;
+                      }
+                      setD(() => enviando = true);
+                      try {
+                        final idNum = int.tryParse(os.id.toString()) ?? os.id;
+                        final dados = {
+                          'status': 'Aguardando Escritório',
+                          'observacao_tecnico': txt,
+                          'visualizado_pelo_tecnico': false,
+                        };
+                        try {
+                          await Supabase.instance.client.from('ordens_servico').update(dados).eq('id', idNum!);
+                        } catch (_) {
+                          await Supabase.instance.client.from('ordens_servico').update(dados).eq('numero_os', os.numeroOS);
+                        }
+
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(backgroundColor: Colors.green, content: Text('🚀 O.S. #${os.numeroOS} enviada ao escritório para orçamento!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+                      } finally {
+                        if (ctx.mounted) setD(() => enviando = false);
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 3. CONCLUIR REPARO NA BANCADA (Pós-aprovação)
+  void _modalConcluirReparoBancada(OrdemServico os) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: corCardFundo,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corVerdeWhats)),
+        title: const Text('Concluir Reparo de Bancada?', style: TextStyle(color: corVerdeWhats, fontSize: 16, fontWeight: FontWeight.bold)),
+        content: Text('Confirma que o equipamento de ${os.cliente} foi reparado, testado e está pronto para entrega/instalação?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+            child: const Text('Sim, Concluir Reparo'),
+            onPressed: () async {
+              try {
+                final idNum = int.tryParse(os.id.toString()) ?? os.id;
+                final dados = {
+                  'status': 'Pronta para Entrega',
+                  'visualizado_pelo_tecnico': false,
+                };
+                try {
+                  await Supabase.instance.client.from('ordens_servico').update(dados).eq('id', idNum!);
+                } catch (_) {
+                  await Supabase.instance.client.from('ordens_servico').update(dados).eq('numero_os', os.numeroOS);
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(backgroundColor: Colors.green, content: Text('✅ O.S. #${os.numeroOS} marcada como Pronta para Entrega!')),
+                  );
+                }
+              } catch (_) {}
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   void _abrirDetalhesOS(OrdemServico os) {
@@ -263,13 +484,25 @@ class _TelaOficinaState extends State<TelaOficina> {
                   itemCount: filtrados.length,
                   itemBuilder: (_, i) {
                     final os = filtrados[i];
+                    final st = os.status.trim().toLowerCase();
+
+                    // TRAVA DE SEGURANÇA: Bloqueia se o orçamento já foi emitido pelo escritório ou já foi faturada
+                    final bool orcamentoEmitidoOuFaturada = st.contains('orçamento') ||
+                        st.contains('orcamento') ||
+                        st.contains('faturad') ||
+                        st == 'faturada' ||
+                        st == 'concluída' ||
+                        st == 'concluida';
+
+                    final bool emReparoPronto = st.contains('entrega') || st == 'pronta para entrega';
+
                     return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
+                      margin: const EdgeInsets.only(bottom: 10),
                       child: InkWell(
                         onTap: () => _abrirDetalhesOS(os),
                         borderRadius: BorderRadius.circular(12),
                         child: Padding(
-                          padding: const EdgeInsets.all(10),
+                          padding: const EdgeInsets.all(12),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -285,10 +518,91 @@ class _TelaOficinaState extends State<TelaOficina> {
                                 ],
                               ),
                               const SizedBox(height: 6),
-                              Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: corTextoClaro)),
+                              Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: corTextoClaro)),
                               Text("👤 Técnico: ${os.tecnicoDesignado}", style: const TextStyle(fontSize: 11.5, color: corCianoSuave, fontWeight: FontWeight.bold)),
                               const SizedBox(height: 4),
                               Text(os.descricaoProblema, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
+
+                              if (os.observacaoTecnico != null && os.observacaoTecnico!.trim().isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(6)),
+                                  child: Text("Peças / Laudo: ${os.observacaoTecnico}", maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: corVerdeWhats)),
+                                ),
+                              ],
+
+                              const Divider(height: 16),
+
+                              // ==========================================
+                              // BOTÕES DE AÇÃO DA OFICINA
+                              // ==========================================
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                alignment: WrapAlignment.end,
+                                children: [
+                                  // BOTÃO EDITAR (COM TRAVA DE CADEADO)
+                                  if (orcamentoEmitidoOuFaturada)
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        side: BorderSide(color: Colors.grey.shade700),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      ),
+                                      icon: const Icon(Icons.lock_rounded, size: 13, color: Colors.grey),
+                                      label: const Text('Editar (Orçamento Emitido)', style: TextStyle(fontSize: 10.5, color: Colors.grey, fontWeight: FontWeight.bold)),
+                                      onPressed: () {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(
+                                            backgroundColor: Colors.orangeAccent,
+                                            content: Text('🔒 Bloqueado: O orçamento desta O.S. já foi emitido pelo escritório e não pode ser alterado na bancada.'),
+                                          ),
+                                        );
+                                      },
+                                    )
+                                  else
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        side: const BorderSide(color: corCianoEletrico),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      ),
+                                      icon: const Icon(Icons.edit_note_rounded, size: 14, color: corCianoEletrico),
+                                      label: const Text('Editar Peças / Laudo', style: TextStyle(fontSize: 10.5, color: corCianoEletrico, fontWeight: FontWeight.bold)),
+                                      onPressed: () => _modalEditarLaudoPecas(os),
+                                    ),
+
+                                  // BOTÃO ENVIAR AO ESCRITÓRIO
+                                  if (!orcamentoEmitidoOuFaturada && !emReparoPronto)
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.orangeAccent,
+                                        foregroundColor: Colors.black,
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      ),
+                                      icon: const Icon(Icons.send_rounded, size: 13),
+                                      label: const Text('Enviar ao Escritório', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                      onPressed: () => _modalEnviarAoEscritorio(os),
+                                    ),
+
+                                  // BOTÃO CONCLUIR REPARO (quando volta aprovada)
+                                  if (!emReparoPronto && (st.contains('bancada') || st.contains('oficina')))
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: corVerdeWhats,
+                                        foregroundColor: Colors.white,
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      ),
+                                      icon: const Icon(Icons.check_circle_rounded, size: 13),
+                                      label: const Text('Concluir Reparo', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                      onPressed: () => _modalConcluirReparoBancada(os),
+                                    ),
+                                ],
+                              ),
                             ],
                           ),
                         ),

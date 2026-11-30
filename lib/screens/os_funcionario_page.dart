@@ -17,6 +17,89 @@ class TelaOSFuncionario extends StatefulWidget {
 }
 
 class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
+  void _modalDevolverOSNaoExecutada(OrdemServico os) {
+    final motivoC = TextEditingController();
+    bool enviando = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.orangeAccent)),
+          title: Row(
+            children: [
+              const Icon(Icons.undo_rounded, color: Colors.orangeAccent, size: 22),
+              const SizedBox(width: 8),
+              Expanded(child: Text("Devolver O.S. #${os.numeroOS}", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white))),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corCianoSuave)),
+                const SizedBox(height: 8),
+                const Text("A O.S. retornará para a Gestão de O.S. com status Pendente para o escritório decidir o que fazer:", style: TextStyle(color: Colors.grey, fontSize: 11)),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: motivoC,
+                  minLines: 3,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Motivo da Devolução (Não Executada) *',
+                    hintText: 'Ex: Cliente não estava em casa, local fechado, falta de peças...',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
+              onPressed: enviando
+                  ? null
+                  : () async {
+                      final m = motivoC.text.trim();
+                      if (m.isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha o motivo da devolução!')));
+                        return;
+                      }
+                      setD(() => enviando = true);
+                      try {
+                        final idNum = int.tryParse(os.id.toString());
+                        final dados = {
+                          'status': 'Pendente',
+                          'observacao_tecnico': "[DEVOLUÇÃO NÃO EXECUTADA - ${widget.usuarioLogado.nome}]: $m",
+                          'visualizado_pelo_tecnico': false,
+                        };
+                        if (idNum != null) {
+                          await supabase.from('ordens_servico').update(dados).eq('id', idNum);
+                        } else {
+                          await supabase.from('ordens_servico').update(dados).eq('numero_os', os.numeroOS);
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(backgroundColor: Colors.orange, content: Text('↩️ O.S. devolvida para Gestão de O.S. como Pendente!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+                      } finally {
+                        if (ctx.mounted) setD(() => enviando = false);
+                      }
+                    },
+              child: const Text('Confirmar Devolução', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
   late final Stream<List<Map<String, dynamic>>> _stream;
   List<OrdemServico> _listaOffline = [];
   final Map<String, String> _mapaDocClientes = {};
@@ -964,6 +1047,17 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                       corAcao: corCianoEletrico,
                                       onConfirmar: () => _modalFinalizarOS(os, paraOrcamento: false),
                                     ),
+                                const SizedBox(height: 6),
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 36,
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.orangeAccent), foregroundColor: Colors.orangeAccent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                                    icon: const Icon(Icons.undo_rounded, size: 15),
+                                    label: const Text('Devolver O.S. (Não Executada)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                    onPressed: () => _modalDevolverOSNaoExecutada(os),
+                                  ),
+                                ),
                                   ),
                                 ),
 

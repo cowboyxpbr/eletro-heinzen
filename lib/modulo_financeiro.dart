@@ -223,6 +223,12 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       selectedColor: corCianoEletrico,
                       onSelected: (v) => setD(() => destinoOSDevolvida = 'Rua'),
                     ),
+                    ChoiceChip(
+                      label: const Text('📋 Correção de Orçamento', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                      selected: destinoOSDevolvida == 'Orcamento',
+                      selectedColor: Colors.amberAccent,
+                      onSelected: (v) => setD(() => destinoOSDevolvida = 'Orcamento'),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -285,8 +291,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     'endereco': servico['endereco'] ?? '',
                     'descricao_problema': "⚠️ [$tipoEtiqueta - $numOS]: $motivo\nServiço: ${servico['descricao'] ?? ''}".trim(),
                     'tecnico_designado': tecnicoSel,
-                    'prioridade': destinoOSDevolvida == 'Oficina' ? 'Oficina' : tipoEtiqueta,
-                    'status': destinoOSDevolvida == 'Oficina' ? 'Em Reparo de Bancada' : 'Em Andamento',
+                    'prioridade': destinoOSDevolvida == 'Oficina' ? 'Oficina' : (destinoOSDevolvida == 'Orcamento' ? 'Orçamento' : tipoEtiqueta),
+                    'status': destinoOSDevolvida == 'Oficina' ? 'Em Reparo de Bancada' : (destinoOSDevolvida == 'Orcamento' ? 'Aguardando Orçamento' : 'Em Andamento'),
                     'data_abertura': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
                     'visualizado_pelo_tecnico': false,
                   };

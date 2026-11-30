@@ -107,6 +107,145 @@ class TelaListaOrcamentosSalvos extends StatefulWidget {
 }
 
 class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
+  void _modalDevolverOSAguardando(Map<String, dynamic> os) {
+    String destino = 'Rua';
+    String? tecSel = _tecnicosDisponiveis.isNotEmpty ? _tecnicosDisponiveis.first : 'Técnico';
+    final motivoCtrl = TextEditingController();
+    bool enviando = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Colors.orangeAccent)),
+          title: Row(
+            children: [
+              const Icon(Icons.undo_rounded, color: Colors.orangeAccent, size: 22),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Devolver O.S. #${os['numero_os'] ?? ''}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white))),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("Cliente: ${os['cliente'] ?? ''}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corCianoSuave)),
+                const SizedBox(height: 12),
+                const Text('DESTINO DA DEVOLUÇÃO:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: corCianoEletrico)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('🚗 Minhas O.S. (Rua/Campo)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      selected: destino == 'Rua',
+                      selectedColor: corCianoEletrico,
+                      onSelected: (v) => setD(() => destino = 'Rua'),
+                    ),
+                    ChoiceChip(
+                      label: const Text('💰 Faturamento Direto', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      selected: destino == 'Faturamento',
+                      selectedColor: corVerdeWhats,
+                      onSelected: (v) => setD(() => destino = 'Faturamento'),
+                    ),
+                  ],
+                ),
+                if (destino == 'Rua') ...[
+                  const SizedBox(height: 12),
+                  const Text('Selecione o Funcionário:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: corTextoClaro)),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<String>(
+                    value: tecSel,
+                    dropdownColor: const Color(0xFF142030),
+                    decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                    items: _tecnicosDisponiveis.map((t) => DropdownMenuItem(value: t, child: Text(t, style: const TextStyle(fontSize: 12)))).toList(),
+                    onChanged: (v) => setD(() => tecSel = v ?? tecSel),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: motivoCtrl,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Motivo / Instruções *',
+                    hintText: 'Explique o motivo do redirecionamento...',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
+              onPressed: enviando
+                  ? null
+                  : () async {
+                      final m = motivoCtrl.text.trim();
+                      if (m.isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha o motivo!')));
+                        return;
+                      }
+                      setD(() => enviando = true);
+                      try {
+                        final numOS = (os['numero_os'] ?? '').toString();
+                        final numLimpo = numOS.replaceAll(RegExp(r'[^\d]'), '');
+                        final String novoStatus = (destino == 'Rua') ? 'Pendente' : 'Aguardando Faturamento';
+                        final String obsTec = "[DEVOLUÇÃO ORÇAMENTO -> $destino]: $m";
+
+                        final dadosUpdate = {
+                          'status': novoStatus,
+                          'observacao_tecnico': obsTec,
+                          'visualizado_pelo_tecnico': false,
+                        };
+                        if (destino == 'Rua' && tecSel != null) {
+                          dadosUpdate['tecnico_designado'] = tecSel!;
+                        }
+
+                        if (os['id'] != null) {
+                          await supabase.from('ordens_servico').update(dadosUpdate).eq('id', os['id']);
+                        } else if (numLimpo.isNotEmpty) {
+                          await supabase.from('ordens_servico').update(dadosUpdate).ilike('numero_os', '%$numLimpo%');
+                        }
+
+                        if (destino == 'Faturamento') {
+                          await supabase.from('servicos').insert({
+                            'cliente': os['cliente'] ?? '',
+                            'telefone': os['telefone'] ?? '',
+                            'endereco': os['endereco'] ?? '',
+                            'descricao': "[$numOS] ${(os['descricao_problema'] ?? '')}\n$obsTec",
+                            'quantidade': 1,
+                            'valor_unitario': 0.0,
+                            'status': 'Pendente',
+                            'tecnico': os['tecnico_designado'] ?? 'Técnico',
+                            'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+                          });
+                        }
+
+                        await _iniciar();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(backgroundColor: Colors.green, content: Text('✅ O.S. #$numOS enviada para $destino com sucesso!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+                      } finally {
+                        if (ctx.mounted) setD(() => enviando = false);
+                      }
+                    },
+              child: const Text('Confirmar Envio', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
   // Confirmação para alternar etapa caso outra já esteja despachada
   void _confirmarAlteracaoDespacho(Map<String, dynamic> orc, String novoDestino) {
     showDialog(
@@ -712,6 +851,13 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                 const Divider(height: 12),
                 Align(
                   alignment: Alignment.centerRight,
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.orangeAccent), foregroundColor: Colors.orangeAccent, visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3)),
+                      icon: const Icon(Icons.undo_rounded, size: 14),
+                      label: const Text('Devolver O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                      onPressed: () => _modalDevolverOSAguardando(s),
+                    ),
+                    const SizedBox(width: 8),
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.amberAccent,
@@ -875,6 +1021,21 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                       Builder(builder: (ctx) {
                         final bool emOficina = status.contains('Oficina');
                         final bool emRua = status.contains('Rua');
+                        final bool faturado = status.contains('Faturad') || status.contains('Quitad');
+                        if (faturado) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(color: corVerdeWhats.withOpacity(0.18), borderRadius: BorderRadius.circular(6), border: Border.all(color: corVerdeWhats.withOpacity(0.5))),
+                            child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.lock_rounded, size: 12, color: corVerdeWhats), SizedBox(width: 4), Text('FATURADO / CONCLUÍDO', style: TextStyle(fontSize: 10, color: corVerdeWhats, fontWeight: FontWeight.bold))]),
+                          );
+                        }
+                        if (emOficina || emRua) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(color: (emOficina ? Colors.orangeAccent : corCianoEletrico).withOpacity(0.18), borderRadius: BorderRadius.circular(6), border: Border.all(color: (emOficina ? Colors.orangeAccent : corCianoEletrico).withOpacity(0.5))),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.check_circle_rounded, size: 12, color: emOficina ? Colors.orangeAccent : corCianoEletrico), const SizedBox(width: 4), Text(emOficina ? 'DESPACHADO P/ BANCADA' : 'DESPACHADO P/ RUA', style: TextStyle(fontSize: 10, color: emOficina ? Colors.orangeAccent : corCianoEletrico, fontWeight: FontWeight.bold))]),
+                          );
+                        }
 
                         return Row(
                           mainAxisSize: MainAxisSize.min,
@@ -1722,6 +1883,67 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                 decoration: const InputDecoration(labelText: 'Descrição Completa / Peça / Serviço', alignLabelWithHint: true),
               ),
               const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                      icon: const Icon(Icons.save_rounded, size: 18),
+                      label: const Text('Criar / Salvar Orçamento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      onPressed: _gerandoPdf
+                          ? null
+                          : () async {
+                              if (_clienteAtual == null || _clienteAtual!.nome.trim().isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha os dados do cliente!')));
+                                return;
+                              }
+                              if (_itens.isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Adicione pelo menos 1 item/serviço!')));
+                                return;
+                              }
+                              final idOrc = _idOrcamentoEditando ?? "ORC-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}";
+                              final orcMap = {
+                                'id': idOrc,
+                                'tipo_documento': 'ORÇAMENTO',
+                                'cliente_nome': _clienteAtual!.nome,
+                                'cliente_telefone': _clienteAtual!.telefone,
+                                'cliente_endereco': _clienteAtual!.endereco,
+                                'cliente_documento': _clienteAtual!.documento,
+                                'cliente_email': _clienteAtual!.email,
+                                'cliente_bairro': _clienteAtual!.bairro,
+                                'cliente_cidade': _clienteAtual!.cidade,
+                                'cliente_complemento': _clienteAtual!.complemento,
+                                'cliente_responsavel': _clienteAtual!.responsavel,
+                                'data': _dataDocCtrl.text,
+                                'destaque': _destaqueCtrl.text.trim(),
+                                'observacoes': _obsCtrl.text.trim(),
+                                'laudo_descritivo': _laudoCampoCtrl.text.trim(),
+                                'valor_total': _totalGeral,
+                                'status': widget.orcamentoParaEditar?['status'] ?? 'Pendente',
+                                'descricao_itens': _itens.map((it) => "${it.quantidade % 1 == 0 ? it.quantidade.toInt() : it.quantidade}x ${it.descricao} (R\$ ${it.subtotal.toStringAsFixed(2)})").join(" | "),
+                                'itens_lista': _itens.map((e) => e.toMap()).toList(),
+                                'id_os_origem': _idOSOrigem,
+                                'numero_os_origem': _numeroOSOrigem,
+                              };
+                              await ServicoOrcamentosSalvos.salvarOuAtualizar(orcMap);
+
+                              if (_numeroOSOrigem != null && _numeroOSOrigem!.isNotEmpty) {
+                                final numLimpo = _numeroOSOrigem!.replaceAll(RegExp(r'[^\d]'), '');
+                                try {
+                                  await supabase.from('ordens_servico').update({
+                                    'status': 'Orçada',
+                                    'observacao_tecnico': "[ORÇAMENTO EMITIDO: R$ ${_totalGeral.toStringAsFixed(2)}]",
+                                  }).ilike('numero_os', '%$numLimpo%');
+                                } catch (_) {}
+                              }
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.green, content: Text('✅ Orçamento salvo com sucesso na nuvem!')));
+                                Navigator.pop(context);
+                              }
+                            },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
               Row(children: [
                 Expanded(child: TextField(controller: qCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Qtd', isDense: true))),
                 const SizedBox(width: 8),

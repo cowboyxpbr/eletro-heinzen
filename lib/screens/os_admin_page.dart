@@ -18,6 +18,119 @@ class TelaOSAdmin extends StatefulWidget {
 }
 
 class _TelaOSAdminState extends State<TelaOSAdmin> {
+  void _modalCriarNovaOS() {
+    final clienteC = TextEditingController();
+    final foneC = TextEditingController();
+    final endC = TextEditingController();
+    final probC = TextEditingController();
+    String prioridade = 'Normal';
+    String? tecSel = _tecnicos.isNotEmpty ? _tecnicos.first.nome : 'Técnico';
+    bool salvando = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corCianoEletrico)),
+          title: const Row(
+            children: [
+              Icon(Icons.add_task_rounded, color: corCianoEletrico, size: 24),
+              SizedBox(width: 8),
+              Text('Nova Ordem de Serviço', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: clienteC, decoration: const InputDecoration(labelText: 'Nome do Cliente *', isDense: true)),
+                const SizedBox(height: 8),
+                TextField(controller: foneC, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone / WhatsApp', isDense: true)),
+                const SizedBox(height: 8),
+                TextField(controller: endC, decoration: const InputDecoration(labelText: 'Endereço Completo', isDense: true)),
+                const SizedBox(height: 8),
+                TextField(controller: probC, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Descrição do Problema / Serviço *', alignLabelWithHint: true)),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: tecSel,
+                  dropdownColor: const Color(0xFF142030),
+                  decoration: const InputDecoration(labelText: 'Técnico Designado', isDense: true),
+                  items: _tecnicos.map((t) => DropdownMenuItem(value: t.nome, child: Text(t.nome, style: const TextStyle(fontSize: 12)))).toList(),
+                  onChanged: (v) => setD(() => tecSel = v ?? tecSel),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: prioridade,
+                  dropdownColor: const Color(0xFF142030),
+                  decoration: const InputDecoration(labelText: 'Prioridade', isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 'Normal', child: Text('Normal', style: TextStyle(color: corTextoClaro, fontSize: 12))),
+                    DropdownMenuItem(value: 'Urgente', child: Text('⚡ Urgente', style: TextStyle(color: Colors.amberAccent, fontSize: 12))),
+                    DropdownMenuItem(value: 'Emergência', child: Text('🚨 Emergência', style: TextStyle(color: Colors.redAccent, fontSize: 12))),
+                    DropdownMenuItem(value: 'Plantão', child: Text('🌙 Plantão', style: TextStyle(color: Colors.purpleAccent, fontSize: 12))),
+                  ],
+                  onChanged: (v) => setD(() => prioridade = v ?? 'Normal'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black),
+              onPressed: salvando
+                  ? null
+                  : () async {
+                      final c = clienteC.text.trim();
+                      final p = probC.text.trim();
+                      if (c.isEmpty || p.isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha cliente e problema!')));
+                        return;
+                      }
+                      setD(() => salvando = true);
+                      try {
+                        final numOS = "OS-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
+                        final dados = {
+                          'numero_os': numOS,
+                          'cliente': c,
+                          'telefone': foneC.text.trim(),
+                          'endereco': endC.text.trim(),
+                          'descricao_problema': p,
+                          'tecnico_designado': (tecSel ?? '').trim().toLowerCase(),
+                          'prioridade': prioridade,
+                          'status': 'Pendente',
+                          'data_abertura': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
+                          'visualizado_pelo_tecnico': false,
+                        };
+                        await supabase.from('ordens_servico').insert(dados);
+                        try {
+                          await ServicoNotificacaoOneSignal.enviarNotificacaoOS(
+                            tecnicoLogin: (tecSel ?? '').trim().toLowerCase(),
+                            numeroOS: numOS,
+                            cliente: c,
+                            categoria: prioridade,
+                          );
+                        } catch (_) {}
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(backgroundColor: Colors.green, content: Text('✅ O.S. #$numOS criada com sucesso!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+                      } finally {
+                        if (ctx.mounted) setD(() => salvando = false);
+                      }
+                    },
+              child: const Text('Criar e Despachar', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
   final Map<String, String> _mapaDocClientesAdm = {};
 
   Future<void> _carregarDocsSupabaseAdm() async {
@@ -561,7 +674,16 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     return Scaffold(
       body: Column(
         children: [
-          const BannerOSPrime(subtituloTela: 'Gestão de O.S. (Despacho)', exibirBotaoVoltar: true),
+          BannerOSPrime(
+            subtituloTela: 'Gestão de O.S. (Despacho)',
+            exibirBotaoVoltar: true,
+            acaoDireita: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text('Nova O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+              onPressed: () => _modalCriarNovaOS(),
+            ),
+          ),
 
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),

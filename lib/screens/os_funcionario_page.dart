@@ -298,12 +298,63 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                 return;
               }
 
-              await ServicoOS.atualizarStatus(
+                                          await ServicoOS.atualizarStatus(
                 id: os.id,
-                novoStatus: 'Aguardando Escritório',
+                novoStatus: 'Concluída',
                 relatorioTecnico: relatorio,
                 equipamentos: os.equipamentos,
               );
+
+              try {
+                double valorFinal = 0.0;
+                String descFinal = "[${os.numeroOS}] $relatorio";
+
+                // Puxa o valor e pecas integrais do orcamento aprovado
+                try {
+                  final orcs = await ServicoOrcamentosSalvos.carregar();
+                  for (final o in orcs) {
+                    final nOrig = (o['numero_os_origem'] ?? '').toString().trim().toLowerCase();
+                    final cOrig = (o['cliente_nome'] ?? '').toString().trim().toLowerCase();
+                    if ((nOrig.isNotEmpty && (nOrig == os.numeroOS.trim().toLowerCase() || os.numeroOS.toLowerCase().contains(nOrig))) ||
+                        (cOrig.isNotEmpty && cOrig == os.cliente.trim().toLowerCase())) {
+                      if (o['valor_total'] is num && (o['valor_total'] as num) > 0) {
+                        valorFinal = (o['valor_total'] as num).toDouble();
+                      }
+                      final itensOrc = (o['descricao_itens'] ?? '').toString().trim();
+                      if (itensOrc.isNotEmpty) {
+                        descFinal = "[${os.numeroOS}] $itensOrc\n[Relatório: $relatorio]";
+                      }
+                      break;
+                    }
+                  }
+                } catch (_) {}
+
+                final checar = await supabase.from('servicos').select('id, valor_unitario, descricao').ilike('descricao', '%[${os.numeroOS}]%').maybeSingle();
+                if (checar != null && checar['id'] != null) {
+                  final valExist = (checar['valor_unitario'] as num?)?.toDouble() ?? 0.0;
+                  if (valExist > 0 && valorFinal == 0.0) {
+                    valorFinal = valExist;
+                    descFinal = checar['descricao'] ?? descFinal;
+                  }
+                  await supabase.from('servicos').update({
+                    'descricao': descFinal,
+                    'valor_unitario': valorFinal,
+                    'status': 'Pendente',
+                  }).eq('id', checar['id']);
+                } else {
+                  await supabase.from('servicos').insert({
+                    'cliente': os.cliente,
+                    'telefone': os.telefone,
+                    'endereco': os.endereco,
+                    'descricao': descFinal,
+                    'quantidade': 1,
+                    'valor_unitario': valorFinal,
+                    'status': 'Pendente',
+                    'tecnico': widget.usuarioLogado.nome,
+                    'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+                  });
+                }
+              } catch (_) {}
 
               if (ctx.mounted) Navigator.pop(ctx);
               if (mounted) {

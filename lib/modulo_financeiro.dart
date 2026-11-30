@@ -975,22 +975,42 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     );
   }
 
-  void _confirmarExclusaoServico(dynamic id) {
+    void _confirmarExclusaoServico(dynamic id, [Map<String, dynamic>? item]) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: corCardFundo,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Colors.redAccent)),
         title: const Text('Excluir Registro?', style: TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold)),
-        content: const Text('Tem certeza que deseja apagar permanentemente este registro de faturamento?'),
+        content: const Text('Tem certeza que deseja apagar este registro do faturamento?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
             child: const Text('Sim, Excluir'),
             onPressed: () async {
-              try { await supabase.from('servicos').delete().eq('id', id); } catch (_) {}
+              try {
+                final idNum = int.tryParse(id.toString());
+                if (idNum != null) {
+                  await supabase.from('servicos').delete().eq('id', idNum);
+                }
+                await supabase.from('servicos').delete().eq('id', id.toString());
+
+                if (item != null) {
+                  final desc = (item['descricao'] ?? '').toString();
+                  final regexOS = RegExp(r'\[(OS-[^\]]+|O\.S\.[^\]]+)\]', caseSensitive: false);
+                  final match = regexOS.firstMatch(desc);
+                  if (match != null) {
+                    final numOS = match.group(1)!;
+                    await supabase.from('ordens_servico').update({'status': 'Cancelada'}).ilike('numero_os', '%$numOS%');
+                  }
+                  if (idNum != null) {
+                    try { await supabase.from('ordens_servico').update({'status': 'Cancelada'}).eq('id', idNum); } catch (_) {}
+                  }
+                }
+              } catch (_) {}
               if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) setState(() {});
             },
           ),
         ],
@@ -1018,22 +1038,20 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     // 1. O.S. QUE ESTÃO PRONTAS PARA O FATURAMENTO
                     final osProntasParaFaturar = listaOS.where((o) {
                       final st = (o['status'] ?? '').toString().trim().toLowerCase();
-                      return st.contains('escritório') ||
-                          st.contains('escritorio') ||
-                          st.contains('faturam') ||
-                          st == 'aguardando faturamento' ||
-                          st == 'concluída' ||
-                          st == 'concluida' ||
-                          st == 'faturada' ||
-                          st.contains('faturad') ||
-                          st == 'pronta para entrega';
+                      return st.contains('escrit') ||
+                          st.contains('fatur') ||
+                          st.contains('conclu') ||
+                          st.contains('pronta');
                     }).toList();
 
                     // 2. CONSOLIDA TUDO NUMA LISTA ÚNICA
                     final List<Map<String, dynamic>> todos = List.from(listaServicos);
 
-                    for (var o in osProntasParaFaturar) {
-                      final numOS = (o['numero_os'] ?? '').toString();
+                                        for (var o in osProntasParaFaturar) {
+                      final numOS = (o['numero_os'] ?? '').toString().trim();
+                      // Se ja existe em servicos com preco, nao sobrescreve nem zera!
+                      final bool jaExiste = listaServicosReal.any((s) => (s['descricao'] ?? '').toString().contains(numOS));
+                      if (jaExiste) continue;
                       final st = (o['status'] ?? '').toString().trim().toLowerCase();
                       final bool jaExisteEmServicos = listaServicos.any((s) {
                         final d = (s['descricao'] ?? '').toString();
@@ -1052,7 +1070,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           'tecnico': o['tecnico_designado'] ?? 'Técnico',
                           'quantidade': 1,
                           'valor_unitario': 0.0,
-                          'status': (st.contains('faturad')) ? 'Faturado' : (st.contains('escritório') || st.contains('escritorio') ? 'Aguardando Escritório' : 'Pendente'),
+                          'status': (st.contains('fatur')) ? 'Faturado' : (st.contains('escrit') ? 'Aguardando Escritório' : 'Pendente'),
                           'data': o['data_abertura'] ?? DateFormat('dd/MM/yyyy').format(DateTime.now()),
                         });
                       }
@@ -1403,7 +1421,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                       padding: EdgeInsets.zero,
                                                       icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 15),
                                                       tooltip: 'Excluir',
-                                                      onPressed: () => _confirmarExclusaoServico(s['id']),
+                                                      onPressed: () => _confirmarExclusaoServico(s['id'], s),
                                                     ),
                                                   ),
                                                 ],

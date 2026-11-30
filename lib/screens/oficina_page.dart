@@ -1,15 +1,14 @@
-import 'package:intl/intl.dart';
-import '../modulo_documentos.dart';
-// ============================================================================
-// OFICINA PRIME: AÃ‡Ã•ES DE BANCADA, EDIÃ‡ÃƒO DE PEÃ‡AS, TRAVA DE ORÃ‡AMENTO E DESPACHO
-// lib/screens/oficina_page.dart (VERSÃƒO OFICIAL COM AÃ‡Ã•ES)
-// ============================================================================
-
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_base.dart';
 import '../models/os_model.dart';
-import 'os_admin_page.dart';
+import '../modulo_documentos.dart';
+
+// ============================================================================
+// OFICINA PRIME: AÇÕES DE BANCADA, EDIÇÃO DE PEÇAS, TRAVA DE ORÇAMENTO E DESPACHO
+// lib/screens/oficina_page.dart
+// ============================================================================
 
 class TelaOficina extends StatefulWidget {
   final UsuarioApp usuarioLogado;
@@ -37,6 +36,7 @@ class _TelaOficinaState extends State<TelaOficina> {
 
     final ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
     if (ehGestor) {
+      _modoGeral = true;
       _carregarTecnicos();
     }
   }
@@ -55,7 +55,7 @@ class _TelaOficinaState extends State<TelaOficina> {
     }
   }
 
-  // 1. MODAL: EDITAR LAUDO E LISTAR PEÃ‡AS PARA O ORÃ‡AMENTO
+  // 1. MODAL: EDITAR LAUDO E LISTAR PEÇAS PARA O ORÇAMENTO
   void _modalEditarLaudoPecas(OrdemServico os) {
     final laudoCtrl = TextEditingController(text: os.observacaoTecnico ?? '');
     bool salvando = false;
@@ -71,7 +71,7 @@ class _TelaOficinaState extends State<TelaOficina> {
               const Icon(Icons.edit_note_rounded, color: corCianoEletrico, size: 22),
               const SizedBox(width: 8),
               Expanded(
-                child: Text('Laudo da Bancada & PeÃ§as (${os.numeroOS})', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Colors.white)),
+                child: Text('Laudo da Bancada & Peças (${os.numeroOS})', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Colors.white)),
               ),
             ],
           ),
@@ -82,14 +82,14 @@ class _TelaOficinaState extends State<TelaOficina> {
               children: [
                 Text("Cliente: ${os.cliente}", style: const TextStyle(color: corCianoSuave, fontSize: 13, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 10),
-                const Text("Descreva o que foi averiguado na bancada e liste as peÃ§as/serviÃ§os que o escritÃ³rio deve colocar no orÃ§amento:", style: TextStyle(color: Colors.grey, fontSize: 11)),
+                const Text("Descreva o que foi averiguado na bancada e liste as peças/serviços que o escritório deve colocar no orçamento:", style: TextStyle(color: Colors.grey, fontSize: 11)),
                 const SizedBox(height: 8),
                 TextField(
                   controller: laudoCtrl,
                   minLines: 4,
                   maxLines: 8,
                   decoration: const InputDecoration(
-                    labelText: 'Itens / PeÃ§as / DiagnÃ³stico da Oficina *',
+                    labelText: 'Itens / Peças / Diagnóstico da Oficina *',
                     hintText: 'Ex: Troca de rolamento 6204, rebobinamento, capacitor 35uF...',
                     alignLabelWithHint: true,
                   ),
@@ -108,12 +108,15 @@ class _TelaOficinaState extends State<TelaOficina> {
                       if (txt.isEmpty) return;
                       setD(() => salvando = true);
                       try {
-                        final idNum = int.tryParse(os.id.toString()) ?? os.id;
-                        try {
-                          await Supabase.instance.client.from('ordens_servico').update({
+                        final idNum = int.tryParse(os.id.toString());
+                        bool atualizou = false;
+                        if (idNum != null) {
+                          final up = await Supabase.instance.client.from('ordens_servico').update({
                             'observacao_tecnico': txt,
-                          }).eq('id', idNum!);
-                        } catch (_) {
+                          }).eq('id', idNum).select('id');
+                          atualizou = up.isNotEmpty;
+                        }
+                        if (!atualizou) {
                           await Supabase.instance.client.from('ordens_servico').update({
                             'observacao_tecnico': txt,
                           }).eq('numero_os', os.numeroOS);
@@ -121,7 +124,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(backgroundColor: Colors.green, content: Text('âœ… Laudo e peÃ§as da bancada salvos com sucesso!')),
+                            const SnackBar(backgroundColor: Colors.green, content: Text('✅ Laudo e peças da bancada salvos com sucesso!')),
                           );
                         }
                       } catch (e) {
@@ -140,7 +143,7 @@ class _TelaOficinaState extends State<TelaOficina> {
     );
   }
 
-  // 2. MODAL: ENVIAR DA BANCADA AO ESCRITÃ“RIO
+  // 2. MODAL: ENVIAR DA BANCADA AO ESCRITÓRIO
   void _modalEnviarAoEscritorio(OrdemServico os) {
     final obsCtrl = TextEditingController(text: os.observacaoTecnico ?? '');
     bool enviando = false;
@@ -156,7 +159,7 @@ class _TelaOficinaState extends State<TelaOficina> {
               Icon(Icons.send_rounded, color: Colors.orangeAccent, size: 22),
               SizedBox(width: 8),
               Expanded(
-                child: Text('Enviar da Bancada ao EscritÃ³rio', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Colors.white)),
+                child: Text('Enviar da Bancada ao Escritório', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Colors.white)),
               ),
             ],
           ),
@@ -165,17 +168,17 @@ class _TelaOficinaState extends State<TelaOficina> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text("O.S. #${os.numeroOS} â€¢ ${os.cliente}", style: const TextStyle(color: corCianoSuave, fontSize: 13, fontWeight: FontWeight.bold)),
+                Text("O.S. #${os.numeroOS} • ${os.cliente}", style: const TextStyle(color: corCianoSuave, fontSize: 13, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 10),
-                const Text("Confirme as peÃ§as e laudo que o escritÃ³rio usarÃ¡ para orÃ§ar:", style: TextStyle(color: Colors.grey, fontSize: 11)),
+                const Text("Confirme as peças e o laudo para enviar ao escritório (Gestão de O.S., Orçamentos e Faturamento):", style: TextStyle(color: Colors.grey, fontSize: 11)),
                 const SizedBox(height: 8),
                 TextField(
                   controller: obsCtrl,
                   minLines: 3,
                   maxLines: 6,
                   decoration: const InputDecoration(
-                    labelText: 'Laudo / PeÃ§as Apuradas *',
-                    hintText: 'Descreva as peÃ§as e tempo estimado...',
+                    labelText: 'Laudo / Peças Apuradas *',
+                    hintText: 'Descreva as peças, serviço realizado ou diagnóstico...',
                     alignLabelWithHint: true,
                   ),
                 ),
@@ -189,87 +192,110 @@ class _TelaOficinaState extends State<TelaOficina> {
               icon: enviando
                   ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
                   : const Icon(Icons.check_circle_rounded, size: 16),
-              label: const Text('Confirmar Envio ao EscritÃ³rio', style: TextStyle(fontWeight: FontWeight.bold)),
+              label: const Text('Confirmar Envio ao Escritório', style: TextStyle(fontWeight: FontWeight.bold)),
               onPressed: enviando
                   ? null
                   : () async {
                       final txt = obsCtrl.text.trim();
                       if (txt.isEmpty) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('âš ï¸ Preencha as peÃ§as / laudo!')));
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Preencha as peças / laudo!')),
+                        );
                         return;
                       }
-                                                                  setD(() => enviando = true);
+                      setD(() => enviando = true);
                       try {
-                        final idNum = int.tryParse(os.id.toString()) ?? os.id;
-                        await supabase.from('ordens_servico').update({
-                          'status': 'Concluída',
-                          'observacao_tecnico': "[REPARO DE BANCADA]: $txt",
+                        final idNum = int.tryParse(os.id.toString());
+                        final dadosUpdate = {
+                          'status': 'Aguardando Escritório',
+                          'observacao_tecnico': "[OFICINA/BANCADA]: $txt",
                           'visualizado_pelo_tecnico': false,
-                        }).eq('id', idNum!);
+                        };
 
-                        // Puxa orcamento aprovado para o Faturamento
+                        bool atualizou = false;
+                        if (idNum != null) {
+                          final up = await supabase.from('ordens_servico').update(dadosUpdate).eq('id', idNum).select('id');
+                          atualizou = up.isNotEmpty;
+                        }
+                        if (!atualizou && os.numeroOS.trim().isNotEmpty) {
+                          await supabase.from('ordens_servico').update(dadosUpdate).eq('numero_os', os.numeroOS);
+                        }
+
+                        // Se ja existir orcamento aprovado com valor > 0, integra no Faturamento automaticamente
                         try {
                           double valorFinal = 0.0;
                           String descFinal = "[${os.numeroOS}] [OFICINA/BANCADA]: $txt";
 
-                          try {
-                            final orcs = await ServicoOrcamentosSalvos.carregar();
-                            for (final o in orcs) {
-                              final nOrig = (o['numero_os_origem'] ?? '').toString().trim().toLowerCase();
-                              final cOrig = (o['cliente_nome'] ?? '').toString().trim().toLowerCase();
-                              if ((nOrig.isNotEmpty && (nOrig == os.numeroOS.trim().toLowerCase() || os.numeroOS.toLowerCase().contains(nOrig))) ||
-                                  (cOrig.isNotEmpty && cOrig == os.cliente.trim().toLowerCase())) {
-                                if (o['valor_total'] is num && (o['valor_total'] as num) > 0) {
-                                  valorFinal = (o['valor_total'] as num).toDouble();
-                                }
-                                final itensOrc = (o['descricao_itens'] ?? '').toString().trim();
-                                if (itensOrc.isNotEmpty) {
-                                  descFinal = "[${os.numeroOS}] $itensOrc\n[Oficina: $txt]";
-                                }
-                                break;
+                          final orcs = await ServicoOrcamentosSalvos.carregar();
+                          for (final o in orcs) {
+                            final stOrc = (o['status'] ?? '').toString().toLowerCase();
+                            if (!stOrc.contains('aprovad')) continue;
+                            final nOrig = (o['numero_os_origem'] ?? '').toString().trim().toLowerCase();
+                            final cOrig = (o['cliente_nome'] ?? '').toString().trim().toLowerCase();
+                            if ((nOrig.isNotEmpty && (nOrig == os.numeroOS.trim().toLowerCase() || os.numeroOS.toLowerCase().contains(nOrig))) ||
+                                (cOrig.isNotEmpty && cOrig == os.cliente.trim().toLowerCase())) {
+                              if (o['valor_total'] is num && (o['valor_total'] as num) > 0) {
+                                valorFinal = (o['valor_total'] as num).toDouble();
                               }
+                              final itensOrc = (o['descricao_itens'] ?? '').toString().trim();
+                              if (itensOrc.isNotEmpty) {
+                                descFinal = "[${os.numeroOS}] $itensOrc\n[Oficina: $txt]";
+                              }
+                              break;
                             }
-                          } catch (_) {}
-
-                          final checar = await supabase.from('servicos').select('id, valor_unitario, descricao').ilike('descricao', '%[${os.numeroOS}]%').maybeSingle();
-                          if (checar != null && checar['id'] != null) {
-                            final valExist = (checar['valor_unitario'] as num?)?.toDouble() ?? 0.0;
-                            if (valExist > 0 && valorFinal == 0.0) {
-                              valorFinal = valExist;
-                              descFinal = checar['descricao'] ?? descFinal;
-                            }
-                            await supabase.from('servicos').update({
-                              'descricao': descFinal,
-                              'valor_unitario': valorFinal,
-                              'status': 'Pendente',
-                            }).eq('id', checar['id']);
-                          } else {
-                            await supabase.from('servicos').insert({
-                              'cliente': os.cliente,
-                              'telefone': os.telefone,
-                              'endereco': os.endereco,
-                              'descricao': descFinal,
-                              'quantidade': 1,
-                              'valor_unitario': valorFinal,
-                              'status': 'Pendente',
-                              'tecnico': os.tecnicoDesignado,
-                              'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-                            });
                           }
+
+                          if (valorFinal > 0) {
+                            final listaExist = await supabase
+                                .from('servicos')
+                                .select('id, valor_unitario, descricao')
+                                .ilike('descricao', '%[${os.numeroOS}]%')
+                                .limit(1);
+                            if (listaExist.isNotEmpty && listaExist.first['id'] != null) {
+                              await supabase.from('servicos').update({
+                                'descricao': descFinal,
+                                'valor_unitario': valorFinal,
+                                'status': 'Pendente',
+                              }).eq('id', listaExist.first['id']);
+                            } else {
+                              await supabase.from('servicos').insert({
+                                'cliente': os.cliente,
+                                'telefone': os.telefone,
+                                'endereco': os.endereco,
+                                'descricao': descFinal,
+                                'quantidade': 1,
+                                'valor_unitario': valorFinal,
+                                'status': 'Pendente',
+                                'tecnico': os.tecnicoDesignado,
+                                'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+                              });
+                            }
+                          }
+                        } catch (_) {}
+
+                        try {
+                          await ServicoNotificacaoOneSignal.enviarNotificacaoDevolutivaOS(
+                            numeroOS: os.numeroOS,
+                            cliente: os.cliente,
+                            tecnicoNome: widget.usuarioLogado.nome,
+                          );
                         } catch (_) {}
 
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(backgroundColor: Colors.green, content: Text('🚀 O.S. #${os.numeroOS} enviada ao Faturamento com orçamento integrado!')),
+                            SnackBar(
+                              backgroundColor: Colors.green,
+                              content: Text('✅ O.S. #${os.numeroOS} enviada ao Escritório (Gestão de O.S., Orçamentos e Faturamento)!'),
+                            ),
                           );
                         }
                       } catch (e) {
-
-                      } catch (e) {
-
-                      } catch (e) {
-                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao enviar: $e')),
+                          );
+                        }
                       } finally {
                         if (ctx.mounted) setD(() => enviando = false);
                       }
@@ -277,46 +303,6 @@ class _TelaOficinaState extends State<TelaOficina> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  // 3. CONCLUIR REPARO NA BANCADA (PÃ³s-aprovaÃ§Ã£o)
-  void _modalConcluirReparoBancada(OrdemServico os) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: corCardFundo,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corVerdeWhats)),
-        title: const Text('Concluir Reparo de Bancada?', style: TextStyle(color: corVerdeWhats, fontSize: 16, fontWeight: FontWeight.bold)),
-        content: Text('Confirma que o equipamento de ${os.cliente} foi reparado, testado e estÃ¡ pronto para entrega/instalaÃ§Ã£o?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
-            child: const Text('Sim, Concluir Reparo'),
-            onPressed: () async {
-              try {
-                final idNum = int.tryParse(os.id.toString()) ?? os.id;
-                final dados = {
-                  'status': 'Pronta para Entrega',
-                  'visualizado_pelo_tecnico': false,
-                };
-                try {
-                  await Supabase.instance.client.from('ordens_servico').update(dados).eq('id', idNum!);
-                } catch (_) {
-                  await Supabase.instance.client.from('ordens_servico').update(dados).eq('numero_os', os.numeroOS);
-                }
-                if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(backgroundColor: Colors.green, content: Text('âœ… O.S. #${os.numeroOS} marcada como Pronta para Entrega!')),
-                  );
-                }
-              } catch (_) {}
-            },
-          ),
-        ],
       ),
     );
   }
@@ -351,11 +337,11 @@ class _TelaOficinaState extends State<TelaOficina> {
                 ),
                 const SizedBox(height: 10),
                 Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: corTextoClaro)),
-                if (os.telefone.isNotEmpty) Text("ðŸ“ž ${os.telefone}", style: const TextStyle(fontSize: 12.5, color: corCianoSuave)),
-                if (os.endereco.isNotEmpty) Text("ðŸ“ ${os.endereco}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                Text("ðŸ‘¤ TÃ©cnico Designado: ${os.tecnicoDesignado}", style: const TextStyle(fontSize: 12.5, color: corVerdeWhats, fontWeight: FontWeight.bold)),
+                if (os.telefone.isNotEmpty) Text("📞 ${os.telefone}", style: const TextStyle(fontSize: 12.5, color: corCianoSuave)),
+                if (os.endereco.isNotEmpty) Text("📍 ${os.endereco}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                Text("👤 Técnico Designado: ${os.tecnicoDesignado}", style: const TextStyle(fontSize: 12.5, color: corVerdeWhats, fontWeight: FontWeight.bold)),
                 const Divider(color: Colors.white24, height: 20),
-                const Text("Problema / ReclamaÃ§Ã£o:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
+                const Text("Problema / Reclamação:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
                 const SizedBox(height: 4),
                 Container(
                   width: double.infinity,
@@ -365,7 +351,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                 ),
                 if (os.observacaoTecnico != null && os.observacaoTecnico!.trim().isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  const Text("Laudo / ObservaÃ§Ã£o TÃ©cnica:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corVerdeWhats)),
+                  const Text("Laudo / Observação Técnica:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corVerdeWhats)),
                   const SizedBox(height: 4),
                   Container(
                     width: double.infinity,
@@ -394,7 +380,7 @@ class _TelaOficinaState extends State<TelaOficina> {
   @override
   Widget build(BuildContext context) {
     final bool ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
-    final titulo = _modoGeral ? 'Oficina (VisÃ£o Geral da Empresa)' : 'Oficina (Minha Bancada)';
+    final titulo = _modoGeral ? 'Oficina (Visão Geral da Empresa)' : 'Oficina (Minha Bancada)';
 
     return Scaffold(
       body: Column(
@@ -434,12 +420,12 @@ class _TelaOficinaState extends State<TelaOficina> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _chipStatus('Bancada', 'ðŸ› ï¸ Em Bancada', Colors.orangeAccent),
+                  _chipStatus('Bancada', '🛠️ Em Bancada', Colors.orangeAccent),
                   const SizedBox(width: 6),
-                  _chipStatus('Executadas', 'ðŸŸ¢ Executadas', corVerdeWhats),
+                  _chipStatus('AEnviar', '📋 No Escritório', Colors.amberAccent),
+                  const SizedBox(width: 6),
+                  _chipStatus('Executadas', '🟢 Executadas', corVerdeWhats),
                   if (_modoGeral) ...[
-                    const SizedBox(width: 6),
-                    _chipStatus('AEnviar', 'ðŸ“‹ A Enviar p/ Oficina', Colors.amberAccent),
                     const SizedBox(width: 6),
                     _chipStatus('Todas', 'Todas', corCianoEletrico),
                   ],
@@ -458,7 +444,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                       value: _filtroTecnico,
                       dropdownColor: corCardFundo,
                       decoration: const InputDecoration(
-                        labelText: 'FuncionÃ¡rio',
+                        labelText: 'Funcionário',
                         isDense: true,
                         contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                       ),
@@ -496,21 +482,41 @@ class _TelaOficinaState extends State<TelaOficina> {
 
                 final filtrados = todos.where((os) {
                   final st = os.status.trim().toLowerCase();
+                  if (st.contains('cancel') || st.contains('exclu')) return false;
                   final tec = os.tecnicoDesignado.trim().toLowerCase().replaceAll('@', '');
 
                   if (!_modoGeral) {
                     final bool ehMeu = (tec == meuUser || tec == meuNome);
                     if (!ehMeu) return false;
                   } else {
-                    if (_filtroTecnico != 'Todos' && tec != _filtroTecnico.toLowerCase()) return false;
+                    if (_filtroTecnico != 'Todos') {
+                      final selLower = _filtroTecnico.trim().toLowerCase();
+                      final userDoTec = _tecnicos
+                          .where((t) => t.nome.trim().toLowerCase() == selLower)
+                          .map((t) => t.usuario.trim().toLowerCase().replaceAll('@', ''))
+                          .toList();
+                      if (tec != selLower && !userDoTec.contains(tec)) return false;
+                    }
                   }
 
                   if (_filtroStatus == 'Bancada') {
-                    if (st != 'em reparo de bancada' && !st.contains('bancada')) return false;
+                    if (st != 'em reparo de bancada' && !st.contains('bancada') && !st.contains('oficina')) return false;
                   } else if (_filtroStatus == 'Executadas') {
-                    if (!st.contains('entrega') && st != 'pronta para entrega' && !st.contains('concluÃ­d') && !st.contains('concluid')) return false;
+                    if (!st.contains('entrega') &&
+                        st != 'pronta para entrega' &&
+                        !st.contains('concluíd') &&
+                        !st.contains('concluid') &&
+                        !st.contains('faturad')) {
+                      return false;
+                    }
                   } else if (_filtroStatus == 'AEnviar') {
-                    if (!st.contains('escritÃ³rio') && !st.contains('escritorio') && st != 'aguardando orÃ§amento') return false;
+                    if (!st.contains('escritório') &&
+                        !st.contains('escritorio') &&
+                        !st.contains('orçamento') &&
+                        !st.contains('orcamento') &&
+                        !st.contains('aguardando faturamento')) {
+                      return false;
+                    }
                   }
 
                   if (_filtroTexto.isNotEmpty) {
@@ -526,7 +532,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                   return const Center(
                     child: Padding(
                       padding: EdgeInsets.all(24),
-                      child: Text('Nenhuma O.S. encontrada para este filtro na bancada.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 13)),
+                      child: Text('Nenhuma O.S. encontrada para este filtro na oficina.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 13)),
                     ),
                   );
                 }
@@ -538,14 +544,13 @@ class _TelaOficinaState extends State<TelaOficina> {
                     final os = filtrados[i];
                     final st = os.status.trim().toLowerCase();
 
-                    // TRAVA DE SEGURANÃ‡A: Bloqueia se o orÃ§amento jÃ¡ foi emitido pelo escritÃ³rio ou jÃ¡ foi faturada
-                    final bool orcamentoEmitidoOuFaturada = st.contains('orÃ§amento') ||
+                    final bool orcamentoEmitidoOuFaturada = st.contains('orçamento') ||
                         st.contains('orcamento') ||
                         st.contains('faturad') ||
-                        st == 'faturada' ||
-                        st == 'concluÃ­da' ||
+                        st == 'concluída' ||
                         st == 'concluida';
 
+                    final bool jaNoEscritorio = st.contains('escritório') || st.contains('escritorio');
                     final bool emReparoPronto = st.contains('entrega') || st == 'pronta para entrega';
 
                     return Card(
@@ -571,7 +576,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                               ),
                               const SizedBox(height: 6),
                               Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: corTextoClaro)),
-                              Text("ðŸ‘¤ TÃ©cnico: ${os.tecnicoDesignado}", style: const TextStyle(fontSize: 11.5, color: corCianoSuave, fontWeight: FontWeight.bold)),
+                              Text("👤 Técnico: ${os.tecnicoDesignado}", style: const TextStyle(fontSize: 11.5, color: corCianoSuave, fontWeight: FontWeight.bold)),
                               const SizedBox(height: 4),
                               Text(os.descricaoProblema, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
 
@@ -581,21 +586,17 @@ class _TelaOficinaState extends State<TelaOficina> {
                                   width: double.infinity,
                                   padding: const EdgeInsets.all(6),
                                   decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(6)),
-                                  child: Text("PeÃ§as / Laudo: ${os.observacaoTecnico}", maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: corVerdeWhats)),
+                                  child: Text("Peças / Laudo: ${os.observacaoTecnico}", maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: corVerdeWhats)),
                                 ),
                               ],
 
                               const Divider(height: 16),
 
-                              // ==========================================
-                              // BOTÃ•ES DE AÃ‡ÃƒO DA OFICINA
-                              // ==========================================
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 6,
                                 alignment: WrapAlignment.end,
                                 children: [
-                                  // BOTÃƒO EDITAR (COM TRAVA DE CADEADO)
                                   if (orcamentoEmitidoOuFaturada)
                                     OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
@@ -604,12 +605,12 @@ class _TelaOficinaState extends State<TelaOficina> {
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                       ),
                                       icon: const Icon(Icons.lock_rounded, size: 13, color: Colors.grey),
-                                      label: const Text('Editar (OrÃ§amento Emitido)', style: TextStyle(fontSize: 10.5, color: Colors.grey, fontWeight: FontWeight.bold)),
+                                      label: const Text('Editar (Orçamento Emitido)', style: TextStyle(fontSize: 10.5, color: Colors.grey, fontWeight: FontWeight.bold)),
                                       onPressed: () {
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           const SnackBar(
                                             backgroundColor: Colors.orangeAccent,
-                                            content: Text('ðŸ”’ Bloqueado: O orÃ§amento desta O.S. jÃ¡ foi emitido pelo escritÃ³rio e nÃ£o pode ser alterado na bancada.'),
+                                            content: Text('🔒 Bloqueado: O orçamento desta O.S. já foi emitido pelo escritório e não pode ser alterado na bancada.'),
                                           ),
                                         );
                                       },
@@ -622,12 +623,11 @@ class _TelaOficinaState extends State<TelaOficina> {
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                       ),
                                       icon: const Icon(Icons.edit_note_rounded, size: 14, color: corCianoEletrico),
-                                      label: const Text('Editar PeÃ§as / Laudo', style: TextStyle(fontSize: 10.5, color: corCianoEletrico, fontWeight: FontWeight.bold)),
+                                      label: const Text('Editar Peças / Laudo', style: TextStyle(fontSize: 10.5, color: corCianoEletrico, fontWeight: FontWeight.bold)),
                                       onPressed: () => _modalEditarLaudoPecas(os),
                                     ),
 
-                                  // BOTÃƒO ENVIAR AO ESCRITÃ“RIO
-                                  if (!orcamentoEmitidoOuFaturada && !emReparoPronto)
+                                  if (!jaNoEscritorio && !orcamentoEmitidoOuFaturada && !emReparoPronto)
                                     ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: Colors.orangeAccent,
@@ -636,10 +636,9 @@ class _TelaOficinaState extends State<TelaOficina> {
                                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       ),
                                       icon: const Icon(Icons.send_rounded, size: 13),
-                                      label: const Text('Enviar ao EscritÃ³rio', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                      label: const Text('Enviar ao Escritório', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                                       onPressed: () => _modalEnviarAoEscritorio(os),
                                     ),
-
                                 ],
                               ),
                             ],

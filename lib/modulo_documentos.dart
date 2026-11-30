@@ -202,7 +202,10 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
           .timeout(const Duration(seconds: 10));
       _todasOSDoBanco = List<Map<String, dynamic>>.from(res);
       listaOS = List<Map<String, dynamic>>.from(res)
-          .where((s) => (s['status'] ?? '').toString().trim().toLowerCase() == 'aguardando orçamento')
+          .where((s) {
+            final st = (s['status'] ?? '').toString().trim().toLowerCase();
+            return st == 'aguardando orçamento' || st == 'aguardando orcamento' || st.contains('escritório') || st.contains('escritorio');
+          })
           .toList();
     } catch (_) {}
 
@@ -451,29 +454,43 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                           'telefone': orc['cliente_telefone'] ?? '',
                           'endereco': orc['cliente_endereco'] ?? '',
                           'descricao_problema': descOS,
-                          'tecnico_designado': tecnicoSel,
-                          'prioridade': prioridadeSel,
-                          'status': (tipoExecucao == 'Oficina') ? 'Em Reparo de Bancada' : 'Em Andamento',
+                          'tecnico_designado': (tecnicoSel ?? '').trim().toLowerCase(),
+                          'prioridade': (tipoExecucao == 'Oficina') ? 'Oficina' : prioridadeSel,
+                          'status': (tipoExecucao == 'Oficina') ? 'Em Reparo de Bancada' : 'Pendente',
                           'data_abertura': "${DateFormat('dd/MM/yyyy').format(dataExecucao)} • ${horaExecucao.format(ctx)}",
                           'visualizado_pelo_tecnico': false,
                         };
 
                         try {
-                          final numLimpo = numOS.replaceAll(RegExp(r'[^\d]'), '');
-                          Map<String, dynamic>? osExistente;
+                          dynamic idOSGravada;
 
-                          try {
-                            final res = await supabase.from('ordens_servico').select('id, numero_os').or('numero_os.eq.' + numOS + ',numero_os.eq.' + numLimpo + ',numero_os.ilike.%' + numLimpo + '%').limit(1).maybeSingle();
-                            osExistente = res;
-                          } catch (_) {}
+                          // 1. Tenta atualizar por id_os_origem se existir no banco
+                          if (orc['id_os_origem'] != null && orc['id_os_origem'].toString().trim().isNotEmpty) {
+                            final idNumOrig = int.tryParse(orc['id_os_origem'].toString());
+                            if (idNumOrig != null) {
+                              try {
+                                final up = await supabase.from('ordens_servico').update(dadosOS).eq('id', idNumOrig).select('id');
+                                if (up.isNotEmpty) idOSGravada = up.first['id'];
+                              } catch (_) {}
+                            }
+                          }
 
-                          if (osExistente != null && osExistente['id'] != null) {
-                            await supabase.from('ordens_servico').update(dadosOS).eq('id', osExistente['id']);
-                          } else if (orc['id_os_origem'] != null) {
-                            final idNumOrig = int.tryParse(orc['id_os_origem'].toString()) ?? orc['id_os_origem'];
-                            await supabase.from('ordens_servico').update(dadosOS).eq('id', idNumOrig);
-                          } else {
-                            await supabase.from('ordens_servico').insert(dadosOS);
+                          // 2. Se nao atualizou, tenta atualizar pelo numero_os exato
+                          if (idOSGravada == null && numOS.trim().isNotEmpty) {
+                            try {
+                              final up2 = await supabase.from('ordens_servico').update(dadosOS).eq('numero_os', numOS).select('id');
+                              if (up2.isNotEmpty) idOSGravada = up2.first['id'];
+                            } catch (_) {}
+                          }
+
+                          // 3. Se nao existe no banco ainda, INSERE nova O.S. garantida!
+                          if (idOSGravada == null) {
+                            final ins = await supabase.from('ordens_servico').insert(dadosOS).select('id');
+                            if (ins.isNotEmpty) idOSGravada = ins.first['id'];
+                          }
+
+                          if (idOSGravada != null) {
+                            orc['id_os_origem'] = idOSGravada;
                           }
 
                           if (tipoExecucao == 'Oficina') {

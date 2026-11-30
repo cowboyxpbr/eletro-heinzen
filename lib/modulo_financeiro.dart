@@ -557,6 +557,20 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   }
 
   Future<void> _confirmarFaturamentoComTipo(Map<String, dynamic> servico, String tipo) async {
+    final num qtdChk = servico['quantidade'] is num ? servico['quantidade'] : 1;
+    final num valChk = servico['valor_unitario'] is num ? servico['valor_unitario'] : 0;
+    if ((qtdChk * valChk) <= 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Colors.redAccent,
+            content: Text('⚠️ O.S. sem valor (R\$ 0,00) não pode ser faturada! Edite e adicione os valores primeiro.'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+      return;
+    }
     final novoStatus = tipo == 'Nota Fiscal' ? 'Faturado (NF)' : 'Faturado (Recibo)';
     final isOS = servico['id'].toString().startsWith('os_');
 
@@ -645,32 +659,67 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       if (confirmar != true) return;
 
       try {
-        await supabase.from('servicos').update({
-          'status': 'Pendente',
-          'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-        }).eq('id', servico['id']).timeout(const Duration(seconds: 15));
-
-        try {
-          final desc = (servico['descricao'] ?? '').toString();
-          final regexOS = RegExp(r'\[(OS-[^\]]+|O\.S\.[^\]]+|OS\s*#?[^\]]+)\]', caseSensitive: false);
-          final match = regexOS.firstMatch(desc);
-          if (match != null) {
-            final numLimpo = match.group(1)!.replaceAll(RegExp(r'[^\d]'), '');
+        final bool isOS = servico['id'].toString().startsWith('os_');
+        if (isOS) {
+          final dynamic idOS = servico['id_os_origem'] ?? int.tryParse(servico['id'].toString().replaceFirst('os_', ''));
+          if (idOS != null) {
             await supabase.from('ordens_servico').update({
               'status': 'Concluída',
-            }).ilike('numero_os', '%$numLimpo%');
+            }).eq('id', idOS).timeout(const Duration(seconds: 15));
+          } else {
+            final numLimpo = (servico['numero_os'] ?? '').toString().replaceAll(RegExp(r'[^\d]'), '');
+            if (numLimpo.isNotEmpty) {
+              await supabase.from('ordens_servico').update({
+                'status': 'Concluída',
+              }).ilike('numero_os', '%$numLimpo%').timeout(const Duration(seconds: 15));
+            }
           }
-        } catch (_) {}
+        } else {
+          final dynamic idReal = int.tryParse(servico['id'].toString()) ?? servico['id'];
+          await supabase.from('servicos').update({
+            'status': 'Pendente',
+            'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+          }).eq('id', idReal).timeout(const Duration(seconds: 15));
+
+          try {
+            final desc = (servico['descricao'] ?? '').toString();
+            final regexOS = RegExp(r'\[(?:OS\s*#?|O\.S\.?\s*#?)?([^\]]+)\]', caseSensitive: false);
+            final match = regexOS.firstMatch(desc);
+            if (match != null) {
+              final numLimpo = match.group(1)!.replaceAll(RegExp(r'[^\d]'), '');
+              if (numLimpo.isNotEmpty) {
+                await supabase.from('ordens_servico').update({
+                  'status': 'Concluída',
+                }).ilike('numero_os', '%$numLimpo%');
+              }
+            }
+          } catch (_) {}
+        }
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             backgroundColor: Colors.amber,
-            content: Text('↩️ Serviço revertido para Pendente.'),
+            content: Text('↩️ Serviço revertido para A Faturar (Pendente).'),
             duration: Duration(seconds: 2),
           ));
         }
       } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao reverter: $e')));
+      }
+      return;
+    }
+
+    final num qtdChk = servico['quantidade'] is num ? servico['quantidade'] : 1;
+    final num valChk = servico['valor_unitario'] is num ? servico['valor_unitario'] : 0;
+    if ((qtdChk * valChk) <= 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Colors.redAccent,
+            content: Text('⚠️ O.S. sem valor (R\$ 0,00) não pode ser faturada! Edite e adicione os valores primeiro.'),
+            duration: Duration(seconds: 3),
+          ),
+        );
       }
       return;
     }
@@ -990,27 +1039,65 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
             child: const Text('Sim, Excluir'),
             onPressed: () async {
               try {
-                final idNum = int.tryParse(id.toString());
-                if (idNum != null) {
-                  await supabase.from('servicos').delete().eq('id', idNum);
-                }
-                await supabase.from('servicos').delete().eq('id', id.toString());
+                final String idStr = id.toString();
+                final bool isOS = idStr.startsWith('os_');
 
-                if (item != null) {
-                  final desc = (item['descricao'] ?? '').toString();
-                  final regexOS = RegExp(r'\[(OS-[^\]]+|O\.S\.[^\]]+)\]', caseSensitive: false);
-                  final match = regexOS.firstMatch(desc);
-                  if (match != null) {
-                    final numOS = match.group(1)!;
-                    await supabase.from('ordens_servico').update({'status': 'Cancelada'}).ilike('numero_os', '%$numOS%');
+                if (isOS) {
+                  final dynamic idOS = item?['id_os_origem'] ?? int.tryParse(idStr.replaceFirst('os_', ''));
+                  if (idOS != null) {
+                    await supabase.from('ordens_servico').update({'status': 'Cancelada'}).eq('id', idOS);
                   }
-                  if (idNum != null) {
-                    try { await supabase.from('ordens_servico').update({'status': 'Cancelada'}).eq('id', idNum); } catch (_) {}
+                  final String numOS = (item?['numero_os'] ?? '').toString().trim();
+                  if (numOS.isNotEmpty) {
+                    try {
+                      await supabase.from('ordens_servico').update({'status': 'Cancelada'}).eq('numero_os', numOS);
+                    } catch (_) {}
+                    try {
+                      await supabase.from('servicos').delete().ilike('descricao', '%$numOS%');
+                    } catch (_) {}
+                  }
+                } else {
+                  final dynamic idReal = int.tryParse(idStr) ?? id;
+                  await supabase.from('servicos').delete().eq('id', idReal);
+
+                  if (item != null) {
+                    String numOSVinc = (item['numero_os'] ?? '').toString().trim();
+                    if (numOSVinc.isEmpty) {
+                      final desc = (item['descricao'] ?? '').toString();
+                      final regexOS = RegExp(r'\[(?:OS\s*#?|O\.S\.?\s*#?)?([^\]]+)\]', caseSensitive: false);
+                      final match = regexOS.firstMatch(desc);
+                      if (match != null) {
+                        numOSVinc = match.group(1)!.trim();
+                      }
+                    }
+                    if (numOSVinc.isNotEmpty) {
+                      final numLimpo = numOSVinc.replaceAll(RegExp(r'[^\d]'), '');
+                      try {
+                        if (numLimpo.isNotEmpty) {
+                          await supabase.from('ordens_servico').update({'status': 'Cancelada'}).ilike('numero_os', '%$numLimpo%');
+                        } else {
+                          await supabase.from('ordens_servico').update({'status': 'Cancelada'}).eq('numero_os', numOSVinc);
+                        }
+                      } catch (_) {}
+                    }
                   }
                 }
-              } catch (_) {}
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) setState(() {});
+
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(backgroundColor: Colors.green, content: Text('🗑️ Registro excluído com sucesso!')),
+                  );
+                  setState(() {});
+                }
+              } catch (e) {
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao excluir: $e')),
+                  );
+                }
+              }
             },
           ),
         ],
@@ -1038,6 +1125,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     // 1. O.S. QUE ESTÃO PRONTAS PARA O FATURAMENTO
                     final osProntasParaFaturar = listaOS.where((o) {
                       final st = (o['status'] ?? '').toString().trim().toLowerCase();
+                      if (st.contains('cancel') || st.contains('exclu')) return false;
                       return st.contains('escrit') ||
                           st.contains('fatur') ||
                           st.contains('conclu') ||
@@ -1047,33 +1135,29 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     // 2. CONSOLIDA TUDO NUMA LISTA ÚNICA
                     final List<Map<String, dynamic>> todos = List.from(listaServicos);
 
-                                        for (var o in osProntasParaFaturar) {
+                    for (var o in osProntasParaFaturar) {
                       final numOS = (o['numero_os'] ?? '').toString().trim();
-                      // Se ja existe em servicos com preco, nao sobrescreve nem zera!
-                      final bool jaExiste = todos.any((s) => (s['descricao'] ?? '').toString().contains(numOS));
-                      if (jaExiste) continue;
-                      final st = (o['status'] ?? '').toString().trim().toLowerCase();
-                      final bool jaExisteEmServicos = listaServicos.any((s) {
-                        final d = (s['descricao'] ?? '').toString();
-                        return d.contains("[$numOS]") || d.contains("[$numOS]") || d.contains("#$numOS");
-                      });
-
-                      if (!jaExisteEmServicos) {
-                        todos.add({
-                          'id': 'os_${o['id']}',
-                          'id_os_origem': o['id'],
-                          'numero_os': numOS,
-                          'cliente': o['cliente'] ?? 'Cliente sem nome',
-                          'telefone': o['telefone'] ?? '',
-                          'endereco': o['endereco'] ?? '',
-                          'descricao': "[OS #$numOS] ${(o['descricao_problema'] ?? '')}\n${(o['observacao_tecnico'] != null && o['observacao_tecnico'].toString().isNotEmpty) ? 'Laudo: ' + o['observacao_tecnico'].toString() : ''}".trim(),
-                          'tecnico': o['tecnico_designado'] ?? 'Técnico',
-                          'quantidade': 1,
-                          'valor_unitario': 0.0,
-                          'status': (st.contains('fatur')) ? 'Faturado' : (st.contains('escrit') ? 'Aguardando Escritório' : 'Pendente'),
-                          'data': o['data_abertura'] ?? DateFormat('dd/MM/yyyy').format(DateTime.now()),
-                        });
+                      if (numOS.isNotEmpty) {
+                        final bool jaExiste = todos.any((s) => (s['descricao'] ?? '').toString().contains(numOS));
+                        if (jaExiste) continue;
                       }
+                      final st = (o['status'] ?? '').toString().trim().toLowerCase();
+                      final bool ehFaturadaReal = st == 'faturada' || st == 'faturado' || (st.contains('faturad') && !st.contains('aguard'));
+
+                      todos.add({
+                        'id': 'os_${o['id']}',
+                        'id_os_origem': o['id'],
+                        'numero_os': numOS,
+                        'cliente': o['cliente'] ?? 'Cliente sem nome',
+                        'telefone': o['telefone'] ?? '',
+                        'endereco': o['endereco'] ?? '',
+                        'descricao': "[OS #$numOS] ${(o['descricao_problema'] ?? '')}\n${(o['observacao_tecnico'] != null && o['observacao_tecnico'].toString().isNotEmpty) ? 'Laudo: ' + o['observacao_tecnico'].toString() : ''}".trim(),
+                        'tecnico': o['tecnico_designado'] ?? 'Técnico',
+                        'quantidade': 1,
+                        'valor_unitario': 0.0,
+                        'status': ehFaturadaReal ? 'Faturado' : (st.contains('escrit') ? 'Aguardando Escritório' : 'Pendente'),
+                        'data': o['data_abertura'] ?? DateFormat('dd/MM/yyyy').format(DateTime.now()),
+                      });
                     }
 
                     if (todos.isNotEmpty) _limparAntigos(todos);

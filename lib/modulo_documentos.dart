@@ -377,6 +377,30 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
   }
 
   Future<void> _aprovarOrcamentoSemFaturamento(Map<String, dynamic> orc) async {
+    final confAprov = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: corCardFundo,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: corVerdeWhats)),
+        title: const Row(
+          children: [
+            Icon(Icons.check_circle_outline, color: corVerdeWhats, size: 22),
+            SizedBox(width: 8),
+            Text('Aprovar Orçamento?', style: TextStyle(color: corVerdeWhats, fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Text('Deseja realmente aprovar o orçamento de "${orc['cliente_nome'] ?? 'Cliente'}"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sim, Aprovar'),
+          ),
+        ],
+      ),
+    );
+    if (confAprov != true) return;
     orc['status'] = 'Aprovado';
     await ServicoOrcamentosSalvos.salvarOuAtualizar(orc);
     await _iniciar();
@@ -1932,7 +1956,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                                 try {
                                   await supabase.from('ordens_servico').update({
                                     'status': 'Orçada',
-                                    'observacao_tecnico': "[ORÇAMENTO EMITIDO: R$ ${_totalGeral.toStringAsFixed(2)}]",
+                                    'observacao_tecnico': "[ORÇAMENTO EMITIDO: R\$ ${_totalGeral.toStringAsFixed(2)}]",
                                   }).ilike('numero_os', '%$numLimpo%');
                                 } catch (_) {}
                               }

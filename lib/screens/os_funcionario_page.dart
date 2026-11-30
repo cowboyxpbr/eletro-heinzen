@@ -986,7 +986,12 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                     style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
                                     icon: const Icon(Icons.play_arrow, size: 16),
                                     label: const Text('Iniciar Atendimento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                    onPressed: () => ServicoOS.atualizarStatus(id: os.id, novoStatus: 'Em Andamento'),
+                                    onPressed: () => _confirmarAcaoComModal(
+                                  titulo: 'Iniciar Atendimento?',
+                                  mensagem: 'Deseja iniciar o atendimento da O.S. #${os.numeroOS} (${os.cliente}) agora?',
+                                  corAcao: corCianoEletrico,
+                                  onConfirmar: () => ServicoOS.atualizarStatus(id: os.id, novoStatus: 'Em Andamento'),
+                                ),
                                   ),
                                 ),
 

@@ -811,21 +811,25 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     );
   }
 
-  Widget _construirListaOSAguardando() {
+    Widget _construirListaOSAguardando() {
     final filtrados = _osAguardandoOrcamento.where((s) {
       if (_filtro.isEmpty) return true;
-      final f = _filtro.toLowerCase();
       final c = (s['cliente'] ?? '').toString().toLowerCase();
       final n = (s['numero_os'] ?? '').toString().toLowerCase();
-      final p = (s['descricao_problema'] ?? '').toString().toLowerCase();
-      return c.contains(f) || n.contains(f) || p.contains(f);
+      final t = (s['tecnico_designado'] ?? '').toString().toLowerCase();
+      final p = _filtro.toLowerCase();
+      return c.contains(p) || n.contains(p) || t.contains(p);
     }).toList();
 
     if (filtrados.isEmpty) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
-          child: Text('Nenhuma O.S. aguardando orçamento no momento.\nQuando o técnico enviar da rua, ela aparecerá aqui!', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 13)),
+          child: Text(
+            'Nenhuma O.S. aguardando orçamento no momento.\nQuando o técnico enviar da rua, ela aparecerá aqui!',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey, fontSize: 13),
+          ),
         ),
       );
     }
@@ -881,7 +885,12 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                     alignment: WrapAlignment.end,
                     children: [
                       OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.orangeAccent), foregroundColor: Colors.orangeAccent, visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3)),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Colors.orangeAccent),
+                          foregroundColor: Colors.orangeAccent,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        ),
                         icon: const Icon(Icons.undo_rounded, size: 14),
                         label: const Text('Devolver O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                         onPressed: () => _modalDevolverOSAguardando(s),
@@ -918,7 +927,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                       ),
                     ],
                   ),
-                );
+                ),
               ],
             ),
           ),

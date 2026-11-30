@@ -18,6 +18,109 @@ class TelaOSAdmin extends StatefulWidget {
 }
 
 class _TelaOSAdminState extends State<TelaOSAdmin> {
+  void _abrirBuscaCliente(
+    StateSetter setDialogState,
+    TextEditingController clienteC,
+    TextEditingController foneC,
+    TextEditingController endC,
+  ) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: corCardFundo,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        side: BorderSide(color: corCianoEletrico),
+      ),
+      builder: (ctx) {
+        String busca = '';
+        return StatefulBuilder(
+          builder: (ctx, setB) {
+            final filtrados = _listaClientesCache.where((c) {
+              if (busca.isEmpty) return true;
+              final b = busca.toLowerCase();
+              return c.nome.toLowerCase().contains(b) ||
+                  c.telefone.toLowerCase().contains(b) ||
+                  c.endereco.toLowerCase().contains(b);
+            }).toList();
+
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.of(ctx).size.height * 0.7,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          '🔍 Selecionar Cliente Cadastrado',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: corCianoEletrico),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close, color: Colors.grey, size: 20),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        hintText: 'Buscar por nome, telefone ou endereço...',
+                        prefixIcon: Icon(Icons.search, color: corCianoEletrico, size: 18),
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      ),
+                      onChanged: (v) => setB(() => busca = v),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: filtrados.isEmpty
+                          ? const Center(
+                              child: Text('Nenhum cliente cadastrado encontrado.', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                            )
+                          : ListView.builder(
+                              itemCount: filtrados.length,
+                              itemBuilder: (_, idx) {
+                                final cli = filtrados[idx];
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  child: ListTile(
+                                    dense: true,
+                                    leading: const CircleAvatar(
+                                      radius: 16,
+                                      backgroundColor: Color(0x3300D4FF),
+                                      child: Icon(Icons.person, color: corCianoEletrico, size: 18),
+                                    ),
+                                    title: Text(cli.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white)),
+                                    subtitle: Text(
+                                      "${cli.telefone.isNotEmpty ? '📞 ' + cli.telefone : ''} ${cli.endereco.isNotEmpty ? '• 📍 ' + cli.endereco : ''}".trim(),
+                                      style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                    ),
+                                    onTap: () {
+                                      setDialogState(() {
+                                        clienteC.text = cli.nome;
+                                        foneC.text = cli.telefone;
+                                        endC.text = cli.endereco;
+                                      });
+                                      Navigator.pop(ctx);
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _modalCriarNovaOS() {
     final clienteC = TextEditingController();
     final foneC = TextEditingController();
@@ -26,6 +129,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     String prioridade = 'Normal';
     String? tecSel = _tecnicos.isNotEmpty ? _tecnicos.first.nome : 'Técnico';
     bool salvando = false;
+    bool salvandoCliente = false;
 
     showDialog(
       context: context,
@@ -43,13 +147,80 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(controller: clienteC, decoration: const InputDecoration(labelText: 'Nome do Cliente *', isDense: true)),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: clienteC,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(labelText: 'Nome do Cliente *', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      icon: const Icon(Icons.person_search_rounded, color: corCianoEletrico, size: 26),
+                      tooltip: 'Buscar Cliente Cadastrado',
+                      onPressed: () => _abrirBuscaCliente(setD, clienteC, foneC, endC),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 8),
                 TextField(controller: foneC, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone / WhatsApp', isDense: true)),
                 const SizedBox(height: 8),
-                TextField(controller: endC, decoration: const InputDecoration(labelText: 'Endereço Completo', isDense: true)),
-                const SizedBox(height: 8),
+                TextField(controller: endC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Endereço Completo', isDense: true)),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
+                    icon: salvandoCliente
+                        ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: corCianoEletrico))
+                        : const Icon(Icons.person_add_alt_1_rounded, size: 14, color: corCianoEletrico),
+                    label: const Text('Salvar no Cadastro de Clientes', style: TextStyle(color: corCianoEletrico, fontSize: 11, fontWeight: FontWeight.bold)),
+                    onPressed: salvandoCliente
+                        ? null
+                        : () async {
+                            final n = clienteC.text.trim();
+                            if (n.isEmpty) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha o nome do cliente antes de salvar!')));
+                              return;
+                            }
+                            setD(() => salvandoCliente = true);
+                            try {
+                              final novo = DadosCliente(
+                                nome: n,
+                                telefone: foneC.text.trim(),
+                                endereco: endC.text.trim(),
+                              );
+                              final locais = await CacheOffline.carregarClientesLocal();
+                              locais.removeWhere((item) => item.nome.trim().toLowerCase() == n.toLowerCase());
+                              locais.insert(0, novo);
+                              await CacheOffline.salvarClientesLocal(locais);
+
+                              try {
+                                await supabase.from('clientes').insert({
+                                  'nome': novo.nome,
+                                  'telefone': novo.telefone,
+                                  'endereco': novo.endereco,
+                                });
+                              } catch (_) {}
+
+                              if (mounted) setState(() => _listaClientesCache = locais);
+
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(backgroundColor: Colors.green, content: Text('✅ Cliente salvo no cadastro! (Pode ser editado na aba Clientes)')),
+                              );
+                            } catch (e) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao salvar cliente: $e')));
+                            } finally {
+                              setD(() => salvandoCliente = false);
+                            }
+                          },
+                  ),
+                ),
+                const Divider(height: 14),
                 TextField(controller: probC, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Descrição do Problema / Serviço *', alignLabelWithHint: true)),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
@@ -131,6 +302,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
       ),
     );
   }
+
   final Map<String, String> _mapaDocClientesAdm = {};
 
   Future<void> _carregarDocsSupabaseAdm() async {

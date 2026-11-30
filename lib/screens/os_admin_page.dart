@@ -46,7 +46,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
             }).toList();
 
             return SafeArea(
-              child: SizedBox(
+              child: Container(
                 height: MediaQuery.of(ctx).size.height * 0.7,
                 padding: const EdgeInsets.all(14),
                 child: Column(

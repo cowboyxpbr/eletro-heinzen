@@ -875,44 +875,50 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                 const Divider(height: 12),
                 Align(
                   alignment: Alignment.centerRight,
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.orangeAccent), foregroundColor: Colors.orangeAccent, visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3)),
-                      icon: const Icon(Icons.undo_rounded, size: 14),
-                      label: const Text('Devolver O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
-                      onPressed: () => _modalDevolverOSAguardando(s),
-                    ),
-                    const SizedBox(width: 8),
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.amberAccent,
-                      foregroundColor: Colors.black,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    icon: const Icon(Icons.receipt_long, size: 15),
-                    label: const Text('Criar Orçamento desta O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => TelaEmissaoDoc(
-                            tipoDoc: 'ORÇAMENTO',
-                            clienteInicial: DadosCliente(
-                              nome: cliente,
-                              telefone: s['telefone'] ?? '',
-                              endereco: s['endereco'] ?? '',
-                              documento: (s['cpf_cnpj'] ?? s['documento'] ?? '').toString(),
-                            ),
-                            orcamentoParaEditar: {
-                              'id_os_origem': s['id'],
-                              'numero_os_origem': numOS,
-                              'titulo_destaque': "ORÇAMENTO REF. O.S. Nº $numOS",
-                              'obs': laudo,
-                            },
-                          ),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.orangeAccent), foregroundColor: Colors.orangeAccent, visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3)),
+                        icon: const Icon(Icons.undo_rounded, size: 14),
+                        label: const Text('Devolver O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                        onPressed: () => _modalDevolverOSAguardando(s),
+                      ),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.amberAccent,
+                          foregroundColor: Colors.black,
+                          visualDensity: VisualDensity.compact,
                         ),
-                      ).then((_) => _iniciar());
-                    },
+                        icon: const Icon(Icons.receipt_long, size: 15),
+                        label: const Text('Criar Orçamento desta O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => TelaEmissaoDoc(
+                                tipoDoc: 'ORÇAMENTO',
+                                clienteInicial: DadosCliente(
+                                  nome: cliente,
+                                  telefone: s['telefone'] ?? '',
+                                  endereco: s['endereco'] ?? '',
+                                  documento: (s['cpf_cnpj'] ?? s['documento'] ?? '').toString(),
+                                ),
+                                orcamentoParaEditar: {
+                                  'id_os_origem': s['id'],
+                                  'numero_os_origem': numOS,
+                                  'laudo_descritivo': laudo,
+                                },
+                              ),
+                            ),
+                          ).then((_) => _iniciar());
+                        },
+                      ),
+                    ],
                   ),
+                );
                 ),
               ],
             ),

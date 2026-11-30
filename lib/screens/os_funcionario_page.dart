@@ -1034,7 +1034,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                               ],
                               const SizedBox(height: 8),
 
-                              if (_abaSelecionada == 'Ativas' && emAndamento)
+                              if (_abaSelecionada == 'Ativas' && emAndamento) ...[
                                 SizedBox(
                                   width: double.infinity,
                                   height: 40,
@@ -1052,6 +1052,8 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                       corAcao: corCianoEletrico,
                                       onConfirmar: () => _modalFinalizarOS(os, paraOrcamento: false),
                                     ),
+                                  ),
+                                ),
                                 const SizedBox(height: 6),
                                 SizedBox(
                                   width: double.infinity,
@@ -1063,9 +1065,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                     onPressed: () => _modalDevolverOSNaoExecutada(os),
                                   ),
                                 ),
-                                  ),
-                                ),
-
+                              ],
                               if (concluidaEscritorio || aguardandoOrcamento)
                                 Align(
                                   alignment: Alignment.centerRight,

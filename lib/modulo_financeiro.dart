@@ -1050,7 +1050,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                         for (var o in osProntasParaFaturar) {
                       final numOS = (o['numero_os'] ?? '').toString().trim();
                       // Se ja existe em servicos com preco, nao sobrescreve nem zera!
-                      final bool jaExiste = listaServicosReal.any((s) => (s['descricao'] ?? '').toString().contains(numOS));
+                      final bool jaExiste = todos.any((s) => (s['descricao'] ?? '').toString().contains(numOS));
                       if (jaExiste) continue;
                       final st = (o['status'] ?? '').toString().trim().toLowerCase();
                       final bool jaExisteEmServicos = listaServicos.any((s) {

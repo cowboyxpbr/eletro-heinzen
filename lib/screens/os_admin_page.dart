@@ -39,9 +39,10 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
             final filtrados = _listaClientesCache.where((c) {
               if (busca.isEmpty) return true;
               final b = busca.toLowerCase();
-              return c.nome.toLowerCase().contains(b) ||
-                  c.telefone.toLowerCase().contains(b) ||
-                  c.endereco.toLowerCase().contains(b);
+              final n = (c.nome ?? '').toLowerCase();
+              final t = (c.telefone ?? '').toLowerCase();
+              final e = (c.endereco ?? '').toLowerCase();
+              return n.contains(b) || t.contains(b) || e.contains(b);
             }).toList();
 
             return SafeArea(
@@ -84,6 +85,8 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                               itemCount: filtrados.length,
                               itemBuilder: (_, idx) {
                                 final cli = filtrados[idx];
+                                final foneStr = cli.telefone ?? '';
+                                final endStr = cli.endereco ?? '';
                                 return Card(
                                   margin: const EdgeInsets.only(bottom: 6),
                                   child: ListTile(
@@ -95,14 +98,14 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                                     ),
                                     title: Text(cli.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white)),
                                     subtitle: Text(
-                                      "${cli.telefone.isNotEmpty ? '📞 ' + cli.telefone : ''} ${cli.endereco.isNotEmpty ? '• 📍 ' + cli.endereco : ''}".trim(),
+                                      "${foneStr.isNotEmpty ? '📞 ' + foneStr : ''} ${endStr.isNotEmpty ? '• 📍 ' + endStr : ''}".trim(),
                                       style: const TextStyle(fontSize: 11, color: Colors.grey),
                                     ),
                                     onTap: () {
                                       setDialogState(() {
                                         clienteC.text = cli.nome;
-                                        foneC.text = cli.telefone;
-                                        endC.text = cli.endereco;
+                                        foneC.text = foneStr;
+                                        endC.text = endStr;
                                       });
                                       Navigator.pop(ctx);
                                     },
@@ -160,7 +163,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                     ),
                     const SizedBox(width: 6),
                     IconButton(
-                      icon: const Icon(Icons.person_search_rounded, color: corCianoEletrico, size: 26),
+                      icon: const Icon(Icons.search, color: corCianoEletrico, size: 24),
                       tooltip: 'Buscar Cliente Cadastrado',
                       onPressed: () => _abrirBuscaCliente(setD, clienteC, foneC, endC),
                     ),
@@ -177,7 +180,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                     style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
                     icon: salvandoCliente
                         ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: corCianoEletrico))
-                        : const Icon(Icons.person_add_alt_1_rounded, size: 14, color: corCianoEletrico),
+                        : const Icon(Icons.person_add, size: 14, color: corCianoEletrico),
                     label: const Text('Salvar no Cadastro de Clientes', style: TextStyle(color: corCianoEletrico, fontSize: 11, fontWeight: FontWeight.bold)),
                     onPressed: salvandoCliente
                         ? null
@@ -309,8 +312,8 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     try {
       final locais = await CacheOffline.carregarClientesLocal();
       for (final c in locais) {
-        if (c.nome.trim().isNotEmpty && c.documento.trim().isNotEmpty) {
-          _mapaDocClientesAdm[c.nome.trim().toLowerCase()] = c.documento.trim();
+        if (c.nome.trim().isNotEmpty && (c.documento ?? '').trim().isNotEmpty) {
+          _mapaDocClientesAdm[c.nome.trim().toLowerCase()] = c.documento!.trim();
         }
       }
       final res = await supabase.from('clientes').select('nome, cpf_cnpj');

@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../app_base.dart';
 import '../models/os_model.dart';
 import '../modulo_cadastros.dart';
-import '../modulo_documentos.dart';
 import '../servico_licenca_bugs.dart';
 
 class TelaOSFuncionario extends StatefulWidget {
@@ -17,102 +15,20 @@ class TelaOSFuncionario extends StatefulWidget {
 }
 
 class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
-  void _modalDevolverOSNaoExecutada(OrdemServico os) {
-    final motivoC = TextEditingController();
-    bool enviando = false;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          backgroundColor: corCardFundo,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.orangeAccent)),
-          title: Row(
-            children: [
-              const Icon(Icons.undo_rounded, color: Colors.orangeAccent, size: 22),
-              const SizedBox(width: 8),
-              Expanded(child: Text("Devolver O.S. #${os.numeroOS}", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white))),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corCianoSuave)),
-                const SizedBox(height: 8),
-                const Text("A O.S. retornará para a Gestão de O.S. com status Pendente para o escritório decidir o que fazer:", style: TextStyle(color: Colors.grey, fontSize: 11)),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: motivoC,
-                  minLines: 3,
-                  maxLines: 5,
-                  decoration: const InputDecoration(
-                    labelText: 'Motivo da Devolução (Não Executada) *',
-                    hintText: 'Ex: Cliente não estava em casa, local fechado, falta de peças...',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
-              onPressed: enviando
-                  ? null
-                  : () async {
-                      final m = motivoC.text.trim();
-                      if (m.isEmpty) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha o motivo da devolução!')));
-                        return;
-                      }
-                      setD(() => enviando = true);
-                      try {
-                        final idNum = int.tryParse(os.id.toString());
-                        final dados = {
-                          'status': 'Pendente',
-                          'observacao_tecnico': "[DEVOLUÇÃO NÃO EXECUTADA - ${widget.usuarioLogado.nome}]: $m",
-                          'visualizado_pelo_tecnico': false,
-                        };
-                        if (idNum != null) {
-                          await supabase.from('ordens_servico').update(dados).eq('id', idNum);
-                        } else {
-                          await supabase.from('ordens_servico').update(dados).eq('numero_os', os.numeroOS);
-                        }
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(backgroundColor: Colors.orange, content: Text('↩️ O.S. devolvida para Gestão de O.S. como Pendente!')),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
-                      } finally {
-                        if (ctx.mounted) setD(() => enviando = false);
-                      }
-                    },
-              child: const Text('Confirmar Devolução', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
   late final Stream<List<Map<String, dynamic>>> _stream;
   List<OrdemServico> _listaOffline = [];
   final Map<String, String> _mapaDocClientes = {};
-  final Set<String> _chavesOrcamentosExistentes = {};
   String _abaSelecionada = 'Ativas';
   bool _popupAberto = false;
   final Set<String> _idsNotificadosNestaSessao = {};
+
+  bool get _ehGestor => widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
 
   @override
   void initState() {
     super.initState();
     _carregarCacheLocal();
-    _carregarDocsEOrcamentos();
+    _carregarDocsClientes();
     _iniciarStream();
   }
 
@@ -120,17 +36,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
     _stream = ServicoLicencaBugs.streamTabelaSegura('ordens_servico', orderBy: 'id', ascending: false);
   }
 
-  Future<void> _carregarDocsEOrcamentos() async {
-    try {
-      final orcs = await ServicoOrcamentosSalvos.carregar();
-      for (final o in orcs) {
-        final nOS = (o['numero_os_origem'] ?? '').toString().trim().toLowerCase();
-        final nCli = (o['cliente_nome'] ?? '').toString().trim().toLowerCase();
-        if (nOS.isNotEmpty) _chavesOrcamentosExistentes.add(nOS);
-        if (nCli.isNotEmpty) _chavesOrcamentosExistentes.add(nCli);
-      }
-    } catch (_) {}
-
+  Future<void> _carregarDocsClientes() async {
     try {
       final locais = await CacheOffline.carregarClientesLocal();
       for (final c in locais) {
@@ -213,6 +119,11 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
   }
 
   void _modalDetalhesOSCompleta(OrdemServico os) {
+    final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema, ocultarValores: !_ehGestor);
+    final obsVisivel = (os.observacaoTecnico ?? '').trim().isNotEmpty
+        ? (_ehGestor ? os.observacaoTecnico!.trim() : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico!))
+        : '';
+
     showModalBottomSheet(
       context: context,
       backgroundColor: corCardFundo,
@@ -262,15 +173,26 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                     ),
                   ),
                 const SizedBox(height: 10),
-                const Text("Descrição / Serviço:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corTextoClaro)),
+                const Text("Solicitação / Serviço:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corTextoClaro)),
                 const SizedBox(height: 4),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
-                  child: Text(os.descricaoProblema, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
+                  child: Text(sec.solicitacaoInicial, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
                 ),
-                if (os.observacaoTecnico != null && os.observacaoTecnico!.trim().isNotEmpty) ...[
+                if (sec.etapaCorpo.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text("Escopo da Rua (${sec.etapaTitulo}):", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amberAccent)),
+                  const SizedBox(height: 4),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: Colors.amberAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                    child: Text(sec.etapaCorpo, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
+                  ),
+                ],
+                if (obsVisivel.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   const Text("Relatório Técnico / Peças Aplicadas:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corVerdeWhats)),
                   const SizedBox(height: 4),
@@ -278,7 +200,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(8), border: Border.all(color: corVerdeWhats.withOpacity(0.5))),
-                    child: Text(os.observacaoTecnico!, style: const TextStyle(fontSize: 12, color: corVerdeWhats)),
+                    child: Text(obsVisivel, style: const TextStyle(fontSize: 12, color: corVerdeWhats)),
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -298,163 +220,173 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
     );
   }
 
-  void _modalFinalizarOS(OrdemServico os, {required bool paraOrcamento}) {
-    final relatorioC = TextEditingController(text: os.observacaoTecnico ?? '');
+  /// Botão único periférico: envia sempre para Gerir Ciclo de O.S. (sem escolher destino nem inserir em servicos)
+  void _modalEnviarParaGerirCiclo(OrdemServico os) {
+    final textoInicial = _ehGestor
+        ? (os.observacaoTecnico ?? '')
+        : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico ?? '');
+    final relatorioC = TextEditingController(text: textoInicial);
+    String situacao = 'Executado';
+    bool enviando = false;
 
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: corCardFundo,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: corCianoEletrico),
-        ),
-        title: const Row(
-          children: [
-            Icon(Icons.send_rounded, color: corCianoEletrico, size: 22),
-            SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Enviar Atendimento ao Escritório',
-                style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: corCianoEletrico),
+          ),
+          title: const Row(
             children: [
-              Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: corTextoClaro)),
-              if (os.numeroOS.isNotEmpty) Text("Ref: ${os.numeroOS}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-              const SizedBox(height: 10),
-              TextField(
-                controller: relatorioC,
-                minLines: 4,
-                maxLines: 7,
-                decoration: const InputDecoration(
-                  labelText: 'Laudo Técnico / Peças / Ocorrência *',
-                  hintText: 'Descreva detalhadamente o serviço executado ou peças necessárias para o escritório avaliar...',
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: corCianoEletrico.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: corCianoEletrico.withOpacity(0.5)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.business_rounded, color: corCianoEletrico, size: 16),
-                    SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'O relatório será enviado ao escritório para determinação da ação (Orçamento, Oficina, Reentrega ou Faturamento).',
-                        style: TextStyle(color: Colors.white70, fontSize: 11),
-                      ),
-                    ),
-                  ],
+              Icon(Icons.alt_route_rounded, color: corCianoEletrico, size: 22),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Enviar para Gerir Ciclo de O.S.',
+                  style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: corCianoEletrico,
-              foregroundColor: Colors.black,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: corTextoClaro)),
+                if (os.numeroOS.isNotEmpty) Text("Ref: ${os.numeroOS}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                const SizedBox(height: 10),
+                const Text('SITUAÇÃO DO ATENDIMENTO:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('✅ Serviço Executado', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      selected: situacao == 'Executado',
+                      selectedColor: corVerdeWhats,
+                      onSelected: (_) => setD(() => situacao = 'Executado'),
+                    ),
+                    ChoiceChip(
+                      label: const Text('⚠️ Não Executado / Ocorrência', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      selected: situacao == 'Ocorrencia',
+                      selectedColor: Colors.orangeAccent,
+                      onSelected: (_) => setD(() => situacao = 'Ocorrencia'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: relatorioC,
+                  minLines: 4,
+                  maxLines: 7,
+                  decoration: InputDecoration(
+                    labelText: situacao == 'Executado'
+                        ? 'Laudo Técnico / Peças Aplicadas *'
+                        : 'Motivo / Ocorrência na Rua *',
+                    hintText: situacao == 'Executado'
+                        ? 'Descreva o serviço executado, testes ou peças necessárias...'
+                        : 'Ex: Cliente ausente, precisa recolher para bancada, falta de peça...',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: corCianoEletrico.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: corCianoEletrico.withOpacity(0.5)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.business_rounded, color: corCianoEletrico, size: 16),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'A O.S. será devolvida para Gerir Ciclo de O.S. (Torre de Controle) para definição da próxima etapa.',
+                          style: TextStyle(color: Colors.white70, fontSize: 11),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            icon: const Icon(Icons.check_circle_rounded, size: 16),
-            label: const Text('Confirmar Envio ao Escritório', style: TextStyle(fontWeight: FontWeight.bold)),
-            onPressed: () async {
-              final relatorio = relatorioC.text.trim();
-              if (relatorio.isEmpty) {
-                ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Preencha o laudo técnico!')));
-                return;
-              }
-
-                                          await ServicoOS.atualizarStatus(
-                id: os.id,
-                novoStatus: 'Concluída',
-                relatorioTecnico: relatorio,
-                equipamentos: os.equipamentos,
-              );
-
-              try {
-                double valorFinal = 0.0;
-                String descFinal = "[${os.numeroOS}] $relatorio";
-
-                // Puxa o valor e pecas integrais do orcamento aprovado
-                try {
-                  final orcs = await ServicoOrcamentosSalvos.carregar();
-                  for (final o in orcs) {
-                    final nOrig = (o['numero_os_origem'] ?? '').toString().trim().toLowerCase();
-                    final cOrig = (o['cliente_nome'] ?? '').toString().trim().toLowerCase();
-                    if ((nOrig.isNotEmpty && (nOrig == os.numeroOS.trim().toLowerCase() || os.numeroOS.toLowerCase().contains(nOrig))) ||
-                        (cOrig.isNotEmpty && cOrig == os.cliente.trim().toLowerCase())) {
-                      if (o['valor_total'] is num && (o['valor_total'] as num) > 0) {
-                        valorFinal = (o['valor_total'] as num).toDouble();
-                      }
-                      final itensOrc = (o['descricao_itens'] ?? '').toString().trim();
-                      if (itensOrc.isNotEmpty) {
-                        descFinal = "[${os.numeroOS}] $itensOrc\n[Relatório: $relatorio]";
-                      }
-                      break;
-                    }
-                  }
-                } catch (_) {}
-
-                final checar = await supabase.from('servicos').select('id, valor_unitario, descricao').ilike('descricao', '%[${os.numeroOS}]%').maybeSingle();
-                if (checar != null && checar['id'] != null) {
-                  final valExist = (checar['valor_unitario'] as num?)?.toDouble() ?? 0.0;
-                  if (valExist > 0 && valorFinal == 0.0) {
-                    valorFinal = valExist;
-                    descFinal = checar['descricao'] ?? descFinal;
-                  }
-                  await supabase.from('servicos').update({
-                    'descricao': descFinal,
-                    'valor_unitario': valorFinal,
-                    'status': 'Pendente',
-                  }).eq('id', checar['id']);
-                } else {
-                  await supabase.from('servicos').insert({
-                    'cliente': os.cliente,
-                    'telefone': os.telefone,
-                    'endereco': os.endereco,
-                    'descricao': descFinal,
-                    'quantidade': 1,
-                    'valor_unitario': valorFinal,
-                    'status': 'Pendente',
-                    'tecnico': widget.usuarioLogado.nome,
-                    'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-                  });
-                }
-              } catch (_) {}
-
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  backgroundColor: Colors.green,
-                  content: Text('✅ Atendimento concluído e enviado para decisão do escritório!'),
-                ));
-              }
-            },
           ),
-        ],
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: corCianoEletrico,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
+              icon: enviando
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                  : const Icon(Icons.check_circle_rounded, size: 16),
+              label: const Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              onPressed: enviando
+                  ? null
+                  : () async {
+                      final relatorio = relatorioC.text.trim();
+                      if (relatorio.isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Preencha o laudo / motivo!')));
+                        return;
+                      }
+                      setD(() => enviando = true);
+                      try {
+                        final prefixo = situacao == 'Executado'
+                            ? "[RUA EXECUTADO - ${widget.usuarioLogado.nome}]"
+                            : "[RUA OCORRÊNCIA - ${widget.usuarioLogado.nome}]";
+
+                        await ServicoOS.atualizarCicloOS(
+                          id: os.id,
+                          numeroOS: os.numeroOS,
+                          novoStatus: CicloOSStatus.aguardandoEscritorio,
+                          observacaoTecnico: "$prefixo: $relatorio",
+                          visualizadoPeloTecnico: false,
+                          equipamentos: os.equipamentos,
+                        );
+
+                        try {
+                          await ServicoNotificacaoOneSignal.enviarNotificacaoDevolutivaOS(
+                            numeroOS: os.numeroOS,
+                            cliente: os.cliente,
+                            tecnicoNome: widget.usuarioLogado.nome,
+                          );
+                        } catch (_) {}
+
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              backgroundColor: Colors.green,
+                              content: Text('✅ O.S. enviada para Gerir Ciclo de O.S.!'),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+                      } finally {
+                        if (ctx.mounted) setD(() => enviando = false);
+                      }
+                    },
+            ),
+          ],
+        ),
       ),
     );
   }
 
   void _modalEditarRelatorioOS(OrdemServico os) {
-    final relatorioC = TextEditingController(text: os.observacaoTecnico ?? '');
+    final textoInicial = _ehGestor
+        ? (os.observacaoTecnico ?? '')
+        : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico ?? '');
+    final relatorioC = TextEditingController(text: textoInicial);
     bool salvando = false;
 
     showDialog(
@@ -505,12 +437,12 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                       setD(() => salvando = true);
 
                       try {
-                        if (os.id != null) {
-                          await Supabase.instance.client
-                              .from('ordens_servico')
-                              .update({'observacao_tecnico': novoRel})
-                              .eq('id', os.id!);
-                        }
+                        await ServicoOS.atualizarCicloOS(
+                          id: os.id,
+                          numeroOS: os.numeroOS,
+                          novoStatus: os.status,
+                          observacaoTecnico: novoRel,
+                        );
                       } catch (_) {}
 
                       if (ctx.mounted) Navigator.pop(ctx);
@@ -579,7 +511,12 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                 os.equipamentos.add(novoEq);
               });
 
-              await ServicoOS.atualizarStatus(id: os.id, novoStatus: os.status, equipamentos: os.equipamentos);
+              await ServicoOS.atualizarCicloOS(
+                id: os.id,
+                numeroOS: os.numeroOS,
+                novoStatus: os.status,
+                equipamentos: os.equipamentos,
+              );
               if (ctx.mounted) Navigator.pop(ctx);
             },
           ),
@@ -622,6 +559,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
       case 'emergencia':
         return Colors.redAccent;
       case 'urgente':
+      case 'garantia':
         return Colors.orangeAccent;
       case 'plantão':
       case 'plantao':
@@ -652,6 +590,11 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
   }
 
   void _exibirPopupNovaOS(OrdemServico os) {
+    final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema, ocultarValores: !_ehGestor);
+    final textoServico = sec.etapaCorpo.isNotEmpty
+        ? "${sec.solicitacaoInicial}\n\n[${sec.etapaTitulo}]\n${sec.etapaCorpo}"
+        : sec.solicitacaoInicial;
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -694,7 +637,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
               width: double.infinity,
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(6)),
-              child: Text(os.descricaoProblema, style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+              child: Text(textoServico, style: const TextStyle(fontSize: 12, color: corTextoClaro)),
             ),
           ],
         ),
@@ -742,9 +685,9 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
               children: [
                 _botaoAbaOS('Ativas', '🟡 Rua', Colors.amberAccent),
                 const SizedBox(width: 6),
-                _botaoAbaOS('Aguardando', '🟠 Escritório', corCianoSuave),
+                _botaoAbaOS('Aguardando', '🟠 No Ciclo', corCianoSuave),
                 const SizedBox(width: 6),
-                _botaoAbaOS('Concluidas', '🟢 Concluídas', corVerdeWhats),
+                _botaoAbaOS('Concluidas', '🟢 Faturadas', corVerdeWhats),
               ],
             ),
           ),
@@ -766,6 +709,8 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
 
                 final filtradas = listaBase.where((os) {
                   final st = os.status.trim().toLowerCase();
+                  if (st == 'cancelada' || st.contains('exclu')) return false;
+
                   if (_abaSelecionada == 'Ativas') {
                     return (st == 'pendente' || st == 'em andamento') &&
                         !st.contains('bancada') &&
@@ -775,18 +720,20 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                   } else if (_abaSelecionada == 'Aguardando') {
                     return st.contains('escritório') ||
                         st.contains('escritorio') ||
-                        st == 'aguardando orçamento' ||
-                        st == 'aguardando orcamento' ||
-                        st == 'pronta para entrega';
+                        st.contains('orçamento') ||
+                        st.contains('orcamento') ||
+                        st.contains('faturamento') ||
+                        st == 'concluída' ||
+                        st == 'concluida';
                   } else {
-                    return st == 'concluída' || st == 'concluida' || st == 'faturada' || st.contains('faturad');
+                    return st == 'faturada' || st == 'faturado';
                   }
                 }).toList();
 
                 if (filtradas.isEmpty) {
                   String msg = 'Nenhuma O.S. ativa de rua no momento.';
-                  if (_abaSelecionada == 'Aguardando') msg = 'Nenhuma O.S. aguardando escritório.';
-                  if (_abaSelecionada == 'Concluidas') msg = 'Nenhuma O.S. faturada/concluída ainda.';
+                  if (_abaSelecionada == 'Aguardando') msg = 'Nenhuma O.S. em Gerir Ciclo no momento.';
+                  if (_abaSelecionada == 'Concluidas') msg = 'Nenhuma O.S. faturada ainda.';
 
                   return Center(
                     child: Padding(
@@ -805,7 +752,12 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                     final bool pendente = stLower == 'pendente';
                     final bool emAndamento = stLower == 'em andamento';
                     final bool aguardandoOrcamento = stLower.contains('orçamento') || stLower.contains('orcamento');
-                    final bool concluidaEscritorio = stLower == 'concluída' || stLower == 'concluida';
+                    final bool noCicloEscritorio = stLower.contains('escritório') || stLower.contains('escritorio') || stLower.contains('faturamento') || stLower == 'concluída' || stLower == 'concluida';
+
+                    final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema, ocultarValores: !_ehGestor);
+                    final obsVisivel = (os.observacaoTecnico ?? '').trim().isNotEmpty
+                        ? (_ehGestor ? os.observacaoTecnico!.trim() : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico!))
+                        : '';
 
                     String statusRotulo = os.status;
                     Color corStatus = corCianoSuave;
@@ -816,10 +768,10 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                       statusRotulo = 'Em Andamento';
                       corStatus = corCianoEletrico;
                     } else if (aguardandoOrcamento) {
-                      statusRotulo = 'Aguardando Orçamento';
+                      statusRotulo = 'Em Orçamento';
                       corStatus = Colors.orangeAccent;
-                    } else if (concluidaEscritorio) {
-                      statusRotulo = 'Aguardando Faturamento';
+                    } else if (noCicloEscritorio) {
+                      statusRotulo = 'Em Gerir Ciclo';
                       corStatus = Colors.orangeAccent;
                     } else {
                       statusRotulo = 'Faturada';
@@ -965,36 +917,52 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(6)),
-                                child: Text(os.descricaoProblema, style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(sec.solicitacaoInicial, style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                                    if (sec.etapaCorpo.isNotEmpty) ...[
+                                      const Divider(height: 10, color: Colors.white12),
+                                      const Text("🚗 Escopo da Rua:", style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
+                                      Text(sec.etapaCorpo, style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+                                    ],
+                                  ],
+                                ),
                               ),
-                              if (os.observacaoTecnico != null && os.observacaoTecnico!.trim().isNotEmpty) ...[
+                              if (obsVisivel.isNotEmpty) ...[
                                 const SizedBox(height: 6),
                                 Container(
                                   width: double.infinity,
                                   padding: const EdgeInsets.all(6),
                                   decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(6), border: Border.all(color: corVerdeWhats.withAlpha(90))),
-                                  child: Text("Relatório Técnico: ${os.observacaoTecnico}", style: const TextStyle(fontSize: 11, color: corVerdeWhats)),
+                                  child: Text("Relatório Técnico: $obsVisivel", style: const TextStyle(fontSize: 11, color: corVerdeWhats)),
                                 ),
                               ],
                               const SizedBox(height: 10),
-
                               if (_abaSelecionada == 'Ativas' && pendente)
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 38,
-                                  child: ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                                    icon: const Icon(Icons.play_arrow, size: 16),
-                                    label: const Text('Iniciar Atendimento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                    onPressed: () => _confirmarAcaoComModal(
-                                  titulo: 'Iniciar Atendimento?',
-                                  mensagem: 'Deseja iniciar o atendimento da O.S. #${os.numeroOS} (${os.cliente}) agora?',
-                                  corAcao: corCianoEletrico,
-                                  onConfirmar: () => ServicoOS.atualizarStatus(id: os.id, novoStatus: 'Em Andamento'),
-                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    height: 38,
+                                    child: ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                                      icon: const Icon(Icons.play_arrow, size: 16),
+                                      label: const Text('Iniciar Atendimento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                      onPressed: () => _confirmarAcaoComModal(
+                                        titulo: 'Iniciar Atendimento?',
+                                        mensagem: 'Deseja iniciar o atendimento da O.S. #${os.numeroOS} (${os.cliente}) agora?',
+                                        corAcao: corCianoEletrico,
+                                        onConfirmar: () => ServicoOS.atualizarCicloOS(
+                                          id: os.id,
+                                          numeroOS: os.numeroOS,
+                                          novoStatus: CicloOSStatus.emAndamentoRua,
+                                          visualizadoPeloTecnico: true,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
-
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
@@ -1027,46 +995,33 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                       setState(() {
                                         os.equipamentos.remove(eq);
                                       });
-                                      await ServicoOS.atualizarStatus(id: os.id, novoStatus: os.status, equipamentos: os.equipamentos);
+                                      await ServicoOS.atualizarCicloOS(
+                                        id: os.id,
+                                        numeroOS: os.numeroOS,
+                                        novoStatus: os.status,
+                                        equipamentos: os.equipamentos,
+                                      );
                                     } : null,
                                   )).toList(),
                                 ),
                               ],
                               const SizedBox(height: 8),
-
-                              if (_abaSelecionada == 'Ativas' && emAndamento) ...[
+                              if (_abaSelecionada == 'Ativas' && emAndamento)
                                 SizedBox(
                                   width: double.infinity,
                                   height: 40,
                                   child: ElevatedButton.icon(
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: corCianoEletrico,
+                                      backgroundColor: Colors.orangeAccent,
                                       foregroundColor: Colors.black,
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
-                                    icon: const Icon(Icons.send_rounded, size: 16),
-                                    label: const Text('Concluir e Enviar ao Escritório', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                                    onPressed: () => _confirmarAcaoComModal(
-                                      titulo: 'Enviar ao Escritório?',
-                                      mensagem: 'Deseja finalizar o atendimento de campo de ${os.cliente} e enviar ao escritório?',
-                                      corAcao: corCianoEletrico,
-                                      onConfirmar: () => _modalFinalizarOS(os, paraOrcamento: false),
-                                    ),
+                                    icon: const Icon(Icons.alt_route_rounded, size: 16),
+                                    label: const Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                    onPressed: () => _modalEnviarParaGerirCiclo(os),
                                   ),
                                 ),
-                                const SizedBox(height: 6),
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 36,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.orangeAccent), foregroundColor: Colors.orangeAccent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                                    icon: const Icon(Icons.undo_rounded, size: 15),
-                                    label: const Text('Devolver O.S. (Não Executada)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                    onPressed: () => _modalDevolverOSNaoExecutada(os),
-                                  ),
-                                ),
-                              ],
-                              if (concluidaEscritorio || aguardandoOrcamento)
+                              if ((noCicloEscritorio || aguardandoOrcamento) && stLower != 'faturada')
                                 Align(
                                   alignment: Alignment.centerRight,
                                   child: OutlinedButton.icon(

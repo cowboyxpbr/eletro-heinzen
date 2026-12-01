@@ -1,6 +1,6 @@
 import '../modulo_documentos.dart';
 // ============================================================================
-// GESTÃO DE O.S. (ADMIN): DESPACHO DIRETO, 1 CLIQUE DETALHES, NOVO CLIENTE COMPLETO
+// TORRE DE CONTROLE ÚNICA: GERIR CICLO DE O.S.
 // lib/screens/os_admin_page.dart
 // ============================================================================
 
@@ -46,9 +46,9 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
             final filtrados = _listaClientesCache.where((c) {
               if (busca.isEmpty) return true;
               final b = busca.toLowerCase();
-              final n = (c.nome ?? '').toLowerCase();
-              final t = (c.telefone ?? '').toLowerCase();
-              final e = (c.endereco ?? '').toLowerCase();
+              final n = (c.nome).toLowerCase();
+              final t = (c.telefone).toLowerCase();
+              final e = (c.endereco).toLowerCase();
               return n.contains(b) || t.contains(b) || e.contains(b);
             }).toList();
 
@@ -92,8 +92,8 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                               itemCount: filtrados.length,
                               itemBuilder: (_, idx) {
                                 final cli = filtrados[idx];
-                                final foneStr = cli.telefone ?? '';
-                                final endStr = cli.endereco ?? '';
+                                final foneStr = cli.telefone;
+                                final endStr = cli.endereco;
                                 return Card(
                                   margin: const EdgeInsets.only(bottom: 6),
                                   child: ListTile(
@@ -105,7 +105,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                                     ),
                                     title: Text(cli.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white)),
                                     subtitle: Text(
-                                      "${foneStr.isNotEmpty ? '📞 ' + foneStr : ''} ${endStr.isNotEmpty ? '• 📍 ' + endStr : ''}".trim(),
+                                      "${foneStr.isNotEmpty ? '📞 $foneStr' : ''} ${endStr.isNotEmpty ? '• 📍 $endStr' : ''}".trim(),
                                       style: const TextStyle(fontSize: 11, color: Colors.grey),
                                     ),
                                     onTap: () {
@@ -113,12 +113,12 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                                         clienteC.text = cli.nome;
                                         foneC.text = foneStr;
                                         endC.text = endStr;
-                                        docC.text = cli.documento ?? '';
-                                        respC.text = cli.responsavel ?? '';
-                                        emailC.text = cli.email ?? '';
-                                        bairroC.text = cli.bairro ?? '';
-                                        cidadeC.text = cli.cidade ?? '';
-                                        compC.text = cli.complemento ?? '';
+                                        docC.text = cli.documento;
+                                        respC.text = cli.responsavel;
+                                        emailC.text = cli.email;
+                                        bairroC.text = cli.bairro;
+                                        cidadeC.text = cli.cidade;
+                                        compC.text = cli.complemento;
                                       });
                                       Navigator.pop(ctx);
                                     },
@@ -149,8 +149,10 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     final compC = TextEditingController();
     final probC = TextEditingController();
 
+    final listaTec = _tecnicosDeCampo.isNotEmpty ? _tecnicosDeCampo : _tecnicos;
+    String destinoStart = 'Rua';
     String prioridade = 'Normal';
-    String? tecSel = _tecnicos.isNotEmpty ? _tecnicos.first.nome : 'Técnico';
+    String tecSel = listaTec.isNotEmpty ? listaTec.first.usuario.trim().toLowerCase() : 'tecnico';
     bool salvando = false;
     bool salvandoCliente = false;
     bool camposExpandidos = false;
@@ -165,7 +167,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
             children: [
               Icon(Icons.add_task_rounded, color: corCianoEletrico, size: 24),
               SizedBox(width: 8),
-              Text('Nova Ordem de Serviço', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+              Expanded(child: Text('Start de Nova O.S.', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white))),
             ],
           ),
           content: SizedBox(
@@ -202,7 +204,6 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                   ),
                   const SizedBox(height: 8),
                   TextField(controller: endC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Endereço Completo (Rua e Nº)', isDense: true)),
-                  
                   if (camposExpandidos) ...[
                     const SizedBox(height: 8),
                     Row(
@@ -223,7 +224,6 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                       ],
                     ),
                   ],
-
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -280,41 +280,78 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
 
                                   if (mounted) setState(() => _listaClientesCache = locais);
 
-                                  ScaffoldMessenger.of(ctx).showSnackBar(
-                                    const SnackBar(backgroundColor: Colors.green, content: Text('✅ Cliente completo salvo no cadastro!')),
-                                  );
+                                  if (ctx.mounted) {
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      const SnackBar(backgroundColor: Colors.green, content: Text('✅ Cliente completo salvo no cadastro!')),
+                                    );
+                                  }
                                 } catch (e) {
-                                  ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao salvar cliente: $e')));
+                                  if (ctx.mounted) {
+                                    ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao salvar cliente: $e')));
+                                  }
                                 } finally {
-                                  setD(() => salvandoCliente = false);
+                                  if (ctx.mounted) setD(() => salvandoCliente = false);
                                 }
                               },
                       ),
                     ],
                   ),
                   const Divider(height: 14),
-                  TextField(controller: probC, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Descrição do Problema / Serviço *', alignLabelWithHint: true)),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    value: tecSel,
-                    dropdownColor: const Color(0xFF142030),
-                    decoration: const InputDecoration(labelText: 'Técnico Designado', isDense: true),
-                    items: _tecnicos.map((t) => DropdownMenuItem(value: t.nome, child: Text(t.nome, style: const TextStyle(fontSize: 12)))).toList(),
-                    onChanged: (v) => setD(() => tecSel = v ?? tecSel),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    value: prioridade,
-                    dropdownColor: const Color(0xFF142030),
-                    decoration: const InputDecoration(labelText: 'Prioridade', isDense: true),
-                    items: const [
-                      DropdownMenuItem(value: 'Normal', child: Text('Normal', style: TextStyle(color: corTextoClaro, fontSize: 12))),
-                      DropdownMenuItem(value: 'Urgente', child: Text('⚡ Urgente', style: TextStyle(color: Colors.amberAccent, fontSize: 12))),
-                      DropdownMenuItem(value: 'Emergência', child: Text('🚨 Emergência', style: TextStyle(color: Colors.redAccent, fontSize: 12))),
-                      DropdownMenuItem(value: 'Plantão', child: Text('🌙 Plantão', style: TextStyle(color: Colors.purpleAccent, fontSize: 12))),
+                  const Text('DESTINO INICIAL (START DA O.S.):', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('🚗 Rua / Campo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        selected: destinoStart == 'Rua',
+                        selectedColor: corCianoEletrico,
+                        onSelected: (_) => setD(() => destinoStart = 'Rua'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('🛠️ Bancada / Oficina', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        selected: destinoStart == 'Bancada',
+                        selectedColor: Colors.orangeAccent,
+                        onSelected: (_) => setD(() => destinoStart = 'Bancada'),
+                      ),
                     ],
-                    onChanged: (v) => setD(() => prioridade = v ?? 'Normal'),
                   ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: probC,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: const InputDecoration(labelText: 'Descrição do Problema / Serviço *', alignLabelWithHint: true),
+                  ),
+                  const SizedBox(height: 10),
+                  if (listaTec.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      value: listaTec.any((t) => t.usuario.trim().toLowerCase() == tecSel) ? tecSel : listaTec.first.usuario.trim().toLowerCase(),
+                      dropdownColor: const Color(0xFF142030),
+                      decoration: const InputDecoration(labelText: 'Técnico Designado', isDense: true),
+                      items: listaTec
+                          .map((t) => DropdownMenuItem(
+                                value: t.usuario.trim().toLowerCase(),
+                                child: Text(t.nome, style: const TextStyle(fontSize: 12)),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setD(() => tecSel = v ?? tecSel),
+                    ),
+                  if (destinoStart == 'Rua') ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      value: prioridade,
+                      dropdownColor: const Color(0xFF142030),
+                      decoration: const InputDecoration(labelText: 'Prioridade', isDense: true),
+                      items: const [
+                        DropdownMenuItem(value: 'Normal', child: Text('Normal', style: TextStyle(color: corTextoClaro, fontSize: 12))),
+                        DropdownMenuItem(value: 'Urgente', child: Text('⚡ Urgente', style: TextStyle(color: Colors.amberAccent, fontSize: 12))),
+                        DropdownMenuItem(value: 'Emergência', child: Text('🚨 Emergência', style: TextStyle(color: Colors.redAccent, fontSize: 12))),
+                        DropdownMenuItem(value: 'Plantão', child: Text('🌙 Plantão', style: TextStyle(color: Colors.purpleAccent, fontSize: 12))),
+                      ],
+                      onChanged: (v) => setD(() => prioridade = v ?? 'Normal'),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -335,31 +372,45 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                       setD(() => salvando = true);
                       try {
                         final numOS = "OS-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
+                        final bool ehBancada = destinoStart == 'Bancada';
+                        final descEstruturada = CicloOSHelper.montarDescricaoDespacho(
+                          descricaoAtual: p,
+                          etapaTitulo: ehBancada ? 'BANCADA / OFICINA' : 'RUA / CAMPO',
+                          instrucoes: 'Atendimento inicial',
+                        );
                         final dados = {
                           'numero_os': numOS,
                           'cliente': c,
                           'telefone': foneC.text.trim(),
                           'endereco': endC.text.trim(),
-                          'descricao_problema': p,
-                          'tecnico_designado': (tecSel ?? '').trim().toLowerCase(),
-                          'prioridade': prioridade,
-                          'status': 'Pendente',
+                          'descricao_problema': descEstruturada,
+                          'tecnico_designado': tecSel.trim().toLowerCase(),
+                          'prioridade': ehBancada ? 'Oficina' : prioridade,
+                          'status': ehBancada ? CicloOSStatus.emBancada : CicloOSStatus.pendenteRua,
                           'data_abertura': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
                           'visualizado_pelo_tecnico': false,
                         };
                         await supabase.from('ordens_servico').insert(dados);
                         try {
-                          await ServicoNotificacaoOneSignal.enviarNotificacaoOS(
-                            tecnicoLogin: (tecSel ?? '').trim().toLowerCase(),
-                            numeroOS: numOS,
-                            cliente: c,
-                            categoria: prioridade,
-                          );
+                          if (ehBancada) {
+                            await ServicoNotificacaoOneSignal.enviarNotificacaoOficina(
+                              tecnicoLogin: tecSel.trim().toLowerCase(),
+                              numeroOS: numOS,
+                              cliente: c,
+                            );
+                          } else {
+                            await ServicoNotificacaoOneSignal.enviarNotificacaoOS(
+                              tecnicoLogin: tecSel.trim().toLowerCase(),
+                              numeroOS: numOS,
+                              cliente: c,
+                              categoria: prioridade,
+                            );
+                          }
                         } catch (_) {}
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(backgroundColor: Colors.green, content: Text('✅ O.S. #$numOS criada com sucesso!')),
+                            SnackBar(backgroundColor: Colors.green, content: Text('✅ O.S. #$numOS iniciada em ${ehBancada ? 'Bancada' : 'Rua'}!')),
                           );
                         }
                       } catch (e) {
@@ -382,8 +433,8 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     try {
       final locais = await CacheOffline.carregarClientesLocal();
       for (final c in locais) {
-        if (c.nome.trim().isNotEmpty && (c.documento ?? '').trim().isNotEmpty) {
-          _mapaDocClientesAdm[c.nome.trim().toLowerCase()] = c.documento!.trim();
+        if (c.nome.trim().isNotEmpty && c.documento.trim().isNotEmpty) {
+          _mapaDocClientesAdm[c.nome.trim().toLowerCase()] = c.documento.trim();
         }
       }
       final res = await supabase.from('clientes').select('nome, cpf_cnpj');
@@ -410,9 +461,8 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
   }
 
   late final Stream<List<Map<String, dynamic>>> _stream;
-  List<OrdemServico> _offlineOS = [];
   List<UsuarioApp> _tecnicos = [];
-  String _filtroStatus = 'Pendente';
+  String _filtroStatus = 'A Decidir';
   String _filtroPesquisa = '';
   bool _mostrarBusca = false;
 
@@ -426,12 +476,11 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
         .from('ordens_servico')
         .stream(primaryKey: ['id'])
         .order('id', ascending: false);
-    _carregarOfflineETecnicos();
+    _carregarTecnicosECache();
     _carregarDocsSupabaseAdm();
   }
 
-  Future<void> _carregarOfflineETecnicos() async {
-    final locais = await ServicoOS.carregarLocal();
+  Future<void> _carregarTecnicosECache() async {
     try {
       final res = await Supabase.instance.client.from('usuarios').select().order('nome');
       _tecnicos = (res as List).map((m) => UsuarioApp.fromMap(m)).toList();
@@ -439,9 +488,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
       _tecnicos = await CacheOffline.carregarUsuariosLocais();
     }
     _carregarClientesCache();
-    if (mounted) {
-      setState(() => _offlineOS = locais);
-    }
+    if (mounted) setState(() {});
   }
 
   Color _corPrioridade(String prioridade) {
@@ -450,6 +497,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
       case 'emergencia':
         return Colors.redAccent;
       case 'urgente':
+      case 'garantia':
         return Colors.orangeAccent;
       case 'plantão':
       case 'plantao':
@@ -460,21 +508,14 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
   }
 
   Color _corStatus(String status) {
-    switch (status.toLowerCase()) {
-      case 'concluída':
-      case 'concluida':
-        return corVerdeWhats;
-      case 'em andamento':
-        return Colors.amberAccent;
-      case 'em reparo de bancada':
-        return Colors.orangeAccent;
-      case 'aguardando orçamento':
-        return Colors.orangeAccent;
-      case 'faturada':
-        return const Color(0xFF00E5FF);
-      default:
-        return corCianoSuave;
-    }
+    final st = status.toLowerCase();
+    if (st.contains('escritório') || st.contains('escritorio')) return Colors.orangeAccent;
+    if (st.contains('bancada') || st.contains('oficina')) return Colors.deepOrangeAccent;
+    if (st.contains('orçamento') || st.contains('orcamento')) return Colors.amberAccent;
+    if (st.contains('faturamento')) return Colors.lightBlueAccent;
+    if (st == 'faturada' || st == 'concluída' || st == 'concluida') return corVerdeWhats;
+    if (st == 'em andamento') return Colors.amberAccent;
+    return corCianoSuave;
   }
 
   void _modalAlterarClienteOS(OrdemServico os) {
@@ -550,6 +591,8 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
   }
 
   void _modalDetalhesOSAdmin(OrdemServico os) {
+    final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema);
+
     showModalBottomSheet(
       context: context,
       backgroundColor: corCardFundo,
@@ -594,44 +637,49 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                 ),
                 Text("📄 CPF/CNPJ: ${_mapaDocClientesAdm[os.cliente.trim().toLowerCase()] ?? 'Não informado'}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 if (os.telefone.isNotEmpty) Text("📞 Telefone: ${os.telefone}", style: const TextStyle(fontSize: 11.5, color: corCianoSuave)),
-                if (os.status.toLowerCase().contains('escritório') || os.status.toLowerCase().contains('escritorio'))
-                  Container(
-                    margin: const EdgeInsets.only(top: 4, bottom: 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: Colors.orangeAccent, width: 1.2),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.notification_important_rounded, color: Colors.orangeAccent, size: 16),
-                        SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            '⚠️ AGUARDANDO DECISÃO DO ESCRITÓRIO (DESPACHE O DESTINO)',
-                            style: TextStyle(color: Colors.orangeAccent, fontSize: 10.5, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 if (os.endereco.isNotEmpty) Text("📍 Endereço: ${os.endereco}", style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
                 const SizedBox(height: 10),
                 Text("👤 Técnico Designado: ${os.tecnicoDesignado}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
                 Text("📅 Aberta em: ${os.dataAbertura}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                if (os.equipamentos.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text("Equipamentos:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: os.equipamentos
+                        .map((e) => Chip(
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: const Color(0xFF142030),
+                              label: Text("${e.tipo} • ${e.marca} ${e.modelo}".trim(), style: const TextStyle(fontSize: 10.5, color: corTextoClaro)),
+                            ))
+                        .toList(),
+                  ),
+                ],
                 const SizedBox(height: 10),
-                const Text("Problema Relatado / Instruções:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corTextoClaro)),
+                const Text("Solicitação Inicial:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corTextoClaro)),
                 const SizedBox(height: 4),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
-                  child: Text(os.descricaoProblema, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
+                  child: Text(sec.solicitacaoInicial, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
                 ),
+                if (sec.etapaCorpo.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text("Etapa Atual (${sec.etapaTitulo}):", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amberAccent)),
+                  const SizedBox(height: 4),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: Colors.amberAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.amberAccent.withOpacity(0.35))),
+                    child: Text(sec.etapaCorpo, style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                  ),
+                ],
                 if (os.observacaoTecnico != null && os.observacaoTecnico!.trim().isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  const Text("Relatório do Técnico de Campo / Oficina:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corVerdeWhats)),
+                  const Text("Último Laudo / Devolutiva:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corVerdeWhats)),
                   const SizedBox(height: 4),
                   Container(
                     width: double.infinity,
@@ -647,10 +695,10 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
                         icon: const Icon(Icons.alt_route_rounded, size: 16),
-                        label: const Text('Determinar Destino'),
+                        label: const Text('Despachar Destino'),
                         onPressed: () {
                           Navigator.pop(ctx);
-                          _modalVoltarOSGarantia(os);
+                          _modalDespacharCicloOS(os);
                         },
                       ),
                     ),
@@ -670,199 +718,455 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     );
   }
 
-  void _modalVoltarOSGarantia(OrdemServico os) {
-    final motivoC = TextEditingController();
-    String destinoEscolhido = 'Oficina';
-    String tecnicoSel = os.tecnicoDesignado;
-    if (_tecnicosDeCampo.isNotEmpty && !_tecnicosDeCampo.any((t) => t.nome == tecnicoSel)) {
-      tecnicoSel = _tecnicosDeCampo.first.nome;
+  List<String> _extrairItensOrcamentoSemPreco(Map<String, dynamic>? orc) {
+    if (orc == null) return [];
+    final List<String> lista = [];
+    if (orc['itens_lista'] != null && orc['itens_lista'] is List) {
+      for (final raw in (orc['itens_lista'] as List)) {
+        if (raw is Map) {
+          final d = (raw['descricao'] ?? '').toString().trim();
+          final q = raw['quantidade'];
+          final qStr = (q is num) ? (q % 1 == 0 ? q.toInt().toString() : q.toString()) : '1';
+          if (d.isNotEmpty) lista.add("${qStr}x $d");
+        }
+      }
     }
+    if (lista.isEmpty && orc['descricao_itens'] != null) {
+      final desc = orc['descricao_itens'].toString().trim();
+      if (desc.isNotEmpty) {
+        for (final parte in desc.split(' | ')) {
+          final limpo = CicloOSHelper.ocultarValoresParaTecnico(parte).trim();
+          if (limpo.isNotEmpty) lista.add(limpo);
+        }
+      }
+    }
+    return lista;
+  }
+
+  Future<void> _modalDespacharCicloOS(OrdemServico os) async {
+    Map<String, dynamic>? orcVinculado;
+    try {
+      final orcs = await ServicoOrcamentosSalvos.carregar();
+      for (final o in orcs) {
+        final idOrig = (o['id_os_origem'] ?? '').toString().trim();
+        final nOrig = (o['numero_os_origem'] ?? '').toString().trim().toLowerCase();
+        final nOS = os.numeroOS.trim().toLowerCase();
+        if ((os.id != null && idOrig.isNotEmpty && idOrig == os.id.toString()) ||
+            (nOrig.isNotEmpty && (nOrig == nOS || nOS.contains(nOrig)))) {
+          orcVinculado = o;
+          break;
+        }
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    final List<String> itensOrcSemPreco = _extrairItensOrcamentoSemPreco(orcVinculado);
+    final Set<int> itensSelecionados = Set<int>.from(List.generate(itensOrcSemPreco.length, (i) => i));
+    final double valorOrc = (orcVinculado?['valor_total'] is num) ? (orcVinculado!['valor_total'] as num).toDouble() : 0.0;
+    final String descOrcIntegral = (orcVinculado?['descricao_itens'] ?? '').toString().trim();
+
+    final listaTec = _tecnicosDeCampo.isNotEmpty ? _tecnicosDeCampo : _tecnicos;
+    final motivoC = TextEditingController();
+    String destinoEscolhido = os.status.toLowerCase() == 'faturada' ? 'Garantia' : 'Bancada';
+    String subDestinoGarantia = 'Bancada';
+    String prioridadeRua = (os.prioridade == 'Oficina' || os.prioridade == 'GARANTIA') ? 'Normal' : os.prioridade;
+    if (!['Normal', 'Urgente', 'Emergência', 'Plantão'].contains(prioridadeRua)) {
+      prioridadeRua = 'Normal';
+    }
+
+    String tecnicoSel = os.tecnicoDesignado.trim().toLowerCase();
+    if (listaTec.isNotEmpty && !listaTec.any((t) => t.usuario.trim().toLowerCase() == tecnicoSel || t.nome.trim().toLowerCase() == tecnicoSel)) {
+      tecnicoSel = listaTec.first.usuario.trim().toLowerCase();
+    } else if (listaTec.isNotEmpty) {
+      final match = listaTec.firstWhere(
+        (t) => t.usuario.trim().toLowerCase() == tecnicoSel || t.nome.trim().toLowerCase() == tecnicoSel,
+        orElse: () => listaTec.first,
+      );
+      tecnicoSel = match.usuario.trim().toLowerCase();
+    }
+
     bool enviando = false;
 
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          backgroundColor: corCardFundo,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Colors.amberAccent, width: 1.5),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.alt_route_rounded, color: Colors.amberAccent, size: 24),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text('Determinar Destino da O.S.', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white)),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (ctx, setD) {
+          final bool precisaTecnico = destinoEscolhido == 'Bancada' || destinoEscolhido == 'Rua' || destinoEscolhido == 'Garantia';
+          final bool ehEtapaRua = destinoEscolhido == 'Rua' || (destinoEscolhido == 'Garantia' && subDestinoGarantia == 'Rua');
+          final bool ehEtapaBancada = destinoEscolhido == 'Bancada' || (destinoEscolhido == 'Garantia' && subDestinoGarantia == 'Bancada');
+
+          return AlertDialog(
+            backgroundColor: corCardFundo,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: Colors.amberAccent, width: 1.5),
+            ),
+            title: const Row(
               children: [
-                Text("O.S. #${os.numeroOS} • ${os.cliente}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: corCianoSuave)),
-                const SizedBox(height: 12),
-                const Text('QUAL É O DESTINO DESTE EQUIPAMENTO?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: corCianoEletrico)),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('🛠️ Oficina (Bancada)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                      selected: destinoEscolhido == 'Oficina',
-                      selectedColor: Colors.orangeAccent,
-                      onSelected: (v) => setD(() => destinoEscolhido = 'Oficina'),
-                    ),
-                    ChoiceChip(
-                      label: const Text('📋 Orçamento (Correção)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                      selected: destinoEscolhido == 'Orcamento',
-                      selectedColor: Colors.amberAccent,
-                      onSelected: (v) => setD(() => destinoEscolhido = 'Orcamento'),
-                    ),
-                    ChoiceChip(
-                      label: const Text('🚗 Rua (Executar / Entregar)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                      selected: destinoEscolhido == 'Rua',
-                      selectedColor: corCianoEletrico,
-                      onSelected: (v) => setD(() => destinoEscolhido = 'Rua'),
-                    ),
-                    ChoiceChip(
-                      label: const Text('💰 Faturamento Direto', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                      selected: destinoEscolhido == 'Faturamento',
-                      selectedColor: corVerdeWhats,
-                      onSelected: (v) => setD(() => destinoEscolhido = 'Faturamento'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (destinoEscolhido == 'Oficina' || destinoEscolhido == 'Rua') ...[
-                  const Text('Funcionário Designado:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: corTextoClaro)),
-                  const SizedBox(height: 4),
-                  DropdownButtonFormField<String>(
-                    value: tecnicoSel,
-                    dropdownColor: const Color(0xFF142030),
-                    decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                    items: _tecnicosDeCampo.map((t) => DropdownMenuItem(value: t.nome, child: Text(t.nome, style: const TextStyle(fontSize: 12)))).toList(),
-                    onChanged: (v) => setD(() => tecnicoSel = v ?? tecnicoSel),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                TextField(
-                  controller: motivoC,
-                  minLines: 3,
-                  maxLines: 5,
-                  decoration: const InputDecoration(
-                    labelText: 'Instruções / Motivo do Despacho *',
-                    hintText: 'Explique o que deve ser feito nesta etapa...',
-                    alignLabelWithHint: true,
-                  ),
+                Icon(Icons.alt_route_rounded, color: Colors.amberAccent, size: 24),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text('Gerir Ciclo • Despachar O.S.', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white)),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.amberAccent, foregroundColor: Colors.black),
-              icon: enviando
-                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
-                  : const Icon(Icons.check_circle_rounded, size: 16),
-              label: const Text('Confirmar Despacho', style: TextStyle(fontWeight: FontWeight.bold)),
-              onPressed: enviando
-                  ? null
-                  : () async {
-                      final motivo = motivoC.text.trim();
-                      if (motivo.isEmpty) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Preencha as instruções!')));
-                        return;
-                      }
-                      setD(() => enviando = true);
-                      try {
-                        String novoStatus = 'Em Andamento';
-                        String prioridade = os.prioridade;
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text("O.S. #${os.numeroOS} • ${os.cliente}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: corCianoSuave)),
+                    if (orcVinculado != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          "📋 Orçamento vinculado (${orcVinculado['status'] ?? 'Salvo'}) • Total integral: R\$ ${valorOrc.toStringAsFixed(2)}",
+                          style: const TextStyle(color: corVerdeWhats, fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    const Text('1. ESCOLHA O PRÓXIMO DESTINO:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: corCianoEletrico)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('🛠️ Bancada / Oficina', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          selected: destinoEscolhido == 'Bancada',
+                          selectedColor: Colors.orangeAccent,
+                          onSelected: (_) => setD(() => destinoEscolhido = 'Bancada'),
+                        ),
+                        ChoiceChip(
+                          label: const Text('🚗 Rua / Campo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          selected: destinoEscolhido == 'Rua',
+                          selectedColor: corCianoEletrico,
+                          onSelected: (_) => setD(() => destinoEscolhido = 'Rua'),
+                        ),
+                        ChoiceChip(
+                          label: const Text('📋 Orçamento (Correção/Edição)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          selected: destinoEscolhido == 'Orcamento',
+                          selectedColor: Colors.amberAccent,
+                          onSelected: (_) => setD(() => destinoEscolhido = 'Orcamento'),
+                        ),
+                        ChoiceChip(
+                          label: const Text('💰 Faturamento Direto', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          selected: destinoEscolhido == 'Faturamento',
+                          selectedColor: corVerdeWhats,
+                          onSelected: (_) => setD(() => destinoEscolhido = 'Faturamento'),
+                        ),
+                        ChoiceChip(
+                          label: const Text('↩️ Garantia / Retrabalho', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          selected: destinoEscolhido == 'Garantia',
+                          selectedColor: Colors.redAccent,
+                          onSelected: (_) => setD(() => destinoEscolhido = 'Garantia'),
+                        ),
+                      ],
+                    ),
 
-                        if (destinoEscolhido == 'Oficina') {
-                          novoStatus = 'Em Reparo de Bancada';
-                          prioridade = 'Oficina';
-                        } else if (destinoEscolhido == 'Orcamento') {
-                          novoStatus = 'Aguardando Orçamento';
-                        } else if (destinoEscolhido == 'Rua') {
-                          novoStatus = 'Em Andamento';
-                        } else if (destinoEscolhido == 'Faturamento') {
-                          novoStatus = 'Aguardando Faturamento';
-                          try {
-                            await Supabase.instance.client.from('servicos').insert({
-                              'cliente': os.cliente,
-                              'telefone': os.telefone,
-                              'endereco': os.endereco,
-                              'descricao': "[OS-${os.numeroOS}] ${os.descricaoProblema}\nLaudo: ${os.observacaoTecnico ?? ''}\nDespacho: $motivo",
-                              'tecnico': tecnicoSel,
-                              'valor': 0.0,
-                              'faturado': false,
-                              'data': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
-                            });
-                          } catch (_) {}
+                    if (destinoEscolhido == 'Garantia') ...[
+                      const SizedBox(height: 10),
+                      const Text('Executar Garantia/Retrabalho em:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.redAccent)),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('🛠️ Bancada', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            selected: subDestinoGarantia == 'Bancada',
+                            selectedColor: Colors.orangeAccent,
+                            onSelected: (_) => setD(() => subDestinoGarantia = 'Bancada'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('🚗 Rua', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            selected: subDestinoGarantia == 'Rua',
+                            selectedColor: corCianoEletrico,
+                            onSelected: (_) => setD(() => subDestinoGarantia = 'Rua'),
+                          ),
+                        ],
+                      ),
+                    ],
+
+                    if (precisaTecnico && itensOrcSemPreco.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              ehEtapaBancada
+                                  ? '2. TRIAGEM DE ESCOPO (O QUE É DA BANCADA):'
+                                  : '2. TRIAGEM DE ESCOPO (O QUE É DA RUA):',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: corCianoEletrico),
+                            ),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
+                            onPressed: () {
+                              setD(() {
+                                if (itensSelecionados.length == itensOrcSemPreco.length) {
+                                  itensSelecionados.clear();
+                                } else {
+                                  itensSelecionados.addAll(List.generate(itensOrcSemPreco.length, (i) => i));
+                                }
+                              });
+                            },
+                            child: Text(
+                              itensSelecionados.length == itensOrcSemPreco.length ? 'Desmarcar' : 'Todos',
+                              style: const TextStyle(fontSize: 10.5, color: corCianoSuave),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Text(
+                        '🔒 Sem R\$. O técnico verá apenas o marcado abaixo; o Faturamento receberá tudo na íntegra.',
+                        style: TextStyle(color: Colors.grey, fontSize: 10),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        constraints: const BoxConstraints(maxHeight: 140),
+                        decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: itensOrcSemPreco.length,
+                          itemBuilder: (_, idx) {
+                            final checked = itensSelecionados.contains(idx);
+                            return CheckboxListTile(
+                              dense: true,
+                              activeColor: corCianoEletrico,
+                              checkColor: Colors.black,
+                              value: checked,
+                              title: Text(itensOrcSemPreco[idx], style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
+                              onChanged: (v) => setD(() {
+                                if (v == true) {
+                                  itensSelecionados.add(idx);
+                                } else {
+                                  itensSelecionados.remove(idx);
+                                }
+                              }),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+
+                    if (precisaTecnico && listaTec.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      const Text('FUNCIONÁRIO DESIGNADO:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: corTextoClaro)),
+                      const SizedBox(height: 4),
+                      DropdownButtonFormField<String>(
+                        value: listaTec.any((t) => t.usuario.trim().toLowerCase() == tecnicoSel) ? tecnicoSel : listaTec.first.usuario.trim().toLowerCase(),
+                        dropdownColor: const Color(0xFF142030),
+                        decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                        items: listaTec
+                            .map((t) => DropdownMenuItem(
+                                  value: t.usuario.trim().toLowerCase(),
+                                  child: Text(t.nome, style: const TextStyle(fontSize: 12)),
+                                ))
+                            .toList(),
+                        onChanged: (v) => setD(() => tecnicoSel = v ?? tecnicoSel),
+                      ),
+                    ],
+
+                    if (ehEtapaRua) ...[
+                      const SizedBox(height: 10),
+                      const Text('PRIORIDADE NA RUA:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: corTextoClaro)),
+                      const SizedBox(height: 4),
+                      DropdownButtonFormField<String>(
+                        value: prioridadeRua,
+                        dropdownColor: const Color(0xFF142030),
+                        decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                        items: const [
+                          DropdownMenuItem(value: 'Normal', child: Text('Normal', style: TextStyle(fontSize: 12))),
+                          DropdownMenuItem(value: 'Urgente', child: Text('⚡ Urgente', style: TextStyle(color: Colors.amberAccent, fontSize: 12))),
+                          DropdownMenuItem(value: 'Emergência', child: Text('🚨 Emergência', style: TextStyle(color: Colors.redAccent, fontSize: 12))),
+                          DropdownMenuItem(value: 'Plantão', child: Text('🌙 Plantão', style: TextStyle(color: Colors.purpleAccent, fontSize: 12))),
+                        ],
+                        onChanged: (v) => setD(() => prioridadeRua = v ?? 'Normal'),
+                      ),
+                    ],
+
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: motivoC,
+                      minLines: 2,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        labelText: 'Instruções para esta etapa *',
+                        hintText: destinoEscolhido == 'Orcamento'
+                            ? 'Ex: Corrigir valor da mão de obra, incluir rolamento 6205...'
+                            : (destinoEscolhido == 'Faturamento'
+                                ? 'Ex: Liberado para NF/Recibo conforme orçamento...'
+                                : 'Explique exatamente o que o técnico deve executar...'),
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amberAccent, foregroundColor: Colors.black),
+                icon: enviando
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                    : const Icon(Icons.check_circle_rounded, size: 16),
+                label: const Text('Confirmar Despacho', style: TextStyle(fontWeight: FontWeight.bold)),
+                onPressed: enviando
+                    ? null
+                    : () async {
+                        final motivo = motivoC.text.trim();
+                        if (motivo.isEmpty) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Preencha as instruções!')));
+                          return;
                         }
-
-                        final idNum = int.tryParse(os.id.toString()) ?? os.id;
-                        final obsTexto = destinoEscolhido == 'Orcamento'
-                            ? "[CORREÇÃO DE ORÇAMENTO]: $motivo"
-                            : "[ESCRITÓRIO -> $destinoEscolhido]: $motivo";
-                        final novoProb = "${os.descricaoProblema}\n\n⚠️ $obsTexto";
-
+                        setD(() => enviando = true);
                         try {
-                          await Supabase.instance.client.from('ordens_servico').update({
-                            'status': novoStatus,
-                            'prioridade': prioridade,
-                            'tecnico_designado': tecnicoSel,
-                            'descricao_problema': novoProb,
-                            'observacao_tecnico': obsTexto,
-                            'visualizado_pelo_tecnico': false,
-                          }).eq('id', idNum!);
-                        } catch (_) {
-                          await Supabase.instance.client.from('ordens_servico').update({
-                            'status': novoStatus,
-                            'prioridade': prioridade,
-                            'tecnico_designado': tecnicoSel,
-                            'descricao_problema': novoProb,
-                            'observacao_tecnico': obsTexto,
-                            'visualizado_pelo_tecnico': false,
-                          }).eq('numero_os', os.numeroOS);
-                        }
+                          String novoStatus = CicloOSStatus.pendenteRua;
+                          String novaPrioridade = os.prioridade;
+                          String descAtualizada = os.descricaoProblema;
+                          String obsTexto = os.observacaoTecnico ?? '';
 
-                        // Se devolvido para orcamento, marca orcamentos salvos vinculados para correcao
-                        if (destinoEscolhido == 'Orcamento') {
-                          try {
-                            final orcs = await ServicoOrcamentosSalvos.carregar();
-                            for (final o in orcs) {
-                              final nOrig = (o['numero_os_origem'] ?? '').toString().trim().toLowerCase();
-                              if (nOrig.isNotEmpty && (nOrig == os.numeroOS.trim().toLowerCase() || os.numeroOS.toLowerCase().contains(nOrig))) {
-                                o['status'] = 'Aguardando Correção';
-                                await ServicoOrcamentosSalvos.salvarOuAtualizar(o);
-                                break;
+                          final List<String> itensMarcados = [];
+                          for (final idx in itensSelecionados) {
+                            if (idx >= 0 && idx < itensOrcSemPreco.length) {
+                              itensMarcados.add(itensOrcSemPreco[idx]);
+                            }
+                          }
+
+                          if (destinoEscolhido == 'Bancada') {
+                            novoStatus = CicloOSStatus.emBancada;
+                            novaPrioridade = 'Oficina';
+                            descAtualizada = CicloOSHelper.montarDescricaoDespacho(
+                              descricaoAtual: os.descricaoProblema,
+                              etapaTitulo: 'BANCADA / OFICINA',
+                              instrucoes: motivo,
+                              itensEscopoSemValor: itensMarcados,
+                            );
+                          } else if (destinoEscolhido == 'Rua') {
+                            novoStatus = CicloOSStatus.pendenteRua;
+                            novaPrioridade = prioridadeRua;
+                            descAtualizada = CicloOSHelper.montarDescricaoDespacho(
+                              descricaoAtual: os.descricaoProblema,
+                              etapaTitulo: 'RUA / CAMPO',
+                              instrucoes: motivo,
+                              itensEscopoSemValor: itensMarcados,
+                            );
+                          } else if (destinoEscolhido == 'Garantia') {
+                            final bool vaiBancada = subDestinoGarantia == 'Bancada';
+                            novoStatus = vaiBancada ? CicloOSStatus.emBancada : CicloOSStatus.pendenteRua;
+                            novaPrioridade = 'GARANTIA';
+                            descAtualizada = CicloOSHelper.montarDescricaoDespacho(
+                              descricaoAtual: os.descricaoProblema,
+                              etapaTitulo: vaiBancada ? 'GARANTIA - BANCADA' : 'GARANTIA - RUA',
+                              instrucoes: motivo,
+                              itensEscopoSemValor: itensMarcados,
+                            );
+                          } else if (destinoEscolhido == 'Orcamento') {
+                            novoStatus = CicloOSStatus.aguardandoOrcamento;
+                            novaPrioridade = os.prioridade == 'Oficina' ? 'Normal' : os.prioridade;
+                            obsTexto = "[CORREÇÃO DE ORÇAMENTO]: $motivo";
+                            descAtualizada = CicloOSHelper.montarDescricaoDespacho(
+                              descricaoAtual: os.descricaoProblema,
+                              etapaTitulo: 'ORÇAMENTO (EDIÇÃO/CORREÇÃO)',
+                              instrucoes: motivo,
+                            );
+                            if (orcVinculado != null) {
+                              orcVinculado['status'] = 'Aguardando Correção';
+                              await ServicoOrcamentosSalvos.salvarOuAtualizar(orcVinculado);
+                            }
+                          } else if (destinoEscolhido == 'Faturamento') {
+                            novoStatus = CicloOSStatus.aguardandoFaturamento;
+                            final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema);
+                            final descBase = descOrcIntegral.isNotEmpty
+                                ? "[${os.numeroOS}] $descOrcIntegral\n[Obs. Torre: $motivo]"
+                                : "[${os.numeroOS}] ${sec.solicitacaoInicial}\n${os.observacaoTecnico ?? ''}\n[Obs. Torre: $motivo]".trim();
+
+                            // Atualiza ou insere sem duplicar em servicos
+                            final existentes = await supabase
+                                .from('servicos')
+                                .select('id, status')
+                                .ilike('descricao', '%${os.numeroOS}%')
+                                .limit(1);
+
+                            if (existentes.isNotEmpty && existentes.first['id'] != null) {
+                              final stSrv = (existentes.first['status'] ?? '').toString().toLowerCase();
+                              if (!stSrv.contains('faturad') && !stSrv.contains('quitad')) {
+                                await supabase.from('servicos').update({
+                                  'cliente': os.cliente,
+                                  'telefone': os.telefone,
+                                  'endereco': os.endereco,
+                                  'descricao': descBase,
+                                  'quantidade': 1,
+                                  'valor_unitario': valorOrc,
+                                  'status': 'Pendente',
+                                  'tecnico': tecnicoSel,
+                                }).eq('id', existentes.first['id']);
                               }
+                            } else {
+                              await supabase.from('servicos').insert({
+                                'cliente': os.cliente,
+                                'telefone': os.telefone,
+                                'endereco': os.endereco,
+                                'descricao': descBase,
+                                'quantidade': 1,
+                                'valor_unitario': valorOrc,
+                                'status': 'Pendente',
+                                'tecnico': tecnicoSel,
+                                'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+                              });
+                            }
+                          }
+
+                          await ServicoOS.atualizarCicloOS(
+                            id: os.id,
+                            numeroOS: os.numeroOS,
+                            novoStatus: novoStatus,
+                            prioridade: novaPrioridade,
+                            tecnicoDesignado: precisaTecnico ? tecnicoSel : os.tecnicoDesignado,
+                            descricaoProblema: descAtualizada,
+                            observacaoTecnico: destinoEscolhido == 'Orcamento' ? obsTexto : null,
+                            visualizadoPeloTecnico: false,
+                          );
+
+                          try {
+                            if (ehEtapaBancada) {
+                              await ServicoNotificacaoOneSignal.enviarNotificacaoOficina(
+                                tecnicoLogin: tecnicoSel,
+                                numeroOS: os.numeroOS,
+                                cliente: os.cliente,
+                              );
+                            } else if (ehEtapaRua) {
+                              await ServicoNotificacaoOneSignal.enviarNotificacaoOS(
+                                tecnicoLogin: tecnicoSel,
+                                numeroOS: os.numeroOS,
+                                cliente: os.cliente,
+                                categoria: novaPrioridade,
+                              );
                             }
                           } catch (_) {}
-                        }
 
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(backgroundColor: Colors.green, content: Text('🚀 O.S. #${os.numeroOS} despachada para $destinoEscolhido!')),
-                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(backgroundColor: Colors.green, content: Text('🚀 O.S. #${os.numeroOS} despachada para $destinoEscolhido!')),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+                        } finally {
+                          if (ctx.mounted) setD(() => enviando = false);
                         }
-                      } catch (e) {
-                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
-                      } finally {
-                        if (ctx.mounted) setD(() => enviando = false);
-                      }
-                    },
-            ),
-          ],
-        ),
+                      },
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -880,7 +1184,9 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
             style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
             child: const Text('Sim, Excluir'),
             onPressed: () async {
-              try { await Supabase.instance.client.from('ordens_servico').delete().eq('id', id); } catch (_) {}
+              try {
+                await Supabase.instance.client.from('ordens_servico').delete().eq('id', id);
+              } catch (_) {}
               if (ctx.mounted) Navigator.pop(ctx);
             },
           ),
@@ -932,6 +1238,27 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     }
   }
 
+  bool _pertenceAoFiltro(OrdemServico os, String filtro) {
+    final st = os.status.trim().toLowerCase();
+    if (st == 'cancelada' || st.contains('exclu')) return false;
+
+    switch (filtro) {
+      case 'A Decidir':
+        return st.contains('escritório') || st.contains('escritorio') || st == 'concluída' || st == 'concluida';
+      case 'Bancada':
+        return st == 'em reparo de bancada' || st.contains('bancada') || st.contains('oficina');
+      case 'Rua':
+        return (st == 'pendente' || st == 'em andamento') && !st.contains('bancada') && !st.contains('oficina');
+      case 'OrcFat':
+        return st.contains('orçamento') || st.contains('orcamento') || st.contains('faturamento');
+      case 'Faturada':
+        return st == 'faturada' || st == 'faturado';
+      case 'Todas':
+      default:
+        return true;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -940,63 +1267,34 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
           BannerOSPrime(
             subtituloTela: 'Gerir Ciclo de O.S.',
             exibirBotaoVoltar: true,
-            acaoDireita: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('Nova O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
-              onPressed: () => _modalCriarNovaOS(),
-            ),
-          ),
-
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Row(
+            acaoDireita: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                {'id': 'Pendente', 'label': 'Pendentes', 'cor': Colors.orangeAccent},
-                {'id': 'Em Andamento', 'label': 'Em Andamento', 'cor': Colors.amberAccent},
-                {'id': 'Concluída', 'label': 'Concluídas', 'cor': corVerdeWhats},
-                {'id': 'Todas', 'label': 'Todas', 'cor': corCianoEletrico},
-              ].map((item) {
-                final String id = item['id'] as String;
-                final String label = item['label'] as String;
-                final Color cor = item['cor'] as Color;
-                final bool sel = _filtroStatus == id;
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2.5),
-                    child: InkWell(
-                      onTap: () => setState(() => _filtroStatus = id),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-                        decoration: BoxDecoration(
-                          color: sel ? cor.withOpacity(0.22) : corCardFundo,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: sel ? cor : Colors.white12, width: sel ? 1.5 : 1),
-                        ),
-                        child: Center(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: sel ? cor : Colors.grey.shade400,
-                              fontWeight: sel ? FontWeight.bold : FontWeight.w500,
-                              fontSize: 10.5,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                IconButton(
+                  tooltip: 'Pesquisar O.S.',
+                  icon: Icon(_mostrarBusca ? Icons.search_off : Icons.search, color: corCianoEletrico, size: 22),
+                  onPressed: () => setState(() {
+                    _mostrarBusca = !_mostrarBusca;
+                    if (!_mostrarBusca) _filtroPesquisa = '';
+                  }),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: corVerdeWhats,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                );
-              }).toList(),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Nova O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                  onPressed: _modalCriarNovaOS,
+                ),
+              ],
             ),
           ),
-
           if (_mostrarBusca)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: TextField(
                 autofocus: true,
                 decoration: const InputDecoration(
@@ -1008,23 +1306,23 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                 onChanged: (v) => setState(() => _filtroPesquisa = v.toLowerCase()),
               ),
             ),
-
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
               stream: _stream,
               builder: (context, snap) {
                 final todos = (snap.data ?? []).map((m) => OrdemServico.fromMap(m)).toList();
 
-                final filtrados = todos.where((os) {
-                  final st = os.status.trim().toLowerCase();
-                  if (_filtroStatus == 'Pendente') {
-                    if (st != 'pendente' && !st.contains('escritório') && !st.contains('escritorio')) return false;
-                  } else if (_filtroStatus == 'Em Andamento') {
-                    if (st != 'em andamento' && !st.contains('bancada')) return false;
-                  } else if (_filtroStatus == 'Concluída') {
-                    if (st != 'concluída' && st != 'concluida' && st != 'faturada') return false;
-                  }
+                final tabs = [
+                  {'id': 'A Decidir', 'label': '🎯 A Decidir', 'cor': Colors.orangeAccent},
+                  {'id': 'Bancada', 'label': '🛠️ Bancada', 'cor': Colors.deepOrangeAccent},
+                  {'id': 'Rua', 'label': '🚗 Rua', 'cor': corCianoEletrico},
+                  {'id': 'OrcFat', 'label': '📋 Orç/Fat', 'cor': Colors.amberAccent},
+                  {'id': 'Faturada', 'label': '✅ Faturadas', 'cor': corVerdeWhats},
+                  {'id': 'Todas', 'label': 'Todas', 'cor': corCianoSuave},
+                ];
 
+                final filtrados = todos.where((os) {
+                  if (!_pertenceAoFiltro(os, _filtroStatus)) return false;
                   if (_filtroPesquisa.isEmpty) return true;
                   final c = os.cliente.toLowerCase();
                   final numOS = os.numeroOS.toLowerCase();
@@ -1032,164 +1330,231 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                   return c.contains(_filtroPesquisa) || numOS.contains(_filtroPesquisa) || tec.contains(_filtroPesquisa);
                 }).toList();
 
-                if (filtrados.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text('Nenhuma O.S. encontrada para este filtro.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 13)),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  itemCount: filtrados.length,
-                  itemBuilder: (_, i) {
-                    final os = filtrados[i];
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => _modalDetalhesOSAdmin(os),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: _corPrioridade(os.prioridade).withAlpha(40),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: _corPrioridade(os.prioridade)),
-                                    ),
-                                    child: Text("${os.numeroOS} • ${os.prioridade.toUpperCase()}", style: TextStyle(color: _corPrioridade(os.prioridade), fontWeight: FontWeight.bold, fontSize: 10.5)),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(color: _corStatus(os.status).withAlpha(30), borderRadius: BorderRadius.circular(6)),
-                                    child: Text(os.status, style: TextStyle(color: _corStatus(os.status), fontWeight: FontWeight.bold, fontSize: 11)),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  Expanded(child: Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: corTextoClaro))),
-                                  IconButton(
-                                    icon: const Icon(Icons.edit_note, color: corCianoEletrico, size: 20),
-                                    tooltip: 'Alterar Cliente',
-                                    onPressed: () => _modalAlterarClienteOS(os),
-                                  ),
-                                ],
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: Text(
-                                  "📄 CPF/CNPJ: ${_mapaDocClientesAdm[os.cliente.trim().toLowerCase()] ?? 'Não informado'}",
-                                  style: const TextStyle(fontSize: 11, color: corTextoClaro, fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                              if (os.status.toLowerCase().contains('escritório') || os.status.toLowerCase().contains('escritorio'))
-                                Container(
-                                  margin: const EdgeInsets.only(top: 4, bottom: 4),
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: tabs.map((item) {
+                            final String id = item['id'] as String;
+                            final String label = item['label'] as String;
+                            final Color cor = item['cor'] as Color;
+                            final int qtd = todos.where((o) => _pertenceAoFiltro(o, id)).length;
+                            final bool sel = _filtroStatus == id;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: InkWell(
+                                onTap: () => setState(() => _filtroStatus = id),
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
                                   decoration: BoxDecoration(
-                                    color: Colors.orange.withOpacity(0.2),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: Colors.orangeAccent, width: 1.2),
+                                    color: sel ? cor.withOpacity(0.22) : corCardFundo,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: sel ? cor : Colors.white12, width: sel ? 1.5 : 1),
                                   ),
-                                  child: const Row(
-                                    children: [
-                                      Icon(Icons.notification_important_rounded, color: Colors.orangeAccent, size: 16),
-                                      SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          '⚠️ AGUARDANDO DECISÃO DO ESCRITÓRIO (DESPACHE O DESTINO)',
-                                          style: TextStyle(color: Colors.orangeAccent, fontSize: 10.5, fontWeight: FontWeight.bold),
-                                        ),
-                                      ),
-                                    ],
+                                  child: Text(
+                                    '$label ($qtd)',
+                                    style: TextStyle(
+                                      color: sel ? cor : Colors.grey.shade400,
+                                      fontWeight: sel ? FontWeight.bold : FontWeight.w500,
+                                      fontSize: 10.5,
+                                    ),
                                   ),
                                 ),
-                              if (os.endereco.isNotEmpty) Text("📍 ${os.endereco}", style: const TextStyle(fontSize: 11, color: corCianoSuave)),
-                              if (os.telefone.isNotEmpty) Text("📞 ${os.telefone}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  const Icon(Icons.person, size: 13, color: corCianoSuave),
-                                  const SizedBox(width: 4),
-                                  Text("Técnico: ${os.tecnicoDesignado}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: corTextoClaro)),
-                                  const Spacer(),
-                                  Text("Aberta: ${os.dataAbertura}", style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                                ],
                               ),
-                              const SizedBox(height: 6),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(6)),
-                                child: Text(os.descricaoProblema, style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
-                              ),
-                              const Divider(height: 12),
-                              Wrap(
-                                alignment: WrapAlignment.end,
-                                spacing: 5,
-                                runSpacing: 4,
-                                children: [
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      side: const BorderSide(color: Colors.orangeAccent, width: 1),
-                                      foregroundColor: Colors.orangeAccent,
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                    ),
-                                    icon: const Icon(Icons.alt_route_rounded, size: 13),
-                                    label: const Text('Despachar Destino', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                                    onPressed: () => _modalVoltarOSGarantia(os),
-                                  ),
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      side: const BorderSide(color: corVerdeWhats, width: 1),
-                                      foregroundColor: corVerdeWhats,
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                    ),
-                                    icon: const Icon(Icons.share, size: 13),
-                                    label: const Text('Whats', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                                    onPressed: () => _gerarDocOS(os, 'whats'),
-                                  ),
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      side: const BorderSide(color: corCianoEletrico, width: 1),
-                                      foregroundColor: corCianoEletrico,
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                    ),
-                                    icon: const Icon(Icons.print, size: 13),
-                                    label: const Text('Imprimir', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                                    onPressed: () => _gerarDocOS(os, 'imprimir'),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 18),
-                                    tooltip: 'Excluir O.S.',
-                                    onPressed: () => _confirmarExcluirOS(os.id),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
+                            );
+                          }).toList(),
                         ),
                       ),
-                    );
-                  },
+                    ),
+                    Expanded(
+                      child: filtrados.isEmpty
+                          ? const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text('Nenhuma O.S. encontrada para este filtro.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 13)),
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              itemCount: filtrados.length,
+                              itemBuilder: (_, i) {
+                                final os = filtrados[i];
+                                final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema);
+                                final bool aguardandoDecisao = os.status.toLowerCase().contains('escritório') ||
+                                    os.status.toLowerCase().contains('escritorio') ||
+                                    os.status.toLowerCase() == 'concluída' ||
+                                    os.status.toLowerCase() == 'concluida';
+
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () => _modalDetalhesOSAdmin(os),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(10),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: _corPrioridade(os.prioridade).withAlpha(40),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  border: Border.all(color: _corPrioridade(os.prioridade)),
+                                                ),
+                                                child: Text("${os.numeroOS} • ${os.prioridade.toUpperCase()}", style: TextStyle(color: _corPrioridade(os.prioridade), fontWeight: FontWeight.bold, fontSize: 10.5)),
+                                              ),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                decoration: BoxDecoration(color: _corStatus(os.status).withAlpha(30), borderRadius: BorderRadius.circular(6)),
+                                                child: Text(os.status, style: TextStyle(color: _corStatus(os.status), fontWeight: FontWeight.bold, fontSize: 11)),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Row(
+                                            children: [
+                                              Expanded(child: Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: corTextoClaro))),
+                                              IconButton(
+                                                icon: const Icon(Icons.edit_note, color: corCianoEletrico, size: 20),
+                                                tooltip: 'Alterar Cliente',
+                                                onPressed: () => _modalAlterarClienteOS(os),
+                                              ),
+                                            ],
+                                          ),
+                                          Padding(
+                                            padding: const EdgeInsets.only(bottom: 2),
+                                            child: Text(
+                                              "📄 CPF/CNPJ: ${_mapaDocClientesAdm[os.cliente.trim().toLowerCase()] ?? 'Não informado'}",
+                                              style: const TextStyle(fontSize: 11, color: corTextoClaro, fontWeight: FontWeight.bold),
+                                            ),
+                                          ),
+                                          if (aguardandoDecisao)
+                                            Container(
+                                              margin: const EdgeInsets.only(top: 4, bottom: 4),
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                              decoration: BoxDecoration(
+                                                color: Colors.orange.withOpacity(0.2),
+                                                borderRadius: BorderRadius.circular(6),
+                                                border: Border.all(color: Colors.orangeAccent, width: 1.2),
+                                              ),
+                                              child: const Row(
+                                                children: [
+                                                  Icon(Icons.notification_important_rounded, color: Colors.orangeAccent, size: 16),
+                                                  SizedBox(width: 6),
+                                                  Expanded(
+                                                    child: Text(
+                                                      '⚠️ AGUARDANDO DECISÃO DA TORRE DE CONTROLE',
+                                                      style: TextStyle(color: Colors.orangeAccent, fontSize: 10.5, fontWeight: FontWeight.bold),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          if (os.endereco.isNotEmpty) Text("📍 ${os.endereco}", style: const TextStyle(fontSize: 11, color: corCianoSuave)),
+                                          if (os.telefone.isNotEmpty) Text("📞 ${os.telefone}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                                          const SizedBox(height: 4),
+                                          Row(
+                                            children: [
+                                              const Icon(Icons.person, size: 13, color: corCianoSuave),
+                                              const SizedBox(width: 4),
+                                              Text("Técnico: ${os.tecnicoDesignado}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: corTextoClaro)),
+                                              const Spacer(),
+                                              Text("Aberta: ${os.dataAbertura}", style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Container(
+                                            width: double.infinity,
+                                            padding: const EdgeInsets.all(8),
+                                            decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(6)),
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(sec.solicitacaoInicial, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
+                                                if (sec.etapaCorpo.isNotEmpty) ...[
+                                                  const Divider(height: 10, color: Colors.white12),
+                                                  Text("📌 ${sec.etapaTitulo}", style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
+                                                  Text(sec.etapaCorpo, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                          if (os.observacaoTecnico != null && os.observacaoTecnico!.trim().isNotEmpty) ...[
+                                            const SizedBox(height: 5),
+                                            Container(
+                                              width: double.infinity,
+                                              padding: const EdgeInsets.all(6),
+                                              decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(6)),
+                                              child: Text("Laudo: ${os.observacaoTecnico}", maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: corVerdeWhats)),
+                                            ),
+                                          ],
+                                          const Divider(height: 12),
+                                          Wrap(
+                                            alignment: WrapAlignment.end,
+                                            spacing: 5,
+                                            runSpacing: 4,
+                                            children: [
+                                              OutlinedButton.icon(
+                                                style: OutlinedButton.styleFrom(
+                                                  side: const BorderSide(color: Colors.orangeAccent, width: 1),
+                                                  foregroundColor: Colors.orangeAccent,
+                                                  visualDensity: VisualDensity.compact,
+                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                ),
+                                                icon: const Icon(Icons.alt_route_rounded, size: 13),
+                                                label: const Text('Despachar Destino', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                                onPressed: () => _modalDespacharCicloOS(os),
+                                              ),
+                                              OutlinedButton.icon(
+                                                style: OutlinedButton.styleFrom(
+                                                  side: const BorderSide(color: corVerdeWhats, width: 1),
+                                                  foregroundColor: corVerdeWhats,
+                                                  visualDensity: VisualDensity.compact,
+                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                ),
+                                                icon: const Icon(Icons.share, size: 13),
+                                                label: const Text('Whats', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                                onPressed: () => _gerarDocOS(os, 'whats'),
+                                              ),
+                                              OutlinedButton.icon(
+                                                style: OutlinedButton.styleFrom(
+                                                  side: const BorderSide(color: corCianoEletrico, width: 1),
+                                                  foregroundColor: corCianoEletrico,
+                                                  visualDensity: VisualDensity.compact,
+                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                ),
+                                                icon: const Icon(Icons.print, size: 13),
+                                                label: const Text('Imprimir', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                                onPressed: () => _gerarDocOS(os, 'imprimir'),
+                                              ),
+                                              IconButton(
+                                                visualDensity: VisualDensity.compact,
+                                                icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 18),
+                                                tooltip: 'Excluir O.S.',
+                                                onPressed: () => _confirmarExcluirOS(os.id),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
                 );
               },
             ),

@@ -18,11 +18,13 @@ class CicloOSStatus {
 
 class SecoesDescricaoOS {
   final String solicitacaoInicial;
+  final List<String> itensPecas;
   final String etapaTitulo;
   final String etapaCorpo;
 
   const SecoesDescricaoOS({
     required this.solicitacaoInicial,
+    this.itensPecas = const [],
     required this.etapaTitulo,
     required this.etapaCorpo,
   });
@@ -45,7 +47,7 @@ class CicloOSHelper {
     return limpo.trim();
   }
 
-  /// Extrai de forma limpa a solicitação original e a etapa atual sem amontoar
+  /// Extrai de forma limpa Solicitação/Parecer, Peças/Serviços e Etapa Atual
   static SecoesDescricaoOS parsearDescricao(String descricaoCompleta, {bool ocultarValores = false}) {
     var txt = descricaoCompleta.trim();
     if (ocultarValores) {
@@ -54,41 +56,81 @@ class CicloOSHelper {
 
     const marcadorEtapa = '=== ETAPA ATUAL:';
     const marcadorInicial = '[SOLICITAÇÃO INICIAL]';
+    const marcadorPecas = '[PEÇAS / SERVIÇOS]';
+
+    String partePrincipal = txt;
+    String tituloEtapa = '';
+    String corpoEtapa = '';
 
     if (txt.contains(marcadorEtapa)) {
       final idx = txt.indexOf(marcadorEtapa);
-      var inicial = txt.substring(0, idx).trim();
-      if (inicial.startsWith(marcadorInicial)) {
-        inicial = inicial.substring(marcadorInicial.length).trim();
-      }
+      partePrincipal = txt.substring(0, idx).trim();
       final resto = txt.substring(idx + marcadorEtapa.length);
       final fimLinha = resto.indexOf('===');
-      String titulo = '';
-      String corpo = '';
       if (fimLinha != -1) {
-        titulo = resto.substring(0, fimLinha).trim();
-        corpo = resto.substring(fimLinha + 3).trim();
+        tituloEtapa = resto.substring(0, fimLinha).trim();
+        corpoEtapa = resto.substring(fimLinha + 3).trim();
       } else {
         final linhas = resto.split('\n');
-        titulo = linhas.first.replaceAll('=', '').trim();
-        corpo = linhas.skip(1).join('\n').trim();
+        tituloEtapa = linhas.first.replaceAll('=', '').trim();
+        corpoEtapa = linhas.skip(1).join('\n').trim();
       }
-      return SecoesDescricaoOS(
-        solicitacaoInicial: inicial,
-        etapaTitulo: titulo,
-        etapaCorpo: corpo,
-      );
     }
 
-    var inicialLimpa = txt;
-    if (inicialLimpa.startsWith(marcadorInicial)) {
-      inicialLimpa = inicialLimpa.substring(marcadorInicial.length).trim();
+    List<String> pecas = [];
+    if (partePrincipal.contains(marcadorPecas)) {
+      final idxP = partePrincipal.indexOf(marcadorPecas);
+      final blocoPecas = partePrincipal.substring(idxP + marcadorPecas.length).trim();
+      partePrincipal = partePrincipal.substring(0, idxP).trim();
+      for (final linha in blocoPecas.split('\n')) {
+        var item = linha.trim();
+        if (item.startsWith('•')) item = item.substring(1).trim();
+        if (item.isNotEmpty) pecas.add(item);
+      }
     }
+
+    if (partePrincipal.startsWith(marcadorInicial)) {
+      partePrincipal = partePrincipal.substring(marcadorInicial.length).trim();
+    }
+
     return SecoesDescricaoOS(
-      solicitacaoInicial: inicialLimpa,
-      etapaTitulo: '',
-      etapaCorpo: '',
+      solicitacaoInicial: partePrincipal,
+      itensPecas: pecas,
+      etapaTitulo: tituloEtapa,
+      etapaCorpo: corpoEtapa,
     );
+  }
+
+  /// Monta descrição estruturada completa (Solicitação/Parecer + Peças/Serviços + Etapa Atual)
+  static String montarDescricaoEstruturada({
+    required String solicitacaoInicial,
+    List<String> itensPecas = const [],
+    String? etapaTitulo,
+    String? etapaCorpo,
+  }) {
+    final buf = StringBuffer();
+    final solLimpa = solicitacaoInicial.trim();
+    if (solLimpa.isNotEmpty) {
+      buf.writeln('[SOLICITAÇÃO INICIAL]');
+      buf.writeln(solLimpa);
+    }
+
+    final pecasLimpas = itensPecas.map((e) => ocultarValoresParaTecnico(e).trim()).where((e) => e.isNotEmpty).toList();
+    if (pecasLimpas.isNotEmpty) {
+      if (buf.isNotEmpty) buf.writeln();
+      buf.writeln('[PEÇAS / SERVIÇOS]');
+      for (final p in pecasLimpas) {
+        buf.writeln('• $p');
+      }
+    }
+
+    if (etapaTitulo != null && etapaTitulo.trim().isNotEmpty && etapaCorpo != null && etapaCorpo.trim().isNotEmpty) {
+      if (buf.isNotEmpty) buf.writeln();
+      buf.writeln('=== ETAPA ATUAL: ${etapaTitulo.trim().toUpperCase()} ===');
+      buf.writeln(ocultarValoresParaTecnico(etapaCorpo).trim());
+    }
+
+    return buf.toString().trim();
   }
 
   /// Monta descrição estruturada substituindo apenas a ETAPA ATUAL (não empilha cabeçalhos)
@@ -101,7 +143,6 @@ class CicloOSHelper {
     final sec = parsearDescricao(descricaoAtual);
     var baseOriginal = sec.solicitacaoInicial.trim();
 
-    // Limpa eventuais blocos legados empilhados com "⚠️ [ESCRITÓRIO ->"
     final idxLegado = baseOriginal.indexOf('\n\n⚠️ [ESCRITÓRIO ->');
     if (idxLegado > 0) {
       baseOriginal = baseOriginal.substring(0, idxLegado).trim();
@@ -111,26 +152,26 @@ class CicloOSHelper {
       baseOriginal = baseOriginal.substring(0, idxLegadoOrc).trim();
     }
 
-    final buf = StringBuffer();
-    if (baseOriginal.isNotEmpty) {
-      buf.writeln('[SOLICITAÇÃO INICIAL]');
-      buf.writeln(baseOriginal);
-      buf.writeln();
-    }
-    buf.writeln('=== ETAPA ATUAL: ${etapaTitulo.toUpperCase()} ===');
+    final etapaBuf = StringBuffer();
     if (itensEscopoSemValor.isNotEmpty) {
-      buf.writeln('Escopo desta etapa:');
+      etapaBuf.writeln('Escopo desta etapa:');
       for (final item in itensEscopoSemValor) {
         final itemLimpo = ocultarValoresParaTecnico(item).trim();
         if (itemLimpo.isNotEmpty) {
-          buf.writeln('• $itemLimpo');
+          etapaBuf.writeln('• $itemLimpo');
         }
       }
     }
     if (instrucoes.trim().isNotEmpty) {
-      buf.writeln('Instruções: ${ocultarValoresParaTecnico(instrucoes).trim()}');
+      etapaBuf.writeln('Instruções: ${ocultarValoresParaTecnico(instrucoes).trim()}');
     }
-    return buf.toString().trim();
+
+    return montarDescricaoEstruturada(
+      solicitacaoInicial: baseOriginal,
+      itensPecas: sec.itensPecas,
+      etapaTitulo: etapaTitulo,
+      etapaCorpo: etapaBuf.toString().trim(),
+    );
   }
 }
 
@@ -262,6 +303,9 @@ class ServicoOS {
     required dynamic id,
     String? numeroOS,
     required String novoStatus,
+    String? cliente,
+    String? telefone,
+    String? endereco,
     String? prioridade,
     String? tecnicoDesignado,
     String? descricaoProblema,
@@ -271,6 +315,9 @@ class ServicoOS {
   }) async {
     final dados = <String, dynamic>{
       'status': novoStatus,
+      if (cliente != null) 'cliente': cliente,
+      if (telefone != null) 'telefone': telefone,
+      if (endereco != null) 'endereco': endereco,
       if (prioridade != null) 'prioridade': prioridade,
       if (tecnicoDesignado != null) 'tecnico_designado': tecnicoDesignado.trim().toLowerCase(),
       if (descricaoProblema != null) 'descricao_problema': descricaoProblema,

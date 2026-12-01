@@ -355,7 +355,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       }
                       setD(() => enviando = true);
                       try {
-                        // 1. Devolve a mesma O.S. para Gerir Ciclo de O.S. (ou cria 1 se era trabalho avulso sem O.S.)
                         final dynamic idOSOrigem = servico['id_os_origem'];
                         if (idOSOrigem != null || numOS.isNotEmpty) {
                           final numLimpo = numOS.replaceAll(RegExp(r'[^\d]'), '');
@@ -409,7 +408,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           });
                         }
 
-                        // 2. Remove do Faturamento (servicos) sem duplicar
                         if (servico['id'] != null && !servico['id'].toString().startsWith('os_')) {
                           await supabase.from('servicos').delete().eq('id', servico['id']);
                         }
@@ -431,7 +429,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(backgroundColor: Colors.orange.shade800, content: Text('↩️ Item removido do Faturamento e enviado para Gerir Ciclo de O.S.!')),
+                            SnackBar(backgroundColor: Colors.orange.shade800, content: const Text('↩️ Item removido do Faturamento e enviado para Gerir Ciclo de O.S.!')),
                           );
                         }
                       } catch (e) {
@@ -522,7 +520,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       }
     }
   }
-
   void _modalGerenciarItensDoServico(Map<String, dynamic> servico) {
     final num valorTotalOriginal = servico['valor_unitario'] is num ? servico['valor_unitario'] : 0;
     final List<ItemServico> itens = _converterDescricaoEmItens(servico['descricao']?.toString() ?? '', valorTotalOriginal);
@@ -1157,9 +1154,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     );
 
     PdfEngine.gerarECompartilhar(
-      tipoDoc: tipoDoc,
+      tipoDoc: 'RECIBO',
       cliente: clienteObj,
-      destaque: tipoDoc == 'ORÇAMENTO' ? 'ORÇAMENTO DE PRESTAÇÃO DE SERVIÇOS' : 'RECIBO DE PAGAMENTO QUITADO',
+      destaque: 'RECIBO DE PAGAMENTO QUITADO',
       itens: itens,
       obs: 'Atendimento técnico: ${servico['tecnico'] ?? 'Equipe Técnica'}',
     );
@@ -1232,7 +1229,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     final listaServicos = snapServicos.data ?? [];
                     final listaOS = snapOS.data ?? [];
 
-                    // Somente O.S. despachadas para Faturamento (nunca puxa Aguardando Escritório!)
                     final osNoFaturamento = listaOS.where((o) {
                       final st = (o['status'] ?? '').toString().trim().toLowerCase();
                       if (st.contains('cancel') || st.contains('exclu')) return false;
@@ -1260,7 +1256,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       final sec = CicloOSHelper.parsearDescricao((o['descricao_problema'] ?? '').toString());
                       final descMontada = itensOrc.isNotEmpty
                           ? "[OS #$numOS] $itensOrc"
-                          : "[OS #$numOS] ${sec.solicitacaoInicial}${(o['observacao_tecnico'] != null && o['observacao_tecnico'].toString().isNotEmpty) ? ' | Laudo: ${o['observacao_tecnico']}' : ''}".trim();
+                          : "[OS #$numOS] ${sec.solicitacaoInicial}${sec.itensPecas.isNotEmpty ? ' | ${sec.itensPecas.join(' | ')}' : ''}${(o['observacao_tecnico'] != null && o['observacao_tecnico'].toString().isNotEmpty) ? ' | Laudo: ${o['observacao_tecnico']}' : ''}".trim();
 
                       todos.add({
                         'id': 'os_${o['id']}',
@@ -1586,22 +1582,17 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                       ),
                                                       const SizedBox(width: 4),
                                                     ],
-                                                    Container(
-                                                      height: 26,
-                                                      decoration: BoxDecoration(
-                                                        borderRadius: BorderRadius.circular(6),
-                                                        border: Border.all(color: corCianoEletrico.withOpacity(0.6), width: 1),
+                                                    OutlinedButton.icon(
+                                                      style: OutlinedButton.styleFrom(
+                                                        side: BorderSide(color: corCianoEletrico.withOpacity(0.6), width: 1),
+                                                        foregroundColor: corCianoEletrico,
+                                                        visualDensity: VisualDensity.compact,
+                                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                                                       ),
-                                                      child: PopupMenuButton<String>(
-                                                        tooltip: 'Gerar PDF',
-                                                        padding: EdgeInsets.zero,
-                                                        icon: const Icon(Icons.picture_as_pdf, color: corCianoEletrico, size: 15),
-                                                        onSelected: (tipo) => _gerarDocDiretoDoServico(s, tipo),
-                                                        itemBuilder: (_) => const [
-                                                          PopupMenuItem(value: 'ORÇAMENTO', child: Text('Gerar Orçamento PDF')),
-                                                          PopupMenuItem(value: 'RECIBO', child: Text('Gerar Recibo PDF')),
-                                                        ],
-                                                      ),
+                                                      icon: const Icon(Icons.receipt_long, size: 14),
+                                                      label: const Text('Recibo PDF', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                                                      onPressed: () => _gerarDocDiretoDoServico(s, 'RECIBO'),
                                                     ),
                                                     const SizedBox(width: 4),
                                                     OutlinedButton.icon(

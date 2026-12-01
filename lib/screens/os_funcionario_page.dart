@@ -173,7 +173,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                     ),
                   ),
                 const SizedBox(height: 10),
-                const Text("Solicitação / Serviço:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corTextoClaro)),
+                const Text("Solicitação / Parecer:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corTextoClaro)),
                 const SizedBox(height: 4),
                 Container(
                   width: double.infinity,
@@ -181,6 +181,17 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                   decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
                   child: Text(sec.solicitacaoInicial, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
                 ),
+                if (sec.itensPecas.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text("Peças & Serviços:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
+                  const SizedBox(height: 4),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
+                    child: Text(sec.itensPecas.map((e) => "• $e").join('\n'), style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                  ),
+                ],
                 if (sec.etapaCorpo.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Text("Escopo da Rua (${sec.etapaTitulo}):", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amberAccent)),
@@ -921,6 +932,11 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(sec.solicitacaoInicial, style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                                    if (sec.itensPecas.isNotEmpty) ...[
+                                      const Divider(height: 10, color: Colors.white12),
+                                      const Text("Peças / Serviços:", style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                                      Text(sec.itensPecas.map((e) => "• $e").join('\n'), style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
+                                    ],
                                     if (sec.etapaCorpo.isNotEmpty) ...[
                                       const Divider(height: 10, color: Colors.white12),
                                       const Text("🚗 Escopo da Rua:", style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.amberAccent)),

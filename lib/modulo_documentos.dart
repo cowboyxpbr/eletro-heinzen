@@ -158,7 +158,6 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
       todosServicos = List<Map<String, dynamic>>.from(resSrv);
     } catch (_) {}
 
-    // Sincroniza status local dos orçamentos quando a O.S. ou serviço já foi faturado no Supabase
     bool alterouLocal = false;
     for (final orc in orcs) {
       if (_estaFaturadoNoBanco(orc, todasOS, todosServicos)) {
@@ -251,10 +250,27 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     return _estaFaturadoNoBanco(o, _todasOSDoBanco, _todosServicosDoBanco);
   }
 
+  void _abrirEdicaoOrcamento(Map<String, dynamic> orc) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TelaEmissaoDoc(
+          tipoDoc: 'ORÇAMENTO',
+          orcamentoParaEditar: orc,
+        ),
+      ),
+    ).then((_) => _iniciar());
+  }
+
   void _modalDetalhesCompletosOrcamento(Map<String, dynamic> orc, [NumberFormat? moeda]) {
     final fmtMoeda = moeda ?? NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
     final double total = (orc['valor_total'] is num) ? (orc['valor_total'] as num).toDouble() : 0.0;
     final status = (orc['status'] ?? 'Pendente').toString();
+    final bool isConcluido = _ehFaturado(orc);
+    final bool isAprovado = !isConcluido && status.toLowerCase().startsWith('aprovad');
+    final osVinc = _buscarOSVinculada(orc, _todasOSDoBanco);
+    final stOSVinc = (osVinc?['status'] ?? '').toString().trim().toLowerCase();
+    final bool liberadoParaCorrecao = stOSVinc == 'aguardando orçamento' || stOSVinc == 'aguardando orcamento' || status.toLowerCase().contains('correção');
 
     showModalBottomSheet(
       context: context,
@@ -328,7 +344,23 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                if (!_ehFaturado(orc))
+                if (!isConcluido && (!isAprovado || liberadoParaCorrecao))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black),
+                        icon: const Icon(Icons.edit_note, size: 18),
+                        label: const Text('Editar Orçamento', style: TextStyle(fontWeight: FontWeight.bold)),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _abrirEdicaoOrcamento(orc);
+                        },
+                      ),
+                    ),
+                  ),
+                if (!isConcluido)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: SizedBox(
@@ -362,7 +394,6 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     );
   }
 
-  /// Envia O.S. da guia Aguardando de volta para Gerir Ciclo de O.S. (sem escolher destino aqui)
   void _modalEnviarOSAguardandoParaCiclo(Map<String, dynamic> os) {
     final motivoCtrl = TextEditingController();
     bool enviando = false;
@@ -453,7 +484,6 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     );
   }
 
-  /// Aprova orçamento e envia automaticamente para Gerir Ciclo de O.S. (Torre de Controle)
   Future<void> _aprovarEEnviarAoCiclo(Map<String, dynamic> orc) async {
     final confAprov = await showDialog<bool>(
       context: context,
@@ -498,12 +528,29 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
             : "OS-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
       }
 
-      final descBase = [
-        if ((orc['laudo_descritivo'] ?? '').toString().trim().isNotEmpty)
-          orc['laudo_descritivo'].toString().trim(),
-        if ((orc['descricao_itens'] ?? '').toString().trim().isNotEmpty)
-          "Itens do orçamento: ${CicloOSHelper.ocultarValoresParaTecnico(orc['descricao_itens'].toString())}",
-      ].join('\n');
+      final List<String> itensSemValor = [];
+      if (orc['itens_lista'] != null && orc['itens_lista'] is List) {
+        for (final raw in (orc['itens_lista'] as List)) {
+          if (raw is Map) {
+            final d = (raw['descricao'] ?? '').toString().trim();
+            final q = raw['quantidade'];
+            final qStr = (q is num) ? (q % 1 == 0 ? q.toInt().toString() : q.toString()) : '1';
+            if (d.isNotEmpty) itensSemValor.add("${qStr}x $d");
+          }
+        }
+      } else if ((orc['descricao_itens'] ?? '').toString().trim().isNotEmpty) {
+        for (final p in orc['descricao_itens'].toString().split(' | ')) {
+          final limpo = CicloOSHelper.ocultarValoresParaTecnico(p).trim();
+          if (limpo.isNotEmpty) itensSemValor.add(limpo);
+        }
+      }
+
+      final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
+        solicitacaoInicial: (orc['laudo_descritivo'] ?? '').toString().trim().isNotEmpty
+            ? orc['laudo_descritivo'].toString().trim()
+            : 'Orçamento aprovado (#$numOS)',
+        itensPecas: itensSemValor,
+      );
 
       final osExistente = _buscarOSVinculada(orc, _todasOSDoBanco);
       dynamic idOSGravada = orc['id_os_origem'] ?? osExistente?['id'];
@@ -513,17 +560,17 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
           id: idOSGravada,
           numeroOS: numOS,
           novoStatus: CicloOSStatus.aguardandoEscritorio,
+          descricaoProblema: descEstruturada,
           observacaoTecnico: "[ORÇAMENTO APROVADO]: Pronto para despacho na Torre de Controle.",
           visualizadoPeloTecnico: false,
         );
       } else {
-        // Orçamento direto sem O.S. prévia: cria 1 única O.S. e guarda id_os_origem
         final ins = await supabase.from('ordens_servico').insert({
           'numero_os': numOS,
           'cliente': orc['cliente_nome'] ?? 'Cliente',
           'telefone': orc['cliente_telefone'] ?? '',
           'endereco': orc['cliente_endereco'] ?? '',
-          'descricao_problema': descBase.isNotEmpty ? descBase : 'Orçamento aprovado (#$numOS)',
+          'descricao_problema': descEstruturada,
           'tecnico_designado': 'escritorio',
           'prioridade': 'Normal',
           'status': CicloOSStatus.aguardandoEscritorio,
@@ -533,6 +580,11 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
         }).select('id');
         if (ins.isNotEmpty) {
           idOSGravada = ins.first['id'];
+          if (orc['equipamentos'] != null && orc['equipamentos'] is List && (orc['equipamentos'] as List).isNotEmpty) {
+            try {
+              await supabase.from('ordens_servico').update({'equipamentos': orc['equipamentos']}).eq('id', idOSGravada);
+            } catch (_) {}
+          }
         }
       }
 
@@ -744,9 +796,10 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
         final s = filtrados[i];
         final numOS = (s['numero_os'] ?? 'S/N').toString();
         final cliente = (s['cliente'] ?? 'Cliente').toString();
+        final sec = CicloOSHelper.parsearDescricao((s['descricao_problema'] ?? '').toString());
         final laudo = (s['observacao_tecnico'] != null && s['observacao_tecnico'].toString().isNotEmpty)
             ? s['observacao_tecnico'].toString()
-            : (s['descricao_problema'] ?? '').toString();
+            : sec.solicitacaoInicial;
 
         final orcAnterior = ServicoOrcamentosSalvos.encontrarPorOS(
           _lista,
@@ -785,9 +838,18 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                 const SizedBox(height: 6),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(6)),
-                  child: Text("Laudo / Solicitação: $laudo", style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text("Parecer / Solicitação: $laudo", style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
+                      if (sec.itensPecas.isNotEmpty) ...[
+                        const Divider(height: 8, color: Colors.white12),
+                        Text("Peças já listadas:\n${sec.itensPecas.map((e) => '• $e').join('\n')}", style: const TextStyle(fontSize: 11, color: corCianoSuave)),
+                      ],
+                    ],
+                  ),
                 ),
                 const Divider(height: 12),
                 Align(
@@ -832,6 +894,8 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                                   'numero_os_origem': numOS,
                                   'titulo_destaque': 'ORÇAMENTO - $numOS',
                                   'laudo_descritivo': laudo,
+                                  if (sec.itensPecas.isNotEmpty)
+                                    'itens_lista': sec.itensPecas.map((txt) => {'descricao': txt, 'quantidade': 1, 'valor_unitario': 0.0}).toList(),
                                   if (s['equipamentos'] != null) 'equipamentos': s['equipamentos'],
                                 };
 
@@ -897,6 +961,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
         final osVinc = _buscarOSVinculada(orc, _todasOSDoBanco);
         final String statusOSNoCiclo = (osVinc?['status'] ?? '').toString().trim();
         final String numOS = (orc['numero_os_origem'] ?? '').toString().trim();
+        final bool podeEditarComUmClique = !isConcluido && !isAprovado;
 
         Color corBadge = Colors.amberAccent;
         String textoBadge = '🟡 AGUARDANDO CLIENTE';
@@ -920,7 +985,8 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
             side: BorderSide(color: corBadge.withAlpha(90)),
           ),
           child: InkWell(
-            onTap: () => _modalDetalhesCompletosOrcamento(orc, moeda),
+            // 1 clique em Em Aberto já carrega para edição; Aprovado/Concluído abre detalhes (travado contra edição sem Gerir Ciclo)
+            onTap: () => podeEditarComUmClique ? _abrirEdicaoOrcamento(orc) : _modalDetalhesCompletosOrcamento(orc, moeda),
             borderRadius: BorderRadius.circular(12),
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -990,7 +1056,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      if (!isConcluido)
+                      if (podeEditarComUmClique)
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             side: const BorderSide(color: corCianoEletrico),
@@ -999,18 +1065,8 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           ),
                           icon: const Icon(Icons.edit_note, size: 14),
-                          label: const Text('Corrigir Orçamento', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => TelaEmissaoDoc(
-                                  tipoDoc: 'ORÇAMENTO',
-                                  orcamentoParaEditar: orc,
-                                ),
-                              ),
-                            ).then((_) => _iniciar());
-                          },
+                          label: const Text('Editar Orçamento', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                          onPressed: () => _abrirEdicaoOrcamento(orc),
                         ),
                       if (!isAprovado && !isConcluido)
                         ElevatedButton.icon(
@@ -1024,7 +1080,22 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                           label: const Text('Aprovar', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           onPressed: () => _aprovarEEnviarAoCiclo(orc),
                         ),
-                      if (isAprovado && !isConcluido)
+                      if (isAprovado && !isConcluido) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.white10,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.lock_outline, size: 12, color: Colors.grey),
+                              SizedBox(width: 4),
+                              Text('Correção só via Gerir Ciclo', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                            ],
+                          ),
+                        ),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.orangeAccent,
@@ -1036,6 +1107,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                           label: const Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                           onPressed: () => _sincronizarOrcamentoParaCicloOS(orc, marcarComoAprovado: true),
                         ),
+                      ],
                       if (isConcluido)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -1070,7 +1142,6 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     );
   }
 }
-
 class TelaEmissaoDoc extends StatefulWidget {
   final String tipoDoc;
   final DadosCliente? clienteInicial;
@@ -1364,13 +1435,23 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     await ServicoOrcamentosSalvos.salvarOuAtualizar(orc);
     _idOrcamentoEditando = orc['id']?.toString();
 
-    // Se veio de uma O.S. existente (ex.: para orçar ou corrigir orçamento), devolve a MESMA O.S. para Gerir Ciclo de O.S.
     if (devolverParaCicloSeVinculado && veioDeOSParaOrcar) {
       try {
+        final itensSemValor = _itens.map((e) {
+          final qStr = (e.quantidade % 1 == 0) ? e.quantidade.toInt().toString() : e.quantidade.toString();
+          return "${qStr}x ${e.descricao}";
+        }).toList();
+        final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
+          solicitacaoInicial: _laudoCampoCtrl.text.trim().isNotEmpty
+              ? _laudoCampoCtrl.text.trim()
+              : 'Orçamento atualizado (#${_numeroOSOrigem ?? ''})',
+          itensPecas: itensSemValor,
+        );
         await ServicoOS.atualizarCicloOS(
           id: _idOSOrigem,
           numeroOS: _numeroOSOrigem,
           novoStatus: CicloOSStatus.aguardandoEscritorio,
+          descricaoProblema: descEstruturada,
           observacaoTecnico: "[ORÇAMENTO SALVO/ATUALIZADO]: Valor R\$ ${_totalGeral.toStringAsFixed(2)} • ${CicloOSHelper.ocultarValoresParaTecnico(_laudoCampoCtrl.text.trim())}".trim(),
           visualizadoPeloTecnico: false,
           equipamentos: _equipamentos,
@@ -1568,9 +1649,10 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                               final s = filtrados[i];
                               final numOS = s['numero_os'] ?? 'S/N';
                               final cliente = s['cliente'] ?? 'Sem Nome';
+                              final sec = CicloOSHelper.parsearDescricao((s['descricao_problema'] ?? '').toString());
                               final laudo = (s['observacao_tecnico'] != null && s['observacao_tecnico'].toString().trim().isNotEmpty)
                                   ? s['observacao_tecnico'].toString().trim()
-                                  : (s['descricao_problema'] ?? '');
+                                  : sec.solicitacaoInicial;
 
                               return Card(
                                 margin: const EdgeInsets.only(bottom: 6),
@@ -1638,6 +1720,11 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                                       _laudoCampoCtrl.text = laudo;
                                       _equipamentos.clear();
                                       _equipamentos.addAll(novosEquips);
+                                      if (_itens.isEmpty && sec.itensPecas.isNotEmpty) {
+                                        for (final pTxt in sec.itensPecas) {
+                                          _itens.addAll(_converterDescricaoEmItens(pTxt, 0));
+                                        }
+                                      }
                                     });
 
                                     if (ctx.mounted) Navigator.pop(ctx);
@@ -2064,7 +2151,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (_clienteAtual == null)
+                        if (_clienteAtual == null || _clienteAtual!.nome.trim().isEmpty)
                           const Text('Nenhum cliente selecionado', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.amberAccent))
                         else ...[
                           Text(_clienteAtual!.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: corTextoClaro)),

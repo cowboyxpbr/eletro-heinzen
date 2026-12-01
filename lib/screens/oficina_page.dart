@@ -288,7 +288,21 @@ class _TelaOficinaState extends State<TelaOficina> {
                 if (os.endereco.isNotEmpty) Text("📍 ${os.endereco}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
                 Text("👤 Técnico Designado: ${os.tecnicoDesignado}", style: const TextStyle(fontSize: 12.5, color: corVerdeWhats, fontWeight: FontWeight.bold)),
                 const Divider(color: Colors.white24, height: 20),
-                const Text("Solicitação / Equipamento:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
+                if (os.equipamentos.isNotEmpty) ...[
+                  const Text("Equipamentos Avaliados:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: os.equipamentos.map((e) => Chip(
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: const Color(0xFF142030),
+                      label: Text("${e.tipo} • ${e.marca} ${e.modelo}".trim(), style: const TextStyle(fontSize: 10.5, color: corTextoClaro)),
+                    )).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                const Text("Solicitação / Parecer:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
                 const SizedBox(height: 4),
                 Container(
                   width: double.infinity,
@@ -296,6 +310,17 @@ class _TelaOficinaState extends State<TelaOficina> {
                   decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
                   child: Text(sec.solicitacaoInicial, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
                 ),
+                if (sec.itensPecas.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text("Peças & Serviços:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
+                  const SizedBox(height: 4),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
+                    child: Text(sec.itensPecas.map((e) => "• $e").join('\n'), style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                  ),
+                ],
                 if (sec.etapaCorpo.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Text("Escopo da Bancada (${sec.etapaTitulo}):", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amberAccent)),
@@ -541,7 +566,17 @@ class _TelaOficinaState extends State<TelaOficina> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
+                                    if (os.equipamentos.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 4),
+                                        child: Text("⚙️ ${os.equipamentos.map((e) => '${e.tipo} ${e.marca}'.trim()).join(' | ')}", style: const TextStyle(fontSize: 10.5, color: corCianoSuave, fontWeight: FontWeight.bold)),
+                                      ),
                                     Text(sec.solicitacaoInicial, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
+                                    if (sec.itensPecas.isNotEmpty) ...[
+                                      const Divider(height: 10, color: Colors.white12),
+                                      const Text("Peças / Serviços:", style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                                      Text(sec.itensPecas.map((e) => "• $e").join('\n'), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: corTextoClaro)),
+                                    ],
                                     if (sec.etapaCorpo.isNotEmpty) ...[
                                       const Divider(height: 10, color: Colors.white12),
                                       Text("🛠️ Escopo Bancada:", style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.amberAccent)),

@@ -422,6 +422,8 @@ class _TelaOficinaState extends State<TelaOficina> {
                 children: [
                   _chipStatus('Bancada', '🛠️ Em Bancada', Colors.orangeAccent),
                   const SizedBox(width: 6),
+                  _chipStatus('Campo', '🚗 Em Campo (Rua)', corCianoEletrico),
+                  const SizedBox(width: 6),
                   _chipStatus('AEnviar', '📋 No Escritório', Colors.amberAccent),
                   const SizedBox(width: 6),
                   _chipStatus('Executadas', '🟢 Executadas', corVerdeWhats),
@@ -501,6 +503,9 @@ class _TelaOficinaState extends State<TelaOficina> {
 
                   if (_filtroStatus == 'Bancada') {
                     if (st != 'em reparo de bancada' && !st.contains('bancada') && !st.contains('oficina')) return false;
+                  } else if (_filtroStatus == 'Campo') {
+                    final bool ehCampo = (st == 'em andamento' || st == 'pendente') && !st.contains('bancada') && !st.contains('oficina');
+                    if (!ehCampo) return false;
                   } else if (_filtroStatus == 'Executadas') {
                     if (!st.contains('entrega') &&
                         st != 'pronta para entrega' &&
@@ -544,6 +549,9 @@ class _TelaOficinaState extends State<TelaOficina> {
                     final os = filtrados[i];
                     final st = os.status.trim().toLowerCase();
 
+                    final bool ehFaturadaGeral = st.contains('faturad') || st == 'faturada';
+                    final bool enviadoEscritorio = st.contains('escritório') || st.contains('escritorio');
+                    final bool semPermissaoEdicao = (!ehGestor && enviadoEscritorio) || ehFaturadaGeral;
                     final bool orcamentoEmitidoOuFaturada = st.contains('orçamento') ||
                         st.contains('orcamento') ||
                         st.contains('faturad') ||
@@ -597,7 +605,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                                 runSpacing: 6,
                                 alignment: WrapAlignment.end,
                                 children: [
-                                  if (orcamentoEmitidoOuFaturada)
+                                  if (semPermissaoEdicao || orcamentoEmitidoOuFaturada)
                                     OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
                                         side: BorderSide(color: Colors.grey.shade700),
@@ -605,7 +613,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                       ),
                                       icon: const Icon(Icons.lock_rounded, size: 13, color: Colors.grey),
-                                      label: const Text('Editar (Orçamento Emitido)', style: TextStyle(fontSize: 10.5, color: Colors.grey, fontWeight: FontWeight.bold)),
+                                      label: Text(ehFaturadaGeral ? 'Bloqueado (Faturada)' : ((!ehGestor && enviadoEscritorio) ? 'Bloqueado (No Escritório)' : 'Editar (Orçamento Emitido)'), style: TextStyle(fontSize: 10.5, color: Colors.grey, fontWeight: FontWeight.bold)),
                                       onPressed: () {
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           const SnackBar(
@@ -627,7 +635,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                                       onPressed: () => _modalEditarLaudoPecas(os),
                                     ),
 
-                                  if (!jaNoEscritorio && !orcamentoEmitidoOuFaturada && !emReparoPronto)
+                                  if (!ehFaturadaGeral && !jaNoEscritorio && !orcamentoEmitidoOuFaturada && !emReparoPronto)
                                     ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: Colors.orangeAccent,

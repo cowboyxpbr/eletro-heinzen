@@ -107,6 +107,99 @@ class TelaListaOrcamentosSalvos extends StatefulWidget {
 }
 
 class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
+  void _modalDetalhesCompletosOrcamento(Map<String, dynamic> orc, [NumberFormat? moeda]) {
+    final fmtMoeda = moeda ?? NumberFormat.currency(locale: 'pt_BR', symbol: 'R$');
+    final double total = (orc['valor_total'] is num) ? (orc['valor_total'] as num).toDouble() : 0.0;
+    final status = (orc['status'] ?? 'Pendente').toString();
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: corCardFundo,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: corCianoEletrico, width: 1.2),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      orc['numero_os_origem'] != null && orc['numero_os_origem'].toString().isNotEmpty
+                          ? "O.S. #${orc['numero_os_origem']}"
+                          : "ORÇAMENTO",
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.orangeAccent),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: corCianoEletrico.withOpacity(0.2), borderRadius: BorderRadius.circular(6)),
+                      child: Text(status.toUpperCase(), style: const TextStyle(color: corCianoEletrico, fontSize: 10, fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(orc['cliente_nome'] ?? 'Cliente sem nome', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: corTextoClaro)),
+                if (orc['cliente_telefone'] != null && orc['cliente_telefone'].toString().isNotEmpty)
+                  Text("📞 ${orc['cliente_telefone']}", style: const TextStyle(fontSize: 12, color: corCianoSuave)),
+                if (orc['cliente_endereco'] != null && orc['cliente_endereco'].toString().isNotEmpty)
+                  Text("📍 ${orc['cliente_endereco']}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                const Divider(color: Colors.white24, height: 20),
+                const Text("Peças e Serviços Discriminados:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
+                  child: Text(
+                    orc['descricao_itens'] != null && orc['descricao_itens'].toString().isNotEmpty
+                        ? orc['descricao_itens'].toString().replaceAll(" | ", "\n• ")
+                        : 'Nenhum item listado.',
+                    style: const TextStyle(fontSize: 12.5, color: corTextoClaro),
+                  ),
+                ),
+                if (orc['laudo_descritivo'] != null && orc['laudo_descritivo'].toString().trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text("Parecer Técnico / Diagnóstico:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corVerdeWhats)),
+                  const SizedBox(height: 4),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(8)),
+                    child: Text(orc['laudo_descritivo'].toString(), style: const TextStyle(fontSize: 12, color: corVerdeWhats)),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('VALOR TOTAL:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white)),
+                    Text(fmtMoeda.format(total), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: corCianoEletrico)),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.grey)),
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Fechar Detalhes', style: TextStyle(color: Colors.white70)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  bool _ehFaturado(Map<String, dynamic> o) { final st = (o['status'] ?? '').toString().toLowerCase(); return st.contains('faturad') || st.contains('quitad') || st.contains('finalizad'); }
   void _modalDevolverOSAguardando(Map<String, dynamic> os) {
     String destino = 'Rua';
     String? tecSel = _tecnicosDisponiveis.isNotEmpty ? _tecnicosDisponiveis.first : 'Técnico';
@@ -732,18 +825,13 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
   Widget build(BuildContext context) {
     final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
 
-    final abertos = _lista.where((o) => (o['status'] ?? '') != 'Aprovado' && !(o['status'] ?? '').toString().startsWith('Aprovado')).toList();
-    final aprovados = _lista.where((o) {
-      final st = (o['status'] ?? '').toString();
-      if (st != 'Aprovado' && !st.startsWith('Aprovado')) return false;
-      if (st.contains('Faturad') || st.contains('Finalizad')) return false;
-      return true;
-    }).toList();
+    final abertos = _lista.where((o) { if (_ehFaturado(o)) return false; final st = (o['status'] ?? '').toString(); return st != 'Aprovado' && !st.startsWith('Aprovado'); }).toList();
+    final aprovados = _lista.where((o) { if (_ehFaturado(o)) return false; final st = (o['status'] ?? '').toString(); return st == 'Aprovado' || st.startsWith('Aprovado'); }).toList();
 
     return Scaffold(
       body: Column(
         children: [
-          const BannerOSPrime(subtituloTela: 'Central de Orçamentos', exibirBotaoVoltar: true),
+          BannerOSPrime(subtituloTela: 'Central de Orçamentos', exibirBotaoVoltar: true, acaoDireita: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))), icon: const Icon(Icons.add_rounded, size: 16), label: const Text('+ Orçamento Direto', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)), onPressed: () { final numOS = 'OS-' + DateTime.now().millisecondsSinceEpoch.toString().substring(7); Navigator.push(context, MaterialPageRoute(builder: (_) => TelaEmissaoDoc(tipoDoc: 'ORÇAMENTO', orcamentoParaEditar: {'numero_os_origem': numOS, 'titulo_destaque': 'ORÇAMENTO - ' + numOS, 'status': 'Pendente'}))).then((_) => _iniciar()); },),),
 
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 8, 6, 4),
@@ -1021,27 +1109,6 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                 const Divider(height: 14),
                 Row(
                   children: [
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: corCianoEletrico),
-                        foregroundColor: corCianoEletrico,
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      ),
-                      icon: const Icon(Icons.edit, size: 14),
-                      label: const Text('Editar', style: TextStyle(fontSize: 11)),
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => TelaEmissaoDoc(
-                              tipoDoc: 'ORÇAMENTO',
-                              orcamentoParaEditar: orc,
-                            ),
-                          ),
-                        ).then((_) => _iniciar());
-                      },
-                    ),
                     const Spacer(),
                     if (!isAprovado)
                       ElevatedButton.icon(
@@ -1897,7 +1964,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     );
   }
 
-  void _abrirPopupItem([int? indexEdit]) {
+    void _abrirPopupItem([int? indexEdit]) {
     final bool isEd = indexEdit != null;
     final dCtrl = TextEditingController(text: isEd ? _itens[indexEdit].descricao : '');
     final qCtrl = TextEditingController(text: isEd ? (_itens[indexEdit].quantidade % 1 == 0 ? _itens[indexEdit].quantidade.toInt().toString() : _itens[indexEdit].quantidade.toString()) : '1');
@@ -1921,67 +1988,6 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                 decoration: const InputDecoration(labelText: 'Descrição Completa / Peça / Serviço', alignLabelWithHint: true),
               ),
               const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 44,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                      icon: const Icon(Icons.save_rounded, size: 18),
-                      label: const Text('Criar / Salvar Orçamento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      onPressed: _gerandoPdf
-                          ? null
-                          : () async {
-                              if (_clienteAtual == null || _clienteAtual!.nome.trim().isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha os dados do cliente!')));
-                                return;
-                              }
-                              if (_itens.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Adicione pelo menos 1 item/serviço!')));
-                                return;
-                              }
-                              final idOrc = _idOrcamentoEditando ?? "ORC-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}";
-                              final orcMap = {
-                                'id': idOrc,
-                                'tipo_documento': 'ORÇAMENTO',
-                                'cliente_nome': _clienteAtual!.nome,
-                                'cliente_telefone': _clienteAtual!.telefone,
-                                'cliente_endereco': _clienteAtual!.endereco,
-                                'cliente_documento': _clienteAtual!.documento,
-                                'cliente_email': _clienteAtual!.email,
-                                'cliente_bairro': _clienteAtual!.bairro,
-                                'cliente_cidade': _clienteAtual!.cidade,
-                                'cliente_complemento': _clienteAtual!.complemento,
-                                'cliente_responsavel': _clienteAtual!.responsavel,
-                                'data': _dataDocCtrl.text,
-                                'destaque': _destaqueCtrl.text.trim(),
-                                'observacoes': _obsCtrl.text.trim(),
-                                'laudo_descritivo': _laudoCampoCtrl.text.trim(),
-                                'valor_total': _totalGeral,
-                                'status': widget.orcamentoParaEditar?['status'] ?? 'Pendente',
-                                'descricao_itens': _itens.map((it) => "${it.quantidade % 1 == 0 ? it.quantidade.toInt() : it.quantidade}x ${it.descricao} (R\$ ${it.subtotal.toStringAsFixed(2)})").join(" | "),
-                                'itens_lista': _itens.map((e) => e.toMap()).toList(),
-                                'id_os_origem': _idOSOrigem,
-                                'numero_os_origem': _numeroOSOrigem,
-                              };
-                              await ServicoOrcamentosSalvos.salvarOuAtualizar(orcMap);
-
-                              if (_numeroOSOrigem != null && _numeroOSOrigem!.isNotEmpty) {
-                                final numLimpo = _numeroOSOrigem!.replaceAll(RegExp(r'[^\d]'), '');
-                                try {
-                                  await supabase.from('ordens_servico').update({
-                                    'status': 'Orçada',
-                                    'observacao_tecnico': "[ORÇAMENTO EMITIDO: R\$ ${_totalGeral.toStringAsFixed(2)}]",
-                                  }).ilike('numero_os', '%$numLimpo%');
-                                } catch (_) {}
-                              }
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.green, content: Text('✅ Orçamento salvo com sucesso na nuvem!')));
-                                Navigator.pop(context);
-                              }
-                            },
-                    ),
-                  ),
-                  const SizedBox(height: 10),
               Row(children: [
                 Expanded(child: TextField(controller: qCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Qtd', isDense: true))),
                 const SizedBox(width: 8),
@@ -2015,8 +2021,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
       ),
     );
   }
-
-  void _buscarClientes() async {
+void _buscarClientes() async {
     final lista = await ServicoClientes.carregarClientes();
     if (!mounted) return;
     showModalBottomSheet(
@@ -2473,6 +2478,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                   ),
 
                   const SizedBox(height: 16),
+                  SizedBox(width: double.infinity, height: 44, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))), icon: const Icon(Icons.save_rounded, size: 18), label: const Text('Criar / Salvar Orçamento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), onPressed: _gerandoPdf ? null : () async { if (_clienteAtual == null || _clienteAtual!.nome.trim().isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha os dados do cliente!'))); return; } if (_itens.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Adicione pelo menos 1 item/serviço!'))); return; } await _salvarOrcamentoNaLista(); Navigator.pop(context); },),), const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(

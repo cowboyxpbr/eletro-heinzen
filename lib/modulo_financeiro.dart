@@ -19,6 +19,84 @@ class TelaFaturamento extends StatefulWidget {
 }
 
 class _TelaFaturamentoState extends State<TelaFaturamento> {
+  void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
+    final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
+    final num unit = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
+    final total = qtd * unit;
+    final fmtMoeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R$');
+    final numOS = s['numero_os']?.toString() ?? '';
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: corCardFundo,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: corCianoEletrico, width: 1.2),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(numOS.isNotEmpty ? "O.S. #$numOS" : "SERVIÇO", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.orangeAccent)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: corVerdeWhats.withOpacity(0.2), borderRadius: BorderRadius.circular(6)),
+                      child: Text((s['status'] ?? 'Pendente').toString().toUpperCase(), style: const TextStyle(color: corVerdeWhats, fontSize: 10, fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(s['cliente'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5, color: corTextoClaro)),
+                if (s['telefone'] != null && s['telefone'].toString().isNotEmpty)
+                  Text("📞 ${s['telefone']}", style: const TextStyle(fontSize: 12, color: corCianoSuave)),
+                if (s['endereco'] != null && s['endereco'].toString().isNotEmpty)
+                  Text("📍 ${s['endereco']}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                Text("👤 Técnico: ${s['tecnico'] ?? 'Técnico'}", style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
+                const Divider(color: Colors.white24, height: 20),
+                const Text("Discriminação dos Serviços / Peças:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
+                  child: Text(
+                    (s['descricao'] ?? '').toString().replaceAll(" | ", "\n• "),
+                    style: const TextStyle(fontSize: 12.5, color: corTextoClaro),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('VALOR DO FATURAMENTO:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white)),
+                    Text(fmtMoeda.format(total), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: corVerdeWhats)),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.grey)),
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Fechar Detalhes', style: TextStyle(color: Colors.white70)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   late final Stream<List<Map<String, dynamic>>> _streamServicos;
   late final Stream<List<Map<String, dynamic>>> _streamOS;
   List<Map<String, dynamic>> _offline = [];
@@ -1374,6 +1452,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
                                     return Card(
                                       margin: const EdgeInsets.only(bottom: 8),
+                                      child: InkWell(
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: () => _modalDetalhesServicoCompleto(s),
                                       child: Padding(
                                         padding: const EdgeInsets.all(10),
                                         child: Column(
@@ -1519,6 +1600,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                             ),
                                           ],
                                         ),
+                                      ),
                                       ),
                                     );
                                   }),

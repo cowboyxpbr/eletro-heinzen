@@ -1157,6 +1157,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                           final meuNome = widget.usuarioLogado.nome.trim().toLowerCase();
 
                           int qtdOficina = 0;
+                          int qtdFaturar = 0;
                           int qtdRua = 0;
                           for (var o in todasOS) {
                             final st = (o['status'] ?? '').toString().trim().toLowerCase();
@@ -1166,6 +1167,8 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
 
                             if (st == 'em reparo de bancada' || st.contains('bancada') || st.contains('oficina')) {
                               if ((temAcessoAdmin || ehMeu) && naoVisto) qtdOficina++;
+                            } else if (st.contains('fatur') || st.contains('escrit')) {
+                              if (temAcessoAdmin && naoVisto) qtdFaturar++;
                             } else if (st == 'pendente' || st == 'em andamento') {
                               if (ehMeu && naoVisto) qtdRua++;
                             }
@@ -1258,10 +1261,15 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                         "Precificar",
                                         Icons.cloud_sync_rounded,
                                         corCianoEletrico,
-                                        () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(builder: (_) => const TelaFaturamento()),
-                                        ).then((_) => _sincronizar()),
+                                        qtdFaturar,
+                                        () async {
+                                          SystemSound.play(SystemSoundType.click);
+                                          try {
+                                            await supabase.from('ordens_servico').update({'visualizado_pelo_tecnico': true}).ilike('status', '%fatur%');
+                                          } catch (_) {}
+                                          if (!context.mounted) return;
+                                          Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaFaturamento())).then((_) => _sincronizar());
+                                        },
                                       ),
                                     ),
                                     const SizedBox(width: 10),

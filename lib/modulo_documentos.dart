@@ -108,7 +108,7 @@ class TelaListaOrcamentosSalvos extends StatefulWidget {
 
 class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
   void _modalDetalhesCompletosOrcamento(Map<String, dynamic> orc, [NumberFormat? moeda]) {
-    final fmtMoeda = moeda ?? NumberFormat.currency(locale: 'pt_BR', symbol: 'R$');
+    final fmtMoeda = moeda ?? NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
     final double total = (orc['valor_total'] is num) ? (orc['valor_total'] as num).toDouble() : 0.0;
     final status = (orc['status'] ?? 'Pendente').toString();
 
@@ -1964,7 +1964,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     );
   }
 
-    void _abrirPopupItem([int? indexEdit]) {
+      void _abrirPopupItem([int? indexEdit]) {
     final bool isEd = indexEdit != null;
     final dCtrl = TextEditingController(text: isEd ? _itens[indexEdit].descricao : '');
     final qCtrl = TextEditingController(text: isEd ? (_itens[indexEdit].quantidade % 1 == 0 ? _itens[indexEdit].quantidade.toInt().toString() : _itens[indexEdit].quantidade.toString()) : '1');

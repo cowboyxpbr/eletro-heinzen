@@ -1,3 +1,4 @@
+import '../modulo_documentos.dart';
 // ============================================================================
 // GESTÃO DE O.S. (ADMIN): DESPACHO DIRETO, 1 CLIQUE DETALHES, NOVO CLIENTE COMPLETO
 // lib/screens/os_admin_page.dart
@@ -937,7 +938,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
       body: Column(
         children: [
           BannerOSPrime(
-            subtituloTela: 'Gestão de O.S. (Despacho)',
+            subtituloTela: 'Gerir Ciclo de O.S.',
             exibirBotaoVoltar: true,
             acaoDireita: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),

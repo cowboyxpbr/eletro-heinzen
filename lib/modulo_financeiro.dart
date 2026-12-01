@@ -23,7 +23,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
     final num unit = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
     final total = qtd * unit;
-    final fmtMoeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R$');
+    final fmtMoeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
     final numOS = s['numero_os']?.toString() ?? '';
 
     showModalBottomSheet(

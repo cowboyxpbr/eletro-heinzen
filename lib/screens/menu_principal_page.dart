@@ -1256,7 +1256,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                 Row(
                                   children: [
                                     Expanded(
-                                      child: _cardCompacto(
+                                      child: _cardCompactoComBadge(
                                         "Faturar",
                                         "Precificar",
                                         Icons.cloud_sync_rounded,

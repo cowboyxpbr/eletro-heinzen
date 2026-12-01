@@ -1,6 +1,6 @@
 // ============================================================================
-// GESTÃO DE O.S. (ADMIN): DESPACHO DIRETO, 1 CLIQUE DETALHES, ALTERAR CLIENTE
-// lib/screens/os_admin_page.dart (VERSÃO OFICIAL CORRIGIDA)
+// GESTÃO DE O.S. (ADMIN): DESPACHO DIRETO, 1 CLIQUE DETALHES, NOVO CLIENTE COMPLETO
+// lib/screens/os_admin_page.dart
 // ============================================================================
 
 import 'package:flutter/material.dart';
@@ -23,6 +23,12 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     TextEditingController clienteC,
     TextEditingController foneC,
     TextEditingController endC,
+    TextEditingController docC,
+    TextEditingController respC,
+    TextEditingController emailC,
+    TextEditingController bairroC,
+    TextEditingController cidadeC,
+    TextEditingController compC,
   ) {
     showModalBottomSheet(
       context: context,
@@ -106,6 +112,12 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                                         clienteC.text = cli.nome;
                                         foneC.text = foneStr;
                                         endC.text = endStr;
+                                        docC.text = cli.documento ?? '';
+                                        respC.text = cli.responsavel ?? '';
+                                        emailC.text = cli.email ?? '';
+                                        bairroC.text = cli.bairro ?? '';
+                                        cidadeC.text = cli.cidade ?? '';
+                                        compC.text = cli.complemento ?? '';
                                       });
                                       Navigator.pop(ctx);
                                     },
@@ -128,11 +140,19 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     final clienteC = TextEditingController();
     final foneC = TextEditingController();
     final endC = TextEditingController();
+    final docC = TextEditingController();
+    final respC = TextEditingController();
+    final emailC = TextEditingController();
+    final bairroC = TextEditingController();
+    final cidadeC = TextEditingController();
+    final compC = TextEditingController();
     final probC = TextEditingController();
+
     String prioridade = 'Normal';
     String? tecSel = _tecnicos.isNotEmpty ? _tecnicos.first.nome : 'Técnico';
     bool salvando = false;
     bool salvandoCliente = false;
+    bool camposExpandidos = false;
 
     showDialog(
       context: context,
@@ -147,106 +167,155 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
               Text('Nova Ordem de Serviço', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
             ],
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: clienteC,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(labelText: 'Nome do Cliente *', isDense: true),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: clienteC,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(labelText: 'Nome do Cliente / Empresa *', isDense: true),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      icon: const Icon(Icons.search, color: corCianoEletrico, size: 24),
-                      tooltip: 'Buscar Cliente Cadastrado',
-                      onPressed: () => _abrirBuscaCliente(setD, clienteC, foneC, endC),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(controller: foneC, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone / WhatsApp', isDense: true)),
-                const SizedBox(height: 8),
-                TextField(controller: endC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Endereço Completo', isDense: true)),
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
-                    icon: salvandoCliente
-                        ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: corCianoEletrico))
-                        : const Icon(Icons.person_add, size: 14, color: corCianoEletrico),
-                    label: const Text('Salvar no Cadastro de Clientes', style: TextStyle(color: corCianoEletrico, fontSize: 11, fontWeight: FontWeight.bold)),
-                    onPressed: salvandoCliente
-                        ? null
-                        : () async {
-                            final n = clienteC.text.trim();
-                            if (n.isEmpty) {
-                              ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha o nome do cliente antes de salvar!')));
-                              return;
-                            }
-                            setD(() => salvandoCliente = true);
-                            try {
-                              final novo = DadosCliente(
-                                nome: n,
-                                telefone: foneC.text.trim(),
-                                endereco: endC.text.trim(),
-                              );
-                              final locais = await CacheOffline.carregarClientesLocal();
-                              locais.removeWhere((item) => item.nome.trim().toLowerCase() == n.toLowerCase());
-                              locais.insert(0, novo);
-                              await CacheOffline.salvarClientesLocal(locais);
-
-                              try {
-                                await supabase.from('clientes').insert({
-                                  'nome': novo.nome,
-                                  'telefone': novo.telefone,
-                                  'endereco': novo.endereco,
-                                });
-                              } catch (_) {}
-
-                              if (mounted) setState(() => _listaClientesCache = locais);
-
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                const SnackBar(backgroundColor: Colors.green, content: Text('✅ Cliente salvo no cadastro! (Pode ser editado na aba Clientes)')),
-                              );
-                            } catch (e) {
-                              ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao salvar cliente: $e')));
-                            } finally {
-                              setD(() => salvandoCliente = false);
-                            }
-                          },
+                      const SizedBox(width: 6),
+                      IconButton(
+                        icon: const Icon(Icons.search, color: corCianoEletrico, size: 24),
+                        tooltip: 'Buscar Cliente Cadastrado',
+                        onPressed: () => _abrirBuscaCliente(setD, clienteC, foneC, endC, docC, respC, emailC, bairroC, cidadeC, compC),
+                      ),
+                    ],
                   ),
-                ),
-                const Divider(height: 14),
-                TextField(controller: probC, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Descrição do Problema / Serviço *', alignLabelWithHint: true)),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: tecSel,
-                  dropdownColor: const Color(0xFF142030),
-                  decoration: const InputDecoration(labelText: 'Técnico Designado', isDense: true),
-                  items: _tecnicos.map((t) => DropdownMenuItem(value: t.nome, child: Text(t.nome, style: const TextStyle(fontSize: 12)))).toList(),
-                  onChanged: (v) => setD(() => tecSel = v ?? tecSel),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: prioridade,
-                  dropdownColor: const Color(0xFF142030),
-                  decoration: const InputDecoration(labelText: 'Prioridade', isDense: true),
-                  items: const [
-                    DropdownMenuItem(value: 'Normal', child: Text('Normal', style: TextStyle(color: corTextoClaro, fontSize: 12))),
-                    DropdownMenuItem(value: 'Urgente', child: Text('⚡ Urgente', style: TextStyle(color: Colors.amberAccent, fontSize: 12))),
-                    DropdownMenuItem(value: 'Emergência', child: Text('🚨 Emergência', style: TextStyle(color: Colors.redAccent, fontSize: 12))),
-                    DropdownMenuItem(value: 'Plantão', child: Text('🌙 Plantão', style: TextStyle(color: Colors.purpleAccent, fontSize: 12))),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: foneC, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone / WhatsApp', isDense: true))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: docC, decoration: const InputDecoration(labelText: 'CPF ou CNPJ', isDense: true))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(controller: endC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Endereço Completo (Rua e Nº)', isDense: true)),
+                  
+                  if (camposExpandidos) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: bairroC, decoration: const InputDecoration(labelText: 'Bairro', isDense: true))),
+                        const SizedBox(width: 8),
+                        Expanded(child: TextField(controller: cidadeC, decoration: const InputDecoration(labelText: 'Cidade', isDense: true))),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(controller: compC, decoration: const InputDecoration(labelText: 'Complemento / Referência', isDense: true)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: respC, decoration: const InputDecoration(labelText: 'Responsável / Contato', isDense: true))),
+                        const SizedBox(width: 8),
+                        Expanded(child: TextField(controller: emailC, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail', isDense: true))),
+                      ],
+                    ),
                   ],
-                  onChanged: (v) => setD(() => prioridade = v ?? 'Normal'),
-                ),
-              ],
+
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton(
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        onPressed: () => setD(() => camposExpandidos = !camposExpandidos),
+                        child: Text(camposExpandidos ? '▲ Menos detalhes' : '▼ Mais dados cadastrais', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                      ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2)),
+                        icon: salvandoCliente
+                            ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: corCianoEletrico))
+                            : const Icon(Icons.person_add, size: 14, color: corCianoEletrico),
+                        label: const Text('Salvar no Cadastro', style: TextStyle(color: corCianoEletrico, fontSize: 11, fontWeight: FontWeight.bold)),
+                        onPressed: salvandoCliente
+                            ? null
+                            : () async {
+                                final n = clienteC.text.trim();
+                                if (n.isEmpty) {
+                                  ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha o nome do cliente antes de salvar!')));
+                                  return;
+                                }
+                                setD(() => salvandoCliente = true);
+                                try {
+                                  final novo = DadosCliente(
+                                    nome: n,
+                                    telefone: foneC.text.trim(),
+                                    endereco: endC.text.trim(),
+                                    documento: docC.text.trim(),
+                                    responsavel: respC.text.trim(),
+                                    email: emailC.text.trim(),
+                                    bairro: bairroC.text.trim(),
+                                    cidade: cidadeC.text.trim(),
+                                    complemento: compC.text.trim(),
+                                  );
+                                  final locais = await CacheOffline.carregarClientesLocal();
+                                  locais.removeWhere((item) => item.nome.trim().toLowerCase() == n.toLowerCase());
+                                  locais.insert(0, novo);
+                                  await CacheOffline.salvarClientesLocal(locais);
+
+                                  try {
+                                    await supabase.from('clientes').insert({
+                                      'nome': novo.nome,
+                                      'telefone': novo.telefone,
+                                      'endereco': novo.endereco,
+                                      'cpf_cnpj': novo.documento,
+                                      'responsavel': novo.responsavel,
+                                      'email': novo.email,
+                                      'bairro': novo.bairro,
+                                      'cidade': novo.cidade,
+                                      'complemento': novo.complemento,
+                                    });
+                                  } catch (_) {}
+
+                                  if (mounted) setState(() => _listaClientesCache = locais);
+
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    const SnackBar(backgroundColor: Colors.green, content: Text('✅ Cliente completo salvo no cadastro!')),
+                                  );
+                                } catch (e) {
+                                  ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao salvar cliente: $e')));
+                                } finally {
+                                  setD(() => salvandoCliente = false);
+                                }
+                              },
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 14),
+                  TextField(controller: probC, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Descrição do Problema / Serviço *', alignLabelWithHint: true)),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: tecSel,
+                    dropdownColor: const Color(0xFF142030),
+                    decoration: const InputDecoration(labelText: 'Técnico Designado', isDense: true),
+                    items: _tecnicos.map((t) => DropdownMenuItem(value: t.nome, child: Text(t.nome, style: const TextStyle(fontSize: 12)))).toList(),
+                    onChanged: (v) => setD(() => tecSel = v ?? tecSel),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: prioridade,
+                    dropdownColor: const Color(0xFF142030),
+                    decoration: const InputDecoration(labelText: 'Prioridade', isDense: true),
+                    items: const [
+                      DropdownMenuItem(value: 'Normal', child: Text('Normal', style: TextStyle(color: corTextoClaro, fontSize: 12))),
+                      DropdownMenuItem(value: 'Urgente', child: Text('⚡ Urgente', style: TextStyle(color: Colors.amberAccent, fontSize: 12))),
+                      DropdownMenuItem(value: 'Emergência', child: Text('🚨 Emergência', style: TextStyle(color: Colors.redAccent, fontSize: 12))),
+                      DropdownMenuItem(value: 'Plantão', child: Text('🌙 Plantão', style: TextStyle(color: Colors.purpleAccent, fontSize: 12))),
+                    ],
+                    onChanged: (v) => setD(() => prioridade = v ?? 'Normal'),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -648,7 +717,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                       onSelected: (v) => setD(() => destinoEscolhido = 'Oficina'),
                     ),
                     ChoiceChip(
-                      label: const Text('📋 Orçamento', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      label: const Text('📋 Orçamento (Correção)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                       selected: destinoEscolhido == 'Orcamento',
                       selectedColor: Colors.amberAccent,
                       onSelected: (v) => setD(() => destinoEscolhido = 'Orcamento'),
@@ -738,7 +807,10 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                         }
 
                         final idNum = int.tryParse(os.id.toString()) ?? os.id;
-                        final novoProb = "${os.descricaoProblema}\n\n⚠️ [DESPACHO ESCRITÓRIO - $destinoEscolhido]: $motivo";
+                        final obsTexto = destinoEscolhido == 'Orcamento'
+                            ? "[CORREÇÃO DE ORÇAMENTO]: $motivo"
+                            : "[ESCRITÓRIO -> $destinoEscolhido]: $motivo";
+                        final novoProb = "${os.descricaoProblema}\n\n⚠️ $obsTexto";
 
                         try {
                           await Supabase.instance.client.from('ordens_servico').update({
@@ -746,7 +818,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                             'prioridade': prioridade,
                             'tecnico_designado': tecnicoSel,
                             'descricao_problema': novoProb,
-                            'observacao_tecnico': "[ESCRITÓRIO -> $destinoEscolhido]: $motivo",
+                            'observacao_tecnico': obsTexto,
                             'visualizado_pelo_tecnico': false,
                           }).eq('id', idNum!);
                         } catch (_) {
@@ -755,9 +827,24 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                             'prioridade': prioridade,
                             'tecnico_designado': tecnicoSel,
                             'descricao_problema': novoProb,
-                            'observacao_tecnico': "[ESCRITÓRIO -> $destinoEscolhido]: $motivo",
+                            'observacao_tecnico': obsTexto,
                             'visualizado_pelo_tecnico': false,
                           }).eq('numero_os', os.numeroOS);
+                        }
+
+                        // Se devolvido para orcamento, marca orcamentos salvos vinculados para correcao
+                        if (destinoEscolhido == 'Orcamento') {
+                          try {
+                            final orcs = await ServicoOrcamentosSalvos.carregar();
+                            for (final o in orcs) {
+                              final nOrig = (o['numero_os_origem'] ?? '').toString().trim().toLowerCase();
+                              if (nOrig.isNotEmpty && (nOrig == os.numeroOS.trim().toLowerCase() || os.numeroOS.toLowerCase().contains(nOrig))) {
+                                o['status'] = 'Aguardando Correção';
+                                await ServicoOrcamentosSalvos.salvarOuAtualizar(o);
+                                break;
+                              }
+                            }
+                          } catch (_) {}
                         }
 
                         if (ctx.mounted) Navigator.pop(ctx);

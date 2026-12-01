@@ -1177,16 +1177,33 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                             final st = (o['status'] ?? '').toString().trim().toLowerCase();
                             if (st == 'cancelada' || st == 'faturada' || st == 'faturado' || st.contains('exclu')) continue;
 
-                            final tec = (o['tecnico_designado'] ?? '').toString().trim().toLowerCase().replaceAll('@', '');
-                            final bool ehMeu = tec == meuLogin || tec == meuNome;
                             final bool naoVisto = o['visualizado_pelo_tecnico'] != true;
                             if (!naoVisto) continue;
 
-                            if (st == 'em reparo de bancada' || st.contains('bancada') || st.contains('oficina')) {
+                            final frentes = CicloOSHelper.parsearFrentesParalelas((o['descricao_problema'] ?? '').toString());
+                            if (frentes.temFrentesParalelas && (frentes.bancadaAtiva || frentes.ruaAtiva)) {
+                              if (frentes.bancadaAtiva) {
+                                final tecB = frentes.tecBancada.trim().toLowerCase().replaceAll('@', '');
+                                if (temAcessoAdmin || tecB == meuLogin || tecB == meuNome) idsOficina.add(o['id']);
+                              }
+                              if (frentes.ruaAtiva) {
+                                final tecR = frentes.tecRua.trim().toLowerCase().replaceAll('@', '');
+                                if (tecR == meuLogin || tecR == meuNome) idsRua.add(o['id']);
+                              }
+                              if (st.contains('parcial') && temAcessoAdmin) {
+                                idsCiclo.add(o['id']);
+                              }
+                              continue;
+                            }
+
+                            final tec = (o['tecnico_designado'] ?? '').toString().trim().toLowerCase().replaceAll('@', '');
+                            final bool ehMeu = tec == meuLogin || tec == meuNome;
+
+                            if (st == 'em reparo de bancada' || (st.contains('bancada') && !st.contains('+')) || st.contains('oficina')) {
                               if (temAcessoAdmin || ehMeu) idsOficina.add(o['id']);
                             } else if (st == 'aguardando faturamento') {
                               if (temAcessoAdmin) idsFaturar.add(o['id']);
-                            } else if (st.contains('escritório') || st.contains('escritorio') || st == 'concluída' || st == 'concluida') {
+                            } else if (st.contains('escritório') || st.contains('escritorio') || st.contains('parcial') || st == 'concluída' || st == 'concluida') {
                               if (temAcessoAdmin) idsCiclo.add(o['id']);
                             } else if (st == 'pendente' || st == 'em andamento') {
                               if (ehMeu) idsRua.add(o['id']);
@@ -1197,16 +1214,6 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                           final int qtdFaturar = idsFaturar.length;
                           final int qtdCiclo = idsCiclo.length;
                           final int qtdRua = idsRua.length;
-
-                          if (temAcessoAdmin && qtdFaturar > _ultimoQtdFaturar) {
-                            _ultimoQtdFaturar = qtdFaturar;
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              HapticFeedback.mediumImpact();
-                              SystemSound.play(SystemSoundType.alert);
-                            });
-                          } else if (qtdFaturar < _ultimoQtdFaturar) {
-                            _ultimoQtdFaturar = qtdFaturar;
-                          }
 
                           return ListView(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -1286,17 +1293,41 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                 Row(
                                   children: [
                                     Expanded(
-                                      child: _cardCompactoComBadge(
-                                        "Faturar",
-                                        "Precificar",
-                                        Icons.cloud_sync_rounded,
-                                        corCianoEletrico,
-                                        qtdFaturar,
-                                        () async {
-                                          SystemSound.play(SystemSoundType.click);
-                                          await _marcarListaComoVisualizada(idsFaturar);
-                                          if (!context.mounted) return;
-                                          Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaFaturamento())).then((_) => _sincronizar());
+                                      child: StreamBuilder<List<Map<String, dynamic>>>(
+                                        stream: supabase.from('servicos').stream(primaryKey: ['id']),
+                                        builder: (context, snapSrv) {
+                                          int vencidasD1 = 0;
+                                          for (final s in (snapSrv.data ?? [])) {
+                                            final stSrv = (s['status'] ?? '').toString().trim();
+                                            if (!stSrv.startsWith('A Receber')) continue;
+                                            final plano = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
+                                            if (plano != null) {
+                                              vencidasD1 += plano.parcelas.where(CobrancaHelper.isVencidaD1).length;
+                                            }
+                                          }
+                                          final int badgeTotalFaturar = qtdFaturar + vencidasD1;
+                                          if (badgeTotalFaturar > _ultimoQtdFaturar) {
+                                            _ultimoQtdFaturar = badgeTotalFaturar;
+                                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                                              HapticFeedback.heavyImpact();
+                                              SystemSound.play(SystemSoundType.alert);
+                                            });
+                                          } else if (badgeTotalFaturar < _ultimoQtdFaturar) {
+                                            _ultimoQtdFaturar = badgeTotalFaturar;
+                                          }
+                                          return _cardCompactoComBadge(
+                                            "Faturar",
+                                            vencidasD1 > 0 ? "$vencidasD1 vencida(s) D+1" : "Precificar & Receber",
+                                            Icons.cloud_sync_rounded,
+                                            vencidasD1 > 0 ? Colors.redAccent : corCianoEletrico,
+                                            badgeTotalFaturar,
+                                            () async {
+                                              SystemSound.play(SystemSoundType.click);
+                                              await _marcarListaComoVisualizada(idsFaturar);
+                                              if (!context.mounted) return;
+                                              Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaFaturamento())).then((_) => _sincronizar());
+                                            },
+                                          );
                                         },
                                       ),
                                     ),

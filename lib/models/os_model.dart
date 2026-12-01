@@ -10,6 +10,8 @@ class CicloOSStatus {
   static const String pendenteRua = 'Pendente';
   static const String emAndamentoRua = 'Em Andamento';
   static const String emBancada = 'Em Reparo de Bancada';
+  static const String emExecucaoParalela = 'Bancada + Rua';
+  static const String executadoParcial = 'Executado Parcial';
   static const String aguardandoOrcamento = 'Aguardando Orçamento';
   static const String aguardandoFaturamento = 'Aguardando Faturamento';
   static const String faturada = 'Faturada';
@@ -30,6 +32,39 @@ class SecoesDescricaoOS {
   });
 }
 
+class FrentesParalelasOS {
+  final bool temFrenteBancada;
+  final String statusBancada; // ATIVA | CONCLUIDA
+  final String tecBancada;
+  final String escopoBancada;
+
+  final bool temFrenteRua;
+  final String statusRua; // PENDENTE | ANDAMENTO | CONCLUIDA
+  final String tecRua;
+  final String prioridadeRua;
+  final String escopoRua;
+
+  const FrentesParalelasOS({
+    this.temFrenteBancada = false,
+    this.statusBancada = '',
+    this.tecBancada = '',
+    this.escopoBancada = '',
+    this.temFrenteRua = false,
+    this.statusRua = '',
+    this.tecRua = '',
+    this.prioridadeRua = 'Normal',
+    this.escopoRua = '',
+  });
+
+  bool get temFrentesParalelas => temFrenteBancada || temFrenteRua;
+  bool get bancadaAtiva => temFrenteBancada && statusBancada == 'ATIVA';
+  bool get bancadaConcluida => temFrenteBancada && statusBancada == 'CONCLUIDA';
+  bool get ruaAtiva => temFrenteRua && (statusRua == 'PENDENTE' || statusRua == 'ANDAMENTO');
+  bool get ruaPendente => temFrenteRua && statusRua == 'PENDENTE';
+  bool get ruaAndamento => temFrenteRua && statusRua == 'ANDAMENTO';
+  bool get ruaConcluida => temFrenteRua && statusRua == 'CONCLUIDA';
+}
+
 class CicloOSHelper {
   /// Remove qualquer referência monetária (R$) para visão de técnicos
   static String ocultarValoresParaTecnico(String texto) {
@@ -47,9 +82,67 @@ class CicloOSHelper {
     return limpo.trim();
   }
 
+  static String _removerBlocosParalelos(String txt) {
+    var limpo = txt;
+    limpo = limpo.replaceAll(RegExp(r'=== FRENTE BANCADA .*?=== FIM FRENTE BANCADA ===', dotAll: true), '');
+    limpo = limpo.replaceAll(RegExp(r'=== FRENTE RUA .*?=== FIM FRENTE RUA ===', dotAll: true), '');
+    return limpo.trim();
+  }
+
+  /// Lê os blocos de Bancada e Rua quando a O.S. foi despachada em paralelo
+  static FrentesParalelasOS parsearFrentesParalelas(String descricaoCompleta, {bool ocultarValores = false}) {
+    var txt = descricaoCompleta;
+    if (ocultarValores) {
+      txt = ocultarValoresParaTecnico(txt);
+    }
+
+    bool temB = false;
+    String stB = '';
+    String tecB = '';
+    String escB = '';
+
+    final regB = RegExp(r'=== FRENTE BANCADA \[([A-Z]+)\](?:\s*\|\s*TEC:([^=\n]*))?===\r?\n?(.*?)\r?\n?=== FIM FRENTE BANCADA ===', dotAll: true);
+    final mB = regB.firstMatch(txt);
+    if (mB != null) {
+      temB = true;
+      stB = (mB.group(1) ?? 'ATIVA').trim();
+      tecB = (mB.group(2) ?? '').trim().toLowerCase();
+      escB = (mB.group(3) ?? '').trim();
+    }
+
+    bool temR = false;
+    String stR = '';
+    String tecR = '';
+    String prioR = 'Normal';
+    String escR = '';
+
+    final regR = RegExp(r'=== FRENTE RUA \[([A-Z]+)\](?:\s*\|\s*TEC:([^|\n=]*))?(?:\s*\|\s*PRIO:([^=\n]*))?===\r?\n?(.*?)\r?\n?=== FIM FRENTE RUA ===', dotAll: true);
+    final mR = regR.firstMatch(txt);
+    if (mR != null) {
+      temR = true;
+      stR = (mR.group(1) ?? 'PENDENTE').trim();
+      tecR = (mR.group(2) ?? '').trim().toLowerCase();
+      prioR = (mR.group(3) ?? 'Normal').trim();
+      if (prioR.isEmpty) prioR = 'Normal';
+      escR = (mR.group(4) ?? '').trim();
+    }
+
+    return FrentesParalelasOS(
+      temFrenteBancada: temB,
+      statusBancada: stB,
+      tecBancada: tecB,
+      escopoBancada: escB,
+      temFrenteRua: temR,
+      statusRua: stR,
+      tecRua: tecR,
+      prioridadeRua: prioR,
+      escopoRua: escR,
+    );
+  }
+
   /// Extrai de forma limpa Solicitação/Parecer, Peças/Serviços e Etapa Atual
   static SecoesDescricaoOS parsearDescricao(String descricaoCompleta, {bool ocultarValores = false}) {
-    var txt = descricaoCompleta.trim();
+    var txt = _removerBlocosParalelos(descricaoCompleta).trim();
     if (ocultarValores) {
       txt = ocultarValoresParaTecnico(txt);
     }
@@ -133,7 +226,6 @@ class CicloOSHelper {
     return buf.toString().trim();
   }
 
-  /// Monta descrição estruturada substituindo apenas a ETAPA ATUAL (não empilha cabeçalhos)
   static String montarDescricaoDespacho({
     required String descricaoAtual,
     required String etapaTitulo,
@@ -172,6 +264,61 @@ class CicloOSHelper {
       etapaTitulo: etapaTitulo,
       etapaCorpo: etapaBuf.toString().trim(),
     );
+  }
+
+  /// Monta descrição para despacho simultâneo (Bancada + Rua na mesma O.S.)
+  static String montarDescricaoParalela({
+    required String descricaoAtual,
+    required String tecBancada,
+    required List<String> itensBancada,
+    required String instrucoesBancada,
+    required String tecRua,
+    required String prioridadeRua,
+    required List<String> itensRua,
+    required String instrucoesRua,
+  }) {
+    final sec = parsearDescricao(descricaoAtual);
+    final baseOriginal = sec.solicitacaoInicial.trim();
+
+    final escB = StringBuffer();
+    if (itensBancada.isNotEmpty) {
+      escB.writeln('Escopo Bancada:');
+      for (final item in itensBancada) {
+        final l = ocultarValoresParaTecnico(item).trim();
+        if (l.isNotEmpty) escB.writeln('• $l');
+      }
+    }
+    if (instrucoesBancada.trim().isNotEmpty) {
+      escB.writeln('Instruções: ${ocultarValoresParaTecnico(instrucoesBancada).trim()}');
+    }
+
+    final escR = StringBuffer();
+    if (itensRua.isNotEmpty) {
+      escR.writeln('Escopo Rua:');
+      for (final item in itensRua) {
+        final l = ocultarValoresParaTecnico(item).trim();
+        if (l.isNotEmpty) escR.writeln('• $l');
+      }
+    }
+    if (instrucoesRua.trim().isNotEmpty) {
+      escR.writeln('Instruções: ${ocultarValoresParaTecnico(instrucoesRua).trim()}');
+    }
+
+    final base = montarDescricaoEstruturada(
+      solicitacaoInicial: baseOriginal,
+      itensPecas: sec.itensPecas,
+    );
+
+    final buf = StringBuffer(base);
+    if (buf.isNotEmpty) buf.writeln('\n');
+    buf.writeln('=== FRENTE BANCADA [ATIVA] | TEC:${tecBancada.trim().toLowerCase()} ===');
+    buf.writeln(escB.toString().trim());
+    buf.writeln('=== FIM FRENTE BANCADA ===');
+    buf.writeln();
+    buf.writeln('=== FRENTE RUA [PENDENTE] | TEC:${tecRua.trim().toLowerCase()} | PRIO:${prioridadeRua.trim()} ===');
+    buf.writeln(escR.toString().trim());
+    buf.write('=== FIM FRENTE RUA ===');
+    return buf.toString().trim();
   }
 }
 
@@ -298,7 +445,6 @@ class ServicoOS {
     }
   }
 
-  /// Atualiza SEMPRE a mesma O.S. por id (ou fallback por numero_os), sem jamais duplicar
   static Future<void> atualizarCicloOS({
     required dynamic id,
     String? numeroOS,
@@ -369,6 +515,77 @@ class ServicoOS {
         }
       } catch (_) {}
     }
+  }
+
+  /// Marca início da frente de Rua em O.S. paralela sem afetar a frente de Bancada
+  static Future<void> iniciarRuaParalela({
+    required dynamic id,
+    String? numeroOS,
+  }) async {
+    try {
+      final idNum = int.tryParse(id.toString()) ?? id;
+      final atual = await _supabase.from('ordens_servico').select('descricao_problema').eq('id', idNum).maybeSingle();
+      if (atual != null) {
+        var desc = (atual['descricao_problema'] ?? '').toString();
+        desc = desc.replaceFirst('=== FRENTE RUA [PENDENTE]', '=== FRENTE RUA [ANDAMENTO]');
+        await _supabase.from('ordens_servico').update({
+          'descricao_problema': desc,
+          'visualizado_pelo_tecnico': true,
+        }).eq('id', idNum);
+      }
+    } catch (_) {}
+  }
+
+  /// Conclui uma frente ('BANCADA' ou 'RUA') com leitura fresca no banco;
+  /// retorna true se ambas concluíram (foi para Aguardando Escritório) ou false se ficou Executado Parcial
+  static Future<bool> concluirFrenteParalela({
+    required dynamic id,
+    String? numeroOS,
+    required String frente, // 'BANCADA' | 'RUA'
+    required String laudoFrente,
+    List<EquipamentoRelatorio>? equipamentos,
+  }) async {
+    final idNum = int.tryParse(id.toString()) ?? id;
+    Map<String, dynamic>? atual;
+    try {
+      atual = await _supabase.from('ordens_servico').select().eq('id', idNum).maybeSingle();
+    } catch (_) {}
+
+    var desc = (atual?['descricao_problema'] ?? '').toString();
+    var obsAtual = (atual?['observacao_tecnico'] ?? '').toString().trim();
+
+    if (frente == 'BANCADA') {
+      desc = desc.replaceFirst(RegExp(r'=== FRENTE BANCADA \[[A-Z]+\]'), '=== FRENTE BANCADA [CONCLUIDA]');
+    } else {
+      desc = desc.replaceFirst(RegExp(r'=== FRENTE RUA \[[A-Z]+\]'), '=== FRENTE RUA [CONCLUIDA]');
+    }
+
+    final frentes = CicloOSHelper.parsearFrentesParalelas(desc);
+    final bool ambasConcluidas = !frentes.bancadaAtiva && !frentes.ruaAtiva;
+
+    // Soma laudos sem apagar o laudo da outra frente
+    final marcadorFrente = frente == 'BANCADA' ? '[BANCADA' : '[RUA';
+    final linhasObs = obsAtual.isEmpty
+        ? <String>[]
+        : obsAtual.split('\n').where((l) => !l.trim().startsWith(marcadorFrente)).toList();
+    linhasObs.add(laudoFrente.trim());
+    final novaObs = linhasObs.where((l) => l.trim().isNotEmpty).join('\n');
+
+    final String novoStatus = ambasConcluidas
+        ? CicloOSStatus.aguardandoEscritorio
+        : CicloOSStatus.executadoParcial;
+
+    await atualizarCicloOS(
+      id: id,
+      numeroOS: numeroOS,
+      novoStatus: novoStatus,
+      descricaoProblema: desc,
+      observacaoTecnico: novaObs,
+      visualizadoPeloTecnico: false,
+      equipamentos: equipamentos,
+    );
+
+    return ambasConcluidas;
   }
 
   static Future<void> atualizarStatus({

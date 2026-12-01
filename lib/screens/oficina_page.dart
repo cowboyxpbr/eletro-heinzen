@@ -4,7 +4,7 @@ import '../app_base.dart';
 import '../models/os_model.dart';
 
 // ============================================================================
-// OFICINA PRIME: BANCADA, PEÇAS/LAUDO E RETORNO ÚNICO PARA GERIR CICLO DE O.S.
+// OFICINA PRIME: BANCADA, SUPORTE A FRENTE PARALELA E RETORNO AO CICLO DE O.S.
 // lib/screens/oficina_page.dart
 // ============================================================================
 
@@ -137,13 +137,16 @@ class _TelaOficinaState extends State<TelaOficina> {
     );
   }
 
-  /// Botão único de retorno: envia SOMENTE para Gerir Ciclo de O.S. (sem escolher destino nem inserir em servicos)
   void _modalEnviarParaGerirCiclo(OrdemServico os) {
     final bool ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
-    final textoInicial = ehGestor
-        ? (os.observacaoTecnico ?? '')
-        : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico ?? '');
-    final obsCtrl = TextEditingController(text: textoInicial);
+    final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
+    final bool ehParaleloAtivo = frentes.temFrenteBancada && frentes.bancadaAtiva;
+
+    final obsCtrl = TextEditingController(
+      text: ehParaleloAtivo
+          ? ''
+          : (ehGestor ? (os.observacaoTecnico ?? '') : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico ?? '')),
+    );
     bool enviando = false;
 
     showDialog(
@@ -168,9 +171,11 @@ class _TelaOficinaState extends State<TelaOficina> {
               children: [
                 Text("O.S. #${os.numeroOS} • ${os.cliente}", style: const TextStyle(color: corCianoSuave, fontSize: 13, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                const Text(
-                  "A O.S. retornará para Gerir Ciclo de O.S. (Torre de Controle) para o gestor decidir o próximo destino (Orçamento, Rua ou Faturamento).",
-                  style: TextStyle(color: Colors.grey, fontSize: 11),
+                Text(
+                  ehParaleloAtivo && frentes.ruaAtiva
+                      ? "⚡ Execução simultânea: ao enviar sua parte, o status irá para Executado Parcial enquanto a Rua finaliza."
+                      : "A O.S. retornará para Gerir Ciclo de O.S. (Torre de Controle) para o gestor decidir o próximo destino.",
+                  style: const TextStyle(color: Colors.grey, fontSize: 11),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -206,13 +211,24 @@ class _TelaOficinaState extends State<TelaOficina> {
                       }
                       setD(() => enviando = true);
                       try {
-                        await ServicoOS.atualizarCicloOS(
-                          id: os.id,
-                          numeroOS: os.numeroOS,
-                          novoStatus: CicloOSStatus.aguardandoEscritorio,
-                          observacaoTecnico: "[BANCADA - ${widget.usuarioLogado.nome}]: $txt",
-                          visualizadoPeloTecnico: false,
-                        );
+                        bool ambasConcluidas = true;
+                        if (ehParaleloAtivo) {
+                          ambasConcluidas = await ServicoOS.concluirFrenteParalela(
+                            id: os.id,
+                            numeroOS: os.numeroOS,
+                            frente: 'BANCADA',
+                            laudoFrente: "[BANCADA - ${widget.usuarioLogado.nome}]: $txt",
+                            equipamentos: os.equipamentos,
+                          );
+                        } else {
+                          await ServicoOS.atualizarCicloOS(
+                            id: os.id,
+                            numeroOS: os.numeroOS,
+                            novoStatus: CicloOSStatus.aguardandoEscritorio,
+                            observacaoTecnico: "[BANCADA - ${widget.usuarioLogado.nome}]: $txt",
+                            visualizadoPeloTecnico: false,
+                          );
+                        }
 
                         try {
                           await ServicoNotificacaoOneSignal.enviarNotificacaoDevolutivaOS(
@@ -226,8 +242,12 @@ class _TelaOficinaState extends State<TelaOficina> {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              backgroundColor: Colors.green,
-                              content: Text('✅ O.S. #${os.numeroOS} enviada para Gerir Ciclo de O.S.!'),
+                              backgroundColor: ambasConcluidas ? Colors.green : Colors.purple,
+                              content: Text(
+                                ambasConcluidas
+                                    ? '✅ O.S. #${os.numeroOS} enviada para Gerir Ciclo de O.S.!'
+                                    : '⏳ Bancada concluída! Status: Executado Parcial (aguardando Rua).',
+                              ),
                             ),
                           );
                         }
@@ -251,6 +271,8 @@ class _TelaOficinaState extends State<TelaOficina> {
   void _abrirDetalhesOS(OrdemServico os) {
     final bool ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
     final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema, ocultarValores: !ehGestor);
+    final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema, ocultarValores: !ehGestor);
+    final escopoBancadaVisivel = frentes.temFrenteBancada ? frentes.escopoBancada : sec.etapaCorpo;
     final obsVisivel = (os.observacaoTecnico ?? '').trim().isNotEmpty
         ? (ehGestor ? os.observacaoTecnico!.trim() : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico!))
         : '';
@@ -286,7 +308,10 @@ class _TelaOficinaState extends State<TelaOficina> {
                 Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: corTextoClaro)),
                 if (os.telefone.isNotEmpty) Text("📞 ${os.telefone}", style: const TextStyle(fontSize: 12.5, color: corCianoSuave)),
                 if (os.endereco.isNotEmpty) Text("📍 ${os.endereco}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                Text("👤 Técnico Designado: ${os.tecnicoDesignado}", style: const TextStyle(fontSize: 12.5, color: corVerdeWhats, fontWeight: FontWeight.bold)),
+                Text(
+                  "👤 Técnico Bancada: ${frentes.tecBancada.isNotEmpty ? frentes.tecBancada : os.tecnicoDesignado}",
+                  style: const TextStyle(fontSize: 12.5, color: corVerdeWhats, fontWeight: FontWeight.bold),
+                ),
                 const Divider(color: Colors.white24, height: 20),
                 if (os.equipamentos.isNotEmpty) ...[
                   const Text("Equipamentos Avaliados:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
@@ -294,11 +319,13 @@ class _TelaOficinaState extends State<TelaOficina> {
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
-                    children: os.equipamentos.map((e) => Chip(
-                      visualDensity: VisualDensity.compact,
-                      backgroundColor: const Color(0xFF142030),
-                      label: Text("${e.tipo} • ${e.marca} ${e.modelo}".trim(), style: const TextStyle(fontSize: 10.5, color: corTextoClaro)),
-                    )).toList(),
+                    children: os.equipamentos
+                        .map((e) => Chip(
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: const Color(0xFF142030),
+                              label: Text("${e.tipo} • ${e.marca} ${e.modelo}".trim(), style: const TextStyle(fontSize: 10.5, color: corTextoClaro)),
+                            ))
+                        .toList(),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -321,15 +348,15 @@ class _TelaOficinaState extends State<TelaOficina> {
                     child: Text(sec.itensPecas.map((e) => "• $e").join('\n'), style: const TextStyle(fontSize: 12, color: corTextoClaro)),
                   ),
                 ],
-                if (sec.etapaCorpo.isNotEmpty) ...[
+                if (escopoBancadaVisivel.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  Text("Escopo da Bancada (${sec.etapaTitulo}):", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amberAccent)),
+                  const Text("Escopo da Bancada:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amberAccent)),
                   const SizedBox(height: 4),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: Colors.amberAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                    child: Text(sec.etapaCorpo, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
+                    child: Text(escopoBancadaVisivel, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
                   ),
                 ],
                 if (obsVisivel.isNotEmpty) ...[
@@ -405,7 +432,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                 children: [
                   _chipStatus('Bancada', '🛠️ Em Bancada', Colors.orangeAccent),
                   const SizedBox(width: 6),
-                  _chipStatus('NoCiclo', '🟠 Enviadas ao Ciclo', Colors.amberAccent),
+                  _chipStatus('NoCiclo', '🟠 No Ciclo / Parcial', Colors.amberAccent),
                   const SizedBox(width: 6),
                   _chipStatus('Faturadas', '🟢 Faturadas', corVerdeWhats),
                   if (_modoGeral) ...[
@@ -466,10 +493,14 @@ class _TelaOficinaState extends State<TelaOficina> {
                 final filtrados = todos.where((os) {
                   final st = os.status.trim().toLowerCase();
                   if (st.contains('cancel') || st.contains('exclu')) return false;
+                  final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
                   final tec = os.tecnicoDesignado.trim().toLowerCase().replaceAll('@', '');
+                  final tecB = frentes.tecBancada.trim().toLowerCase().replaceAll('@', '');
 
                   if (!_modoGeral) {
-                    final bool ehMeu = (tec == meuUser || tec == meuNome);
+                    final bool ehMeu = frentes.temFrenteBancada
+                        ? (tecB == meuUser || tecB == meuNome)
+                        : (tec == meuUser || tec == meuNome);
                     if (!ehMeu) return false;
                   } else {
                     if (_filtroTecnico != 'Todos') {
@@ -478,14 +509,22 @@ class _TelaOficinaState extends State<TelaOficina> {
                           .where((t) => t.nome.trim().toLowerCase() == selLower)
                           .map((t) => t.usuario.trim().toLowerCase().replaceAll('@', ''))
                           .toList();
-                      if (tec != selLower && !userDoTec.contains(tec)) return false;
+                      final matchTec = tec == selLower || userDoTec.contains(tec);
+                      final matchTecB = tecB.isNotEmpty && (tecB == selLower || userDoTec.contains(tecB));
+                      if (!matchTec && !matchTecB) return false;
                     }
                   }
 
                   if (_filtroStatus == 'Bancada') {
-                    if (st != 'em reparo de bancada' && !st.contains('bancada') && !st.contains('oficina')) return false;
+                    final bool ehBancada = st == 'em reparo de bancada' ||
+                        (st.contains('bancada') && !st.contains('+')) ||
+                        st.contains('oficina') ||
+                        frentes.bancadaAtiva;
+                    if (!ehBancada) return false;
                   } else if (_filtroStatus == 'NoCiclo') {
-                    if (!st.contains('escritório') &&
+                    final bool ehParcialBancadaConcluida = frentes.bancadaConcluida && (st == 'executado parcial' || st.contains('parcial'));
+                    if (!ehParcialBancadaConcluida &&
+                        !st.contains('escritório') &&
                         !st.contains('escritorio') &&
                         !st.contains('orçamento') &&
                         !st.contains('orcamento') &&
@@ -521,18 +560,29 @@ class _TelaOficinaState extends State<TelaOficina> {
                     final os = filtrados[i];
                     final st = os.status.trim().toLowerCase();
                     final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema, ocultarValores: !ehGestor);
+                    final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema, ocultarValores: !ehGestor);
+                    final escopoBancadaVisivel = frentes.temFrenteBancada ? frentes.escopoBancada : sec.etapaCorpo;
                     final obsVisivel = (os.observacaoTecnico ?? '').trim().isNotEmpty
                         ? (ehGestor ? os.observacaoTecnico!.trim() : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico!))
                         : '';
 
                     final bool ehFaturadaGeral = st == 'faturada' || st == 'faturado';
-                    final bool enviadoCiclo = st.contains('escritório') ||
+                    final bool ehParcialConcluido = frentes.bancadaConcluida && st.contains('parcial');
+                    final bool enviadoCiclo = ehParcialConcluido ||
+                        st.contains('escritório') ||
                         st.contains('escritorio') ||
                         st.contains('orçamento') ||
                         st.contains('orcamento') ||
                         st.contains('faturamento');
                     final bool bloqueadoEdicao = (!ehGestor && enviadoCiclo) || ehFaturadaGeral;
-                    final bool podeEnviarCiclo = st == 'em reparo de bancada' || st.contains('bancada') || st.contains('oficina');
+                    final bool podeEnviarCiclo = st == 'em reparo de bancada' ||
+                        (st.contains('bancada') && !st.contains('+')) ||
+                        st.contains('oficina') ||
+                        frentes.bancadaAtiva;
+
+                    final String labelBadge = frentes.bancadaAtiva && frentes.ruaAtiva
+                        ? '2 FRENTES (BANCADA ATIVA)'
+                        : (ehParcialConcluido ? 'PARCIAL (AGUARDANDO RUA)' : os.status.toUpperCase());
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
@@ -550,14 +600,23 @@ class _TelaOficinaState extends State<TelaOficina> {
                                   Text("O.S. #${os.numeroOS}", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.orangeAccent, fontSize: 13)),
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(color: Colors.orangeAccent.withOpacity(0.18), borderRadius: BorderRadius.circular(4)),
-                                    child: Text(os.status.toUpperCase(), style: const TextStyle(color: Colors.orangeAccent, fontSize: 9.5, fontWeight: FontWeight.bold)),
+                                    decoration: BoxDecoration(
+                                      color: (frentes.temFrentesParalelas ? Colors.purpleAccent : Colors.orangeAccent).withOpacity(0.18),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      labelBadge,
+                                      style: TextStyle(color: frentes.temFrentesParalelas ? Colors.purpleAccent : Colors.orangeAccent, fontSize: 9.5, fontWeight: FontWeight.bold),
+                                    ),
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 6),
                               Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: corTextoClaro)),
-                              Text("👤 Técnico: ${os.tecnicoDesignado}", style: const TextStyle(fontSize: 11.5, color: corCianoSuave, fontWeight: FontWeight.bold)),
+                              Text(
+                                "👤 Técnico: ${frentes.tecBancada.isNotEmpty ? frentes.tecBancada : os.tecnicoDesignado}",
+                                style: const TextStyle(fontSize: 11.5, color: corCianoSuave, fontWeight: FontWeight.bold),
+                              ),
                               const SizedBox(height: 6),
                               Container(
                                 width: double.infinity,
@@ -572,15 +631,15 @@ class _TelaOficinaState extends State<TelaOficina> {
                                         child: Text("⚙️ ${os.equipamentos.map((e) => '${e.tipo} ${e.marca}'.trim()).join(' | ')}", style: const TextStyle(fontSize: 10.5, color: corCianoSuave, fontWeight: FontWeight.bold)),
                                       ),
                                     Text(sec.solicitacaoInicial, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
-                                    if (sec.itensPecas.isNotEmpty) ...[
+                                    if (sec.itensPecas.isNotEmpty && !frentes.temFrenteBancada) ...[
                                       const Divider(height: 10, color: Colors.white12),
                                       const Text("Peças / Serviços:", style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: corCianoEletrico)),
                                       Text(sec.itensPecas.map((e) => "• $e").join('\n'), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: corTextoClaro)),
                                     ],
-                                    if (sec.etapaCorpo.isNotEmpty) ...[
+                                    if (escopoBancadaVisivel.isNotEmpty) ...[
                                       const Divider(height: 10, color: Colors.white12),
-                                      Text("🛠️ Escopo Bancada:", style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
-                                      Text(sec.etapaCorpo, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+                                      const Text("🛠️ Escopo Bancada:", style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
+                                      Text(escopoBancadaVisivel, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
                                     ],
                                   ],
                                 ),

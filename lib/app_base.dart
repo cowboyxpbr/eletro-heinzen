@@ -121,6 +121,8 @@ class UsuarioApp {
 }
 
 class DadosCliente {
+  static final RegExp _regCadExtra = RegExp(r'\[CAD_EXTRA\](.*?)\[/CAD_EXTRA\]', dotAll: true);
+
   String? id;
   String nome;
   String responsavel;
@@ -131,6 +133,9 @@ class DadosCliente {
   String bairro;
   String cidade;
   String complemento;
+  String zelador;
+  String zeladorWhatsapp;
+  String administradora;
 
   DadosCliente({
     this.id,
@@ -143,10 +148,28 @@ class DadosCliente {
     this.bairro = '',
     this.cidade = '',
     this.complemento = '',
+    this.zelador = '',
+    this.zeladorWhatsapp = '',
+    this.administradora = '',
   });
 
+  String get complementoLimpo => complemento.replaceAll(_regCadExtra, '').trim();
+
+  String get complementoComExtras {
+    final base = complementoLimpo;
+    if (zelador.trim().isEmpty && zeladorWhatsapp.trim().isEmpty && administradora.trim().isEmpty) {
+      return base;
+    }
+    final extra = jsonEncode({
+      'z': zelador.trim(),
+      'zw': zeladorWhatsapp.trim(),
+      'adm': administradora.trim(),
+    });
+    return base.isEmpty ? '[CAD_EXTRA]$extra[/CAD_EXTRA]' : '$base\n[CAD_EXTRA]$extra[/CAD_EXTRA]';
+  }
+
   String get enderecoCompleto {
-    final partes = [endereco, bairro, cidade, complemento].where((p) => p.trim().isNotEmpty);
+    final partes = [endereco, bairro, cidade, complementoLimpo].where((p) => p.trim().isNotEmpty);
     return partes.join(', ');
   }
 
@@ -162,11 +185,28 @@ class DadosCliente {
       'endereco': endereco,
       'bairro': bairro,
       'cidade': cidade,
-      'complemento': complemento,
+      'complemento': complementoComExtras,
     };
   }
 
   factory DadosCliente.fromMap(Map<String, dynamic> m) {
+    final compBruto = (m['complemento'] ?? '').toString();
+    String z = (m['zelador'] ?? '').toString();
+    String zw = (m['zelador_whatsapp'] ?? '').toString();
+    String adm = (m['administradora'] ?? '').toString();
+
+    final match = _regCadExtra.firstMatch(compBruto);
+    if (match != null) {
+      try {
+        final dec = jsonDecode(match.group(1)!.trim());
+        if (dec is Map) {
+          if (z.isEmpty) z = (dec['z'] ?? '').toString();
+          if (zw.isEmpty) zw = (dec['zw'] ?? '').toString();
+          if (adm.isEmpty) adm = (dec['adm'] ?? '').toString();
+        }
+      } catch (_) {}
+    }
+
     return DadosCliente(
       id: m['id']?.toString(),
       nome: m['nome'] ?? '',
@@ -177,448 +217,18 @@ class DadosCliente {
       endereco: m['endereco'] ?? '',
       bairro: m['bairro'] ?? '',
       cidade: m['cidade'] ?? '',
-      complemento: m['complemento'] ?? '',
+      complemento: compBruto.replaceAll(_regCadExtra, '').trim(),
+      zelador: z,
+      zeladorWhatsapp: zw,
+      administradora: adm,
     );
   }
 }
 
-class ItemServico {
-  String descricao;
-  double quantidade;
-  double valorUnitario;
-
-  ItemServico({
-    required this.descricao,
-    required this.quantidade,
-    required this.valorUnitario,
-  });
-
-  double get subtotal => quantidade * valorUnitario;
-
-  Map<String, dynamic> toMap() => {
-    'descricao': descricao,
-    'quantidade': quantidade,
-    'valorUnitario': valorUnitario,
-  };
-
-  factory ItemServico.fromMap(Map<String, dynamic> m) => ItemServico(
-    descricao: m['descricao'] ?? '',
-    quantidade: (m['quantidade'] as num?)?.toDouble() ?? 1.0,
-    valorUnitario: (m['valorUnitario'] as num?)?.toDouble() ?? 0.0,
-  );
-}
-
-class EquipamentoRelatorio {
-  String tipo;
-  String marca;
-  String modelo;
-  String potencia;
-  String tensao;
-
-  EquipamentoRelatorio({
-    required this.tipo,
-    required this.marca,
-    required this.modelo,
-    required this.potencia,
-    required this.tensao,
-  });
-
-  Map<String, dynamic> toMap() => {
-    'tipo': tipo,
-    'marca': marca,
-    'modelo': modelo,
-    'potencia': potencia,
-    'tensao': tensao,
-  };
-
-  factory EquipamentoRelatorio.fromMap(Map<String, dynamic> m) => EquipamentoRelatorio(
-    tipo: m['tipo'] ?? '',
-    marca: m['marca'] ?? '-',
-    modelo: m['modelo'] ?? '-',
-    potencia: m['potencia'] ?? '-',
-    tensao: m['tensao'] ?? '-',
-  );
-}
-
-class FotoRelatorio {
-  String caminhoArquivo;
-  String legenda;
-  String descricao;
-  String avaria;
-
-  FotoRelatorio({
-    required this.caminhoArquivo,
-    required this.legenda,
-    this.descricao = '',
-    this.avaria = '',
-  });
-
-  Map<String, dynamic> toMap() => {
-    'caminhoArquivo': caminhoArquivo,
-    'legenda': legenda,
-    'descricao': descricao,
-    'avaria': avaria,
-  };
-
-  factory FotoRelatorio.fromMap(Map<String, dynamic> m) => FotoRelatorio(
-    caminhoArquivo: m['caminhoArquivo'] ?? '',
-    legenda: m['legenda'] ?? '',
-    descricao: (m['descricao'] ?? m['obs'] ?? '').toString(),
-    avaria: m['avaria'] ?? '',
-  );
-}
-
-class RelatorioCondominioModel {
-  String? id;
-  String nomeCondominio;
-  String sindicoResponsavel;
-  String telefone;
-  String cnpjCpf;
-  String enderecoCompleto;
-  String tipoDocumento;
-  String tituloLaudo;
-  String dataEmissao;
-  String tecnico;
-  List<EquipamentoRelatorio> equipamentos;
-  String diagnosticoTecnico;
-  String recomendacoesServicos;
-  List<FotoRelatorio> fotos;
-
-  RelatorioCondominioModel({
-    this.id,
-    required this.nomeCondominio,
-    required this.sindicoResponsavel,
-    required this.telefone,
-    this.cnpjCpf = '',
-    required this.enderecoCompleto,
-    required this.tipoDocumento,
-    required this.tituloLaudo,
-    required this.dataEmissao,
-    String? tecnico,
-    String? tecnicoResponsavel,
-    required this.equipamentos,
-    required this.diagnosticoTecnico,
-    required this.recomendacoesServicos,
-    required this.fotos,
-  }) : tecnico = tecnico ?? tecnicoResponsavel ?? '';
-
-  String get tecnicoResponsavel => tecnico;
-  set tecnicoResponsavel(String v) => tecnico = v;
-
-  Map<String, dynamic> toMap() => {
-    if (id != null) 'id': id,
-    'nomeCondominio': nomeCondominio,
-    'sindicoResponsavel': sindicoResponsavel,
-    'telefone': telefone,
-    'cnpjCpf': cnpjCpf,
-    'enderecoCompleto': enderecoCompleto,
-    'tipoDocumento': tipoDocumento,
-    'tituloLaudo': tituloLaudo,
-    'dataEmissao': dataEmissao,
-    'tecnico': tecnico,
-    'equipamentos': equipamentos.map((e) => e.toMap()).toList(),
-    'diagnosticoTecnico': diagnosticoTecnico,
-    'recomendacoesServicos': recomendacoesServicos,
-    'fotos': fotos.map((f) => f.toMap()).toList(),
-  };
-
-  factory RelatorioCondominioModel.fromMap(Map<String, dynamic> m) => RelatorioCondominioModel(
-    id: m['id']?.toString(),
-    nomeCondominio: m['nomeCondominio'] ?? '',
-    sindicoResponsavel: m['sindicoResponsavel'] ?? '',
-    telefone: m['telefone'] ?? '',
-    cnpjCpf: (m['cnpjCpf'] ?? m['cnpj'] ?? m['cpf_cnpj'] ?? '').toString(),
-    enderecoCompleto: m['enderecoCompleto'] ?? '',
-    tipoDocumento: m['tipoDocumento'] ?? 'RELATÓRIO TÉCNICO DE CAMPO',
-    tituloLaudo: m['tituloLaudo'] ?? 'LAUDO TÉCNICO',
-    dataEmissao: m['dataEmissao'] ?? '',
-    tecnico: (m['tecnico'] ?? m['tecnicoResponsavel'] ?? '').toString(),
-    equipamentos: (m['equipamentos'] as List? ?? []).map((e) => EquipamentoRelatorio.fromMap(Map<String, dynamic>.from(e))).toList(),
-    diagnosticoTecnico: m['diagnosticoTecnico'] ?? '',
-    recomendacoesServicos: m['recomendacoesServicos'] ?? '',
-    fotos: (m['fotos'] as List? ?? []).map((f) => FotoRelatorio.fromMap(Map<String, dynamic>.from(f))).toList(),
-  );
-}
-
-class NotaApp {
-  String id;
-  String titulo;
-  String conteudo;
-  String dataHora;
-
-  NotaApp({
-    required this.id,
-    required this.titulo,
-    required this.conteudo,
-    required this.dataHora,
-  });
-
-  Map<String, dynamic> toMap() => {
-    'id': id,
-    'titulo': titulo,
-    'conteudo': conteudo,
-    'dataHora': dataHora,
-  };
-
-  factory NotaApp.fromMap(Map<String, dynamic> m) => NotaApp(
-    id: m['id'] ?? '',
-    titulo: m['titulo'] ?? '',
-    conteudo: m['conteudo'] ?? '',
-    dataHora: m['dataHora'] ?? '',
-  );
-}
-
-// ============================================================================
-// CACHE OFFLINE E PERSISTÊNCIA LOCAL
-// ============================================================================
-class CacheOffline {
-  static const _kSessao = 'eh_sessao_ativa';
-  static const _kUsuarios = 'eh_usuarios_locais';
-  static const _kClientes = 'eh_clientes_locais';
-  static const _kNotas = 'eh_notas_locais';
-  static const _kFilaServicos = 'eh_fila_servicos_offline';
-  static const _kSeguranca = 'eh_seguranca_gestao_master';
-  static const _kRelatoriosCondominio = 'eh_relatorios_condominio';
-
-  static Future<void> salvarSessao(UsuarioApp u, bool manterLogado) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (manterLogado) {
-      await prefs.setString(_kSessao, jsonEncode(u.toMap()));
-    } else {
-      await prefs.remove(_kSessao);
-    }
-  }
-
-  static Future<UsuarioApp?> obterSessaoAtiva() async {
-    final prefs = await SharedPreferences.getInstance();
-    final s = prefs.getString(_kSessao);
-    if (s == null || s.isEmpty) return null;
-    try {
-      return UsuarioApp.fromMap(jsonDecode(s));
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<void> encerrarSessao() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kSessao);
-  }
-
-  static Future<List<UsuarioApp>> carregarUsuariosLocais() async {
-    final prefs = await SharedPreferences.getInstance();
-    final str = prefs.getString(_kUsuarios);
-    if (str == null || str.isEmpty) return [];
-    try {
-      final List dec = jsonDecode(str);
-      return dec.map((e) => UsuarioApp.fromMap(Map<String, dynamic>.from(e))).toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> salvarUsuarioLocal(UsuarioApp u, {String? usuarioAntigo}) async {
-    final prefs = await SharedPreferences.getInstance();
-    final lista = await carregarUsuariosLocais();
-    lista.removeWhere((item) =>
-        item.usuario.trim().toLowerCase() == u.usuario.trim().toLowerCase() ||
-        (usuarioAntigo != null && item.usuario.trim().toLowerCase() == usuarioAntigo.trim().toLowerCase()));
-    lista.add(u);
-    await prefs.setString(_kUsuarios, jsonEncode(lista.map((x) => x.toMap()).toList()));
-  }
-
-  static Future<void> excluirUsuarioLocal(String usuario) async {
-    final prefs = await SharedPreferences.getInstance();
-    final lista = await carregarUsuariosLocais();
-    lista.removeWhere((u) => u.usuario.trim().toLowerCase() == usuario.trim().toLowerCase());
-    await prefs.setString(_kUsuarios, jsonEncode(lista.map((x) => x.toMap()).toList()));
-  }
-
-  static Future<List<DadosCliente>> carregarClientesLocal() async {
-    final prefs = await SharedPreferences.getInstance();
-    final str = prefs.getString(_kClientes);
-    if (str == null || str.isEmpty) return [];
-    try {
-      final List dec = jsonDecode(str);
-      return dec.map((e) => DadosCliente.fromMap(Map<String, dynamic>.from(e))).toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> salvarClientesLocal(List<DadosCliente> clientes) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kClientes, jsonEncode(clientes.map((c) => c.toMap()).toList()));
-  }
-
-  static Future<List<NotaApp>> carregarNotasLocal({String? usuarioKey}) async {
-    final prefs = await SharedPreferences.getInstance();
-    final key = usuarioKey != null ? '${_kNotas}_$usuarioKey' : _kNotas;
-    final str = prefs.getString(key);
-    if (str == null || str.isEmpty) return [];
-    try {
-      final List dec = jsonDecode(str);
-      return dec.map((e) => NotaApp.fromMap(Map<String, dynamic>.from(e))).toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> salvarNotasLocal(List<NotaApp> notas, {String? usuarioKey}) async {
-    final prefs = await SharedPreferences.getInstance();
-    final key = usuarioKey != null ? '${_kNotas}_$usuarioKey' : _kNotas;
-    await prefs.setString(key, jsonEncode(notas.map((n) => n.toMap()).toList()));
-  }
-
-  static Future<List<Map<String, dynamic>>> obterFilaServicosOffline() async {
-    final prefs = await SharedPreferences.getInstance();
-    final str = prefs.getString(_kFilaServicos);
-    if (str == null || str.isEmpty) return [];
-    try {
-      final List dec = jsonDecode(str);
-      return dec.map((e) => Map<String, dynamic>.from(e)).toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> salvarServicoFilaOffline(Map<String, dynamic> dados) async {
-    final prefs = await SharedPreferences.getInstance();
-    final fila = await obterFilaServicosOffline();
-    fila.add(dados);
-    await prefs.setString(_kFilaServicos, jsonEncode(fila));
-  }
-
-  
-
-  static Future<int> sincronizarFilaComNuvem() async {
-    int sucessos = 0;
-
-    // 🚀 1. SOBE TODOS OS CLIENTES DO CELULAR PARA O SUPABASE AUTOMATICAMENTE
-    try {
-      final locaisCli = await carregarClientesLocal();
-      if (locaisCli.isNotEmpty) {
-        final resRemotos = await supabase.from('clientes').select('id, nome, cpf_cnpj').timeout(const Duration(seconds: 10));
-        final Set<String> nomesBanco = {};
-        for (final r in (resRemotos as List)) {
-          final n = (r['nome'] ?? '').toString().trim().toLowerCase();
-          if (n.isNotEmpty) nomesBanco.add(n);
-        }
-
-        bool atualizouId = false;
-        for (final loc in locaisCli) {
-          final nomeLimpo = loc.nome.trim();
-          if (nomeLimpo.isEmpty || nomesBanco.contains(nomeLimpo.toLowerCase())) continue;
-
-          Map<String, dynamic>? inserido;
-          try {
-            inserido = await supabase.from('clientes').insert({
-              'nome': nomeLimpo,
-              'responsavel': loc.responsavel,
-              'telefone': loc.telefone,
-              'cpf_cnpj': loc.documento,
-              'email': loc.email,
-              'endereco': loc.endereco,
-              'bairro': loc.bairro,
-              'cidade': loc.cidade,
-              'complemento': loc.complemento,
-            }).select().maybeSingle().timeout(const Duration(seconds: 6));
-          } catch (_) {
-            try {
-              inserido = await supabase.from('clientes').insert({
-                'nome': nomeLimpo,
-                'telefone': loc.telefone,
-                'cpf_cnpj': loc.documento,
-                'endereco': loc.enderecoCompleto,
-              }).select().maybeSingle().timeout(const Duration(seconds: 6));
-            } catch (_) {
-              try {
-                inserido = await supabase.from('clientes').insert({
-                  'nome': nomeLimpo,
-                  'telefone': loc.telefone,
-                  'endereco': loc.enderecoCompleto,
-                }).select().maybeSingle().timeout(const Duration(seconds: 6));
-              } catch (_) {}
-            }
-          }
-
-          if (inserido != null) {
-            if (inserido['id'] != null) {
-              loc.id = inserido['id'].toString();
-              atualizouId = true;
-            }
-            nomesBanco.add(nomeLimpo.toLowerCase());
-            sucessos++;
-          }
-        }
-        if (atualizouId) {
-          await salvarClientesLocal(locaisCli);
-        }
-      }
-    } catch (_) {}
-
-    // 🚀 2. SOBE A FILA DE SERVIÇOS OFFLINE
-    final fila = await obterFilaServicosOffline();
-    if (fila.isEmpty) return sucessos;
-    final List<Map<String, dynamic>> restantes = [];
-
-    for (var s in fila) {
-      try {
-        await supabase.from('servicos').insert(s).timeout(const Duration(seconds: 6));
-        sucessos++;
-      } catch (_) {
-        restantes.add(s);
-      }
-    }
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kFilaServicos, jsonEncode(restantes));
-    return sucessos;
-  }
-
-  static Future<Map<String, String>?> obterSegurancaGestao() async {
-    final prefs = await SharedPreferences.getInstance();
-    final str = prefs.getString(_kSeguranca);
-    if (str == null || str.isEmpty) return null;
-    try {
-      final Map dec = jsonDecode(str);
-      return Map<String, String>.from(dec);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<void> salvarSegurancaGestao(String senha, String pergunta, String resposta) async {
-    final prefs = await SharedPreferences.getInstance();
-    final m = {'senha': senha, 'pergunta': pergunta, 'resposta': resposta.toLowerCase().trim()};
-    await prefs.setString(_kSeguranca, jsonEncode(m));
-  }
-
-  static Future<List<RelatorioCondominioModel>> carregarRelatoriosCondominioLocal() async {
-    final prefs = await SharedPreferences.getInstance();
-    final str = prefs.getString(_kRelatoriosCondominio);
-    if (str == null || str.isEmpty) return [];
-    try {
-      final List dec = jsonDecode(str);
-      return dec.map((e) => RelatorioCondominioModel.fromMap(Map<String, dynamic>.from(e))).toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> salvarRelatoriosCondominioLocal(List<RelatorioCondominioModel> lista) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kRelatoriosCondominio, jsonEncode(lista.map((r) => r.toMap()).toList()));
-  }
-}
-
-// ============================================================================
-// SERVIÇOS AUXILIARES: CLIENTES HÍBRIDOS (NUVEM + CACHE LOCAL OFFLINE)
-// ============================================================================
 class ServicoClientes {
-  // 🔄 CARREGA DO SUPABASE E ATUALIZA A MEMÓRIA AUTOMATICAMENTE
   static Future<List<DadosCliente>> carregarClientes() async {
     final locais = await CacheOffline.carregarClientesLocal();
+    locais.sort((a, b) => a.nome.trim().toLowerCase().compareTo(b.nome.trim().toLowerCase()));
 
     try {
       final res = await supabase
@@ -630,7 +240,6 @@ class ServicoClientes {
       if (res.isNotEmpty) {
         final nuvem = res.map((m) => DadosCliente.fromMap(m)).toList();
 
-        // Mescla nuvem com locais sem duplicar
         final Map<String, DadosCliente> mapa = {};
         for (var c in nuvem) {
           final chave = (c.id != null && c.id!.isNotEmpty) ? c.id! : c.nome.toLowerCase().trim();
@@ -642,9 +251,8 @@ class ServicoClientes {
         }
 
         final listaFinal = mapa.values.toList();
-        listaFinal.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
+        listaFinal.sort((a, b) => a.nome.trim().toLowerCase().compareTo(b.nome.trim().toLowerCase()));
 
-        // Salva na memória do celular para funcionar offline
         await CacheOffline.salvarClientesLocal(listaFinal);
         return listaFinal;
       }

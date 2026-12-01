@@ -969,7 +969,29 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                     ),
                                   ),
                                 ),
-                              if (os.telefone.isNotEmpty) Text("📞 ${os.telefone}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                              if (os.telefone.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text("📞 ${os.telefone}", style: const TextStyle(fontSize: 11, color: corCianoSuave)),
+                                      ),
+                                      ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: corVerdeWhats,
+                                          foregroundColor: Colors.white,
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                        ),
+                                        icon: const Icon(Icons.chat, size: 13),
+                                        label: const Text('WhatsApp', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                        onPressed: () => _abrirWhatsAtendente(os.telefone, os.numeroOS),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               const SizedBox(height: 6),
                               Container(
                                 width: double.infinity,

@@ -22,7 +22,7 @@ class ServicoLicencaBugs {
         dynamic query = supabase.from(tabela).select();
         if (orderBy != null) query = query.order(orderBy, ascending: ascending);
         if (limit != null) query = query.limit(limit);
-        final res = await query.timeout(const Duration(seconds: 6));
+        final res = await query.timeout(const Duration(seconds: 5));
         final lista = List<Map<String, dynamic>>.from(res as List);
         final novoJson = jsonEncode(lista);
         if (novoJson != ultimoJson) {
@@ -30,7 +30,7 @@ class ServicoLicencaBugs {
           yield lista;
         }
       } catch (_) {}
-      await Future.delayed(const Duration(seconds: 5));
+      await Future.delayed(const Duration(seconds: 3));
     }
   }
 }

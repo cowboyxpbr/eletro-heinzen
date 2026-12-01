@@ -1335,7 +1335,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
         .join(' | ');
 
     final statusAnterior = (widget.orcamentoParaEditar?['status'] ?? 'Pendente').toString();
-    final bool veioDeOSParaOrçar = _idOSOrigem != null;
+    final bool veioDeOSParaOrcar = _idOSOrigem != null;
 
     String novoStatusOrc = statusAnterior;
     if (statusAnterior.toLowerCase().contains('correção')) {
@@ -1365,7 +1365,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     _idOrcamentoEditando = orc['id']?.toString();
 
     // Se veio de uma O.S. existente (ex.: para orçar ou corrigir orçamento), devolve a MESMA O.S. para Gerir Ciclo de O.S.
-    if (devolverParaCicloSeVinculado && veioDeOSParaOrçar) {
+    if (devolverParaCicloSeVinculado && veioDeOSParaOrcar) {
       try {
         await ServicoOS.atualizarCicloOS(
           id: _idOSOrigem,
@@ -1383,7 +1383,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
         SnackBar(
           backgroundColor: Colors.green,
           content: Text(
-            veioDeOSParaOrçar
+            veioDeOSParaOrcar
                 ? '💾 Orçamento salvo e O.S. enviada para Gerir Ciclo de O.S.!'
                 : '💾 Orçamento salvo na Central de Orçamentos!',
           ),

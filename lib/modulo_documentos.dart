@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'servico_arquivo.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 // ============================================================================
@@ -18,35 +19,78 @@ import 'models/os_model.dart';
 // 1. GERENCIADOR LOCAL DE ORÇAMENTOS SALVOS (AUTO-EXPURGO 90 DIAS)
 // ============================================================================
 class ServicoOrcamentosSalvos {
+  static const String _chavePrefs = 'orcamentos_salvos_app_v2';
+
   static Future<File> _obterArquivo() async {
     final dir = await getApplicationDocumentsDirectory();
     return File('${dir.path}/orcamentos_salvos_app.json');
   }
 
   static Future<List<Map<String, dynamic>>> carregar() async {
+    final List<Map<String, dynamic>> resultado = [];
+    final Set<String> chavesVistas = {};
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final txtPrefs = prefs.getString(_chavePrefs);
+      if (txtPrefs != null && txtPrefs.trim().isNotEmpty) {
+        final List dec = jsonDecode(txtPrefs);
+        for (final e in dec) {
+          final m = Map<String, dynamic>.from(e);
+          final k = "${m['id'] ?? ''}|${m['numero_os_origem'] ?? ''}";
+          chavesVistas.add(k);
+          resultado.add(m);
+        }
+      }
+    } catch (_) {}
+
     try {
       final f = await _obterArquivo();
       if (await f.exists()) {
         final txt = await f.readAsString();
         final List dec = jsonDecode(txt);
-        return dec.map((e) => Map<String, dynamic>.from(e)).toList();
+        for (final e in dec) {
+          final m = Map<String, dynamic>.from(e);
+          final k = "${m['id'] ?? ''}|${m['numero_os_origem'] ?? ''}";
+          if (!chavesVistas.contains(k)) {
+            chavesVistas.add(k);
+            resultado.add(m);
+          }
+        }
       }
     } catch (_) {}
-    return [];
+
+    return resultado;
   }
 
   static Future<void> salvarLista(List<Map<String, dynamic>> lista) async {
+    final jsonStr = jsonEncode(lista);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_chavePrefs, jsonStr);
+    } catch (_) {}
     try {
       final f = await _obterArquivo();
-      await f.writeAsString(jsonEncode(lista));
+      await f.writeAsString(jsonStr);
     } catch (_) {}
   }
 
   static Future<void> salvarOuAtualizar(Map<String, dynamic> orcamento) async {
     final lista = await carregar();
-    final id = orcamento['id'] ?? DateTime.now().millisecondsSinceEpoch.toString();
+    final id = (orcamento['id'] ?? DateTime.now().millisecondsSinceEpoch.toString()).toString();
     orcamento['id'] = id;
-    lista.removeWhere((item) => item['id'] == id);
+    final numOS = (orcamento['numero_os_origem'] ?? '').toString().trim().toLowerCase();
+    final idOS = (orcamento['id_os_origem'] ?? '').toString().trim();
+
+    lista.removeWhere((item) {
+      if ((item['id'] ?? '').toString() == id) return true;
+      final itemNum = (item['numero_os_origem'] ?? '').toString().trim().toLowerCase();
+      final itemIdOS = (item['id_os_origem'] ?? '').toString().trim();
+      if (numOS.isNotEmpty && itemNum == numOS) return true;
+      if (idOS.isNotEmpty && itemIdOS == idOS) return true;
+      return false;
+    });
+
     lista.insert(0, orcamento);
     await salvarLista(lista);
   }
@@ -71,7 +115,7 @@ class ServicoOrcamentosSalvos {
 
   static Future<void> excluir(String id) async {
     final lista = await carregar();
-    lista.removeWhere((item) => item['id'] == id);
+    lista.removeWhere((item) => (item['id'] ?? '').toString() == id.toString());
     await salvarLista(lista);
   }
 
@@ -203,7 +247,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     final os = _buscarOSVinculada(orc, todasOS);
     if (os != null) {
       final stOS = (os['status'] ?? '').toString().trim().toLowerCase();
-      if (stOS == 'faturada' || stOS == 'faturado' || (stOS.contains('faturad') && !stOS.contains('aguard'))) {
+      if (stOS == 'faturada' || stOS == 'faturado' || stOS.contains('faturad') || stOS.contains('concluíd') || stOS.contains('concluid')) {
         return true;
       }
     }
@@ -514,6 +558,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     if (confAprov != true) return;
 
     await _sincronizarOrcamentoParaCicloOS(orc, marcarComoAprovado: true);
+    if (mounted) setState(() => _abaOrcamentos = 'Aprovado');
   }
 
   Future<void> _sincronizarOrcamentoParaCicloOS(
@@ -552,7 +597,13 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
         itensPecas: itensSemValor,
       );
 
-      final osExistente = _buscarOSVinculada(orc, _todasOSDoBanco);
+      Map<String, dynamic>? osExistente = _buscarOSVinculada(orc, _todasOSDoBanco);
+      if (osExistente == null && numOS.isNotEmpty) {
+        try {
+          final resBusca = await supabase.from('ordens_servico').select().eq('numero_os', numOS).maybeSingle();
+          if (resBusca != null) osExistente = Map<String, dynamic>.from(resBusca);
+        } catch (_) {}
+      }
       dynamic idOSGravada = orc['id_os_origem'] ?? osExistente?['id'];
 
       if (idOSGravada != null && idOSGravada.toString().trim().isNotEmpty) {
@@ -1395,16 +1446,16 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     return resultado;
   }
 
-  Future<void> _salvarOrcamentoNaLista({bool mostrarFeedback = true, bool devolverParaCicloSeVinculado = true}) async {
+  Future<void> _salvarOrcamentoNaLista({bool mostrarFeedback = true, bool devolverParaCicloSeVinculado = false}) async {
     if (_clienteAtual == null || _itens.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('Preencha cliente e adicione itens!')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Selecione o cliente e adicione itens!')));
       return;
     }
 
     if (_numeroOSOrigem == null || _numeroOSOrigem!.trim().isEmpty) {
       _numeroOSOrigem = "OS-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
     }
-    final numOSOficial = _numeroOSOrigem!;
+    final numOSOficial = _numeroOSOrigem!.trim();
 
     final descricaoItens = _itens.map((e) {
       final qStr = (e.quantidade % 1 == 0) ? e.quantidade.toInt().toString() : e.quantidade.toString();
@@ -1412,9 +1463,9 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     }).join(' | ');
 
     final statusAnterior = (widget.orcamentoParaEditar?['status'] ?? 'Pendente').toString();
-    String novoStatusOrc = statusAnterior;
-    if (statusAnterior.toLowerCase().contains('correção') || statusAnterior.toLowerCase().contains('correcao')) {
-      novoStatusOrc = 'Aprovado';
+    String novoStatusOrc = statusAnterior.trim().isEmpty ? 'Pendente' : statusAnterior;
+    if (novoStatusOrc.toLowerCase().contains('correção') || novoStatusOrc.toLowerCase().contains('correcao')) {
+      novoStatusOrc = 'Pendente';
     }
 
     final tituloDestaqueFinal = _destaqueCtrl.text.trim().isNotEmpty
@@ -1443,76 +1494,28 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     await ServicoOrcamentosSalvos.salvarOuAtualizar(orc);
     _idOrcamentoEditando = orc['id']?.toString();
 
-    if (devolverParaCicloSeVinculado) {
+    // Se o orçamento já está vinculado a uma O.S. existente no banco, atualiza os itens/peças nela sem duplicar e mantendo em Em Aberto até clicar em Aprovar
+    if (_idOSOrigem != null) {
       try {
         final itensSemValor = _itens.map((e) {
           final qStr = (e.quantidade % 1 == 0) ? e.quantidade.toInt().toString() : e.quantidade.toString();
           return "$qStr" + "x ${e.descricao}";
         }).toList();
         final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
-          solicitacaoInicial: _laudoCampoCtrl.text.trim().isNotEmpty
-              ? _laudoCampoCtrl.text.trim()
-              : "Orçamento emitido (#$numOSOficial)",
+          solicitacaoInicial: _laudoCampoCtrl.text.trim().isNotEmpty ? _laudoCampoCtrl.text.trim() : "Orçamento emitido (#$numOSOficial)",
           itensPecas: itensSemValor,
         );
-
-        if (_idOSOrigem != null) {
-          await ServicoOS.atualizarCicloOS(
-            id: _idOSOrigem,
-            numeroOS: numOSOficial,
-            novoStatus: CicloOSStatus.aguardandoEscritorio,
-            descricaoProblema: descEstruturada,
-            observacaoTecnico: "[ORÇAMENTO REF. $numOSOficial]: R\$ ${_totalGeral.toStringAsFixed(2)} • ${_laudoCampoCtrl.text.trim()}".trim(),
-            visualizadoPeloTecnico: false,
-            equipamentos: _equipamentos,
-          );
-        } else {
-          final buscaExistente = await supabase.from('ordens_servico').select('id').eq('numero_os', numOSOficial).maybeSingle();
-          if (buscaExistente != null && buscaExistente['id'] != null) {
-            _idOSOrigem = buscaExistente['id'];
-            await ServicoOS.atualizarCicloOS(
-              id: _idOSOrigem,
-              numeroOS: numOSOficial,
-              novoStatus: CicloOSStatus.aguardandoEscritorio,
-              descricaoProblema: descEstruturada,
-              observacaoTecnico: "[ORÇAMENTO DIRETO $numOSOficial]: R\$ ${_totalGeral.toStringAsFixed(2)}",
-              visualizadoPeloTecnico: false,
-              equipamentos: _equipamentos,
-            );
-          } else {
-            final ins = await supabase.from('ordens_servico').insert({
-              'numero_os': numOSOficial,
-              'cliente': _clienteAtual!.nome,
-              'telefone': _clienteAtual!.telefone,
-              'endereco': _clienteAtual!.enderecoCompleto,
-              'descricao_problema': descEstruturada,
-              'tecnico_designado': 'escritorio',
-              'prioridade': 'Normal',
-              'status': CicloOSStatus.aguardandoEscritorio,
-              'data_abertura': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
-              'observacao_tecnico': "[ORÇAMENTO DIRETO $numOSOficial]: R\$ ${_totalGeral.toStringAsFixed(2)}",
-              'visualizado_pelo_tecnico': false,
-            }).select('id').maybeSingle();
-            if (ins != null && ins['id'] != null) {
-              _idOSOrigem = ins['id'];
-              orc['id_os_origem'] = _idOSOrigem;
-              await ServicoOrcamentosSalvos.salvarOuAtualizar(orc);
-              if (_equipamentos.isNotEmpty) {
-                try {
-                  await supabase.from('ordens_servico').update({
-                    'equipamentos': _equipamentos.map((e) => e.toMap()).toList(),
-                  }).eq('id', _idOSOrigem);
-                } catch (_) {}
-              }
-            }
-          }
-        }
+        await supabase.from('ordens_servico').update({
+          'descricao_problema': descEstruturada,
+          'observacao_tecnico': "[ORÇAMENTO SALVO #$numOSOficial]: Aguardando aprovação do cliente.",
+          if (_equipamentos.isNotEmpty) 'equipamentos': _equipamentos.map((e) => e.toMap()).toList(),
+        }).eq('id', _idOSOrigem);
       } catch (_) {}
     }
 
     if (mostrarFeedback && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: Colors.green, content: Text('💾 Orçamento #$numOSOficial salvo com sucesso!')),
+        SnackBar(backgroundColor: Colors.green, content: Text('💾 Orçamento #$numOSOficial salvo em "Em Aberto" (pronto para Aprovar ou Editar)!')),
       );
     }
   }

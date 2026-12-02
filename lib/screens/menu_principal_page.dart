@@ -58,8 +58,6 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
   @override
   void initState() {
     super.initState();
-    _streamOSMenu = supabase.from('ordens_servico').stream(primaryKey: ['id']);
-    _streamServicosMenu = supabase.from('servicos').stream(primaryKey: ['id']);
     _sincronizar();
     _iniciarVigilanteSessao();
     _verificarLicenca();
@@ -1219,7 +1217,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                           final int qtdCiclo = idsCiclo.length;
                           final int qtdRua = idsRua.length;
 
-                                                    return ListView(
+                          return ListView(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                             children: [
                               if (!temAcessoAdmin) ...[
@@ -1264,36 +1262,6 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                   ],
                                 ),
                                 const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _cardCompacto(
-                                        "Laudo",
-                                        "Vistorias & Fotos",
-                                        Icons.apartment_rounded,
-                                        corCianoEletrico,
-                                        () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(builder: (_) => TelaRelatoriosCondominio(usuarioLogado: widget.usuarioLogado)),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: _cardCompacto(
-                                        "Relatório",
-                                        "Histórico produção",
-                                        Icons.history_edu_rounded,
-                                        corAmareloSuave,
-                                        () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(builder: (_) => TelaHistoricoFuncionario(usuarioLogado: widget.usuarioLogado)),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
                                 _cardHorizontal(
                                   "Trabalho sem O.S",
                                   "Serviço de campo",
@@ -1309,14 +1277,26 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                     ),
                                   ).then((_) => _sincronizar()),
                                 ),
+                                const SizedBox(height: 8),
+                                _cardHorizontal(
+                                  "Relatório",
+                                  "Prestação de contas e histórico",
+                                  Icons.history_edu_rounded,
+                                  corAmareloSuave,
+                                  () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => TelaHistoricoFuncionario(usuarioLogado: widget.usuarioLogado),
+                                    ),
+                                  ),
+                                ),
                               ] else ...[
-                                _tituloSecao("GESTÃO, OPERAÇÃO & DOCUMENTOS"),
-                                // 1. Faturar & Gerir Ciclo de O.S.
+                                _tituloSecao("OPERAÇÃO & FATURAMENTO"),
                                 Row(
                                   children: [
                                     Expanded(
                                       child: StreamBuilder<List<Map<String, dynamic>>>(
-                                        stream: _streamServicosMenu,
+                                        stream: supabase.from('servicos').stream(primaryKey: ['id']),
                                         builder: (context, snapSrv) {
                                           int vencidasD1 = 0;
                                           for (final s in (snapSrv.data ?? [])) {
@@ -1352,191 +1332,6 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                           );
                                         },
                                       ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: _cardCompactoComBadge(
-                                        "Gerir Ciclo de O.S.",
-                                        "Torre de Controle",
-                                        Icons.alt_route_rounded,
-                                        corAmareloSuave,
-                                        qtdCiclo,
-                                        () async {
-                                          await _marcarListaComoVisualizada(idsCiclo);
-                                          if (!context.mounted) return;
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(builder: (_) => const TelaOSAdmin()),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-
-                                // 2. Minhas O.S. & Orçamento
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _cardCompactoComBadge(
-                                        "Minhas O.S.",
-                                        "Atendimento rua",
-                                        Icons.assignment_ind_rounded,
-                                        corVerdeWhats,
-                                        qtdRua,
-                                        () async {
-                                          await _marcarListaComoVisualizada(idsRua);
-                                          if (!context.mounted) return;
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (_) => TelaOSFuncionario(usuarioLogado: widget.usuarioLogado),
-                                            ),
-                                          ).then((_) => _sincronizar());
-                                        },
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: _cardCompacto(
-                                        "Orçamento",
-                                        "Central & Concluídos",
-                                        Icons.request_quote_outlined,
-                                        corAmareloSuave,
-                                        () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(builder: (_) => const TelaListaOrcamentosSalvos()),
-                                        ).then((_) => _sincronizar()),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-
-                                // 3. Oficina & Recibo
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _cardCompactoComBadge(
-                                        "Oficina",
-                                        "Bancada",
-                                        Icons.build_circle_rounded,
-                                        Colors.orangeAccent,
-                                        qtdOficina,
-                                        () async {
-                                          await _marcarListaComoVisualizada(idsOficina);
-                                          if (!context.mounted) return;
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(builder: (_) => TelaOficina(usuarioLogado: widget.usuarioLogado)),
-                                          ).then((_) => _sincronizar());
-                                        },
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: _cardCompacto(
-                                        "Recibo",
-                                        "Quitado",
-                                        Icons.receipt_long_rounded,
-                                        corCianoEletrico,
-                                        () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(builder: (_) => const TelaEmissaoDoc(tipoDoc: 'RECIBO')),
-                                        ).then((_) => _sincronizar()),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-
-                                // 4. Clientes & Laudo
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _cardCompacto(
-                                        "Clientes",
-                                        "Contatos & Locais",
-                                        Icons.people_alt_rounded,
-                                        corLaranjaAlerta,
-                                        () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(builder: (_) => const TelaClientes()),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: _cardCompacto(
-                                        "Laudo",
-                                        "Vistorias & Fotos",
-                                        Icons.apartment_rounded,
-                                        corCianoEletrico,
-                                        () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(builder: (_) => TelaRelatoriosCondominio(usuarioLogado: widget.usuarioLogado)),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-
-                                // 5. Diário / Notas & Relatório
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _cardCompacto(
-                                        "Diário / Notas",
-                                        "Anotações & Alarme",
-                                        Icons.note_alt_rounded,
-                                        corRoxoNotas,
-                                        () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(builder: (_) => const TelaNotas()),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: _cardCompacto(
-                                        "Relatório",
-                                        "Histórico produção",
-                                        Icons.history_edu_rounded,
-                                        corAmareloSuave,
-                                        () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(builder: (_) => TelaHistoricoFuncionario(usuarioLogado: widget.usuarioLogado)),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-
-                                // 6. Trabalho sem O.S
-                                _cardHorizontal(
-                                  "Trabalho sem O.S",
-                                  "Serviço executado de campo",
-                                  Icons.build_circle_rounded,
-                                  corCianoEletrico,
-                                  () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => TelaLancamentoTrabalhoFuncionario(
-                                        usuarioLogado: widget.usuarioLogado,
-                                        modoAdmin: false,
-                                      ),
-                                    ),
-                                  ).then((_) => _sincronizar()),
-                                ),
-                                const SizedBox(height: 20),
-                              ],
-                            ],
-                          );
-                        },
-                      ),
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
@@ -1648,7 +1443,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                 ),
                                 const SizedBox(height: 8),
                                 _cardHorizontal(
-                                  "Relatórios de Condomínio",
+                                  "Laudo",
                                   "Laudos periciais com equipamentos, até 10 fotos e WhatsApp",
                                   Icons.apartment_rounded,
                                   corCianoEletrico,
@@ -1689,7 +1484,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                 ),
                                 const SizedBox(height: 8),
                                 _cardHorizontal(
-                                  "Meu Histórico e Relatório",
+                                  "Relatório",
                                   "Prestação de contas e histórico de produção",
                                   Icons.history_edu_rounded,
                                   corAmareloSuave,
@@ -1808,3 +1603,4 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
       ),
     );
   }
+}

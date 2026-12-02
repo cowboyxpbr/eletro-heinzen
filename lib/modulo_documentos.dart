@@ -559,6 +559,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
 
     await _sincronizarOrcamentoParaCicloOS(orc, marcarComoAprovado: true);
     if (mounted) setState(() => _abaOrcamentos = 'Aprovado');
+    if (mounted) setState(() => _abaOrcamentos = 'Aprovado');
   }
 
   Future<void> _sincronizarOrcamentoParaCicloOS(
@@ -1494,7 +1495,6 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     await ServicoOrcamentosSalvos.salvarOuAtualizar(orc);
     _idOrcamentoEditando = orc['id']?.toString();
 
-    // Se o orçamento já está vinculado a uma O.S. existente no banco, atualiza os itens/peças nela sem duplicar e mantendo em Em Aberto até clicar em Aprovar
     if (_idOSOrigem != null) {
       try {
         final itensSemValor = _itens.map((e) {
@@ -1515,7 +1515,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
 
     if (mostrarFeedback && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: Colors.green, content: Text('💾 Orçamento #$numOSOficial salvo em "Em Aberto" (pronto para Aprovar ou Editar)!')),
+        SnackBar(backgroundColor: Colors.green, content: Text('💾 Orçamento #$numOSOficial salvo em Em Aberto (pronto para Aprovar ou Editar)!')),
       );
     }
   }

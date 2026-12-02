@@ -1,3 +1,4 @@
+import '../servico_licenca_bugs.dart';
 import '../app_base.dart';
 import 'dart:convert';
 import '../universal_io.dart';
@@ -441,7 +442,12 @@ class ServicoOS {
       final locais = await carregarLocal();
       locais.insert(0, os);
       await salvarLocal(locais);
-      return false;
+      await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarOS(
+        numeroOS: os.numeroOS,
+        dados: os.toMap(),
+        ehInsert: true,
+      );
+      return true;
     }
   }
 

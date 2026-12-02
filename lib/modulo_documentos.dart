@@ -1,3 +1,4 @@
+import 'servico_licenca_bugs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'servico_arquivo.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -20,13 +21,22 @@ import 'models/os_model.dart';
 // ============================================================================
 class ServicoOrcamentosSalvos {
   static const String _chavePrefs = 'orcamentos_salvos_app_v2';
+  static final RegExp _regOrcCloud = RegExp(r'\[ORC_CLOUD\](.*?)\[/ORC_CLOUD\]', dotAll: true);
 
   static Future<File> _obterArquivo() async {
     final dir = await getApplicationDocumentsDirectory();
     return File('${dir.path}/orcamentos_salvos_app.json');
   }
 
-  static Future<List<Map<String, dynamic>>> carregar() async {
+  static String _chaveUnicaOrc(Map<String, dynamic> m) {
+    final numOS = (m['numero_os_origem'] ?? '').toString().trim().toLowerCase();
+    if (numOS.isNotEmpty) return 'os:$numOS';
+    final idOS = (m['id_os_origem'] ?? '').toString().trim();
+    if (idOS.isNotEmpty) return 'idos:$idOS';
+    return 'id:${(m['id'] ?? '').toString().trim()}';
+  }
+
+  static Future<List<Map<String, dynamic>>> _carregarLocal() async {
     final List<Map<String, dynamic>> resultado = [];
     final Set<String> chavesVistas = {};
 
@@ -37,9 +47,11 @@ class ServicoOrcamentosSalvos {
         final List dec = jsonDecode(txtPrefs);
         for (final e in dec) {
           final m = Map<String, dynamic>.from(e);
-          final k = "${m['id'] ?? ''}|${m['numero_os_origem'] ?? ''}";
-          chavesVistas.add(k);
-          resultado.add(m);
+          final k = _chaveUnicaOrc(m);
+          if (!chavesVistas.contains(k)) {
+            chavesVistas.add(k);
+            resultado.add(m);
+          }
         }
       }
     } catch (_) {}
@@ -51,7 +63,7 @@ class ServicoOrcamentosSalvos {
         final List dec = jsonDecode(txt);
         for (final e in dec) {
           final m = Map<String, dynamic>.from(e);
-          final k = "${m['id'] ?? ''}|${m['numero_os_origem'] ?? ''}";
+          final k = _chaveUnicaOrc(m);
           if (!chavesVistas.contains(k)) {
             chavesVistas.add(k);
             resultado.add(m);
@@ -61,6 +73,71 @@ class ServicoOrcamentosSalvos {
     } catch (_) {}
 
     return resultado;
+  }
+
+  static Future<List<Map<String, dynamic>>> carregar() async {
+    final locais = await _carregarLocal();
+    final Map<String, Map<String, dynamic>> mapaUnificado = {};
+
+    for (final loc in locais) {
+      mapaUnificado[_chaveUnicaOrc(loc)] = loc;
+    }
+
+    List<Map<String, dynamic>> listaOSFonte = [];
+    try {
+      final resNuvem = await supabase
+          .from('ordens_servico')
+          .select()
+          .order('id', ascending: false)
+          .limit(300)
+          .timeout(const Duration(seconds: 7));
+      listaOSFonte = List<Map<String, dynamic>>.from(resNuvem as List);
+      await ServicoLicencaBugs.salvarCacheTabelaLocal('ordens_servico', listaOSFonte);
+    } catch (_) {
+      listaOSFonte = await ServicoLicencaBugs.lerCacheTabelaLocal('ordens_servico');
+    }
+
+    for (final osMap in listaOSFonte) {
+      final obs = (osMap['observacao_tecnico'] ?? '').toString();
+      final stOS = (osMap['status'] ?? '').toString().trim();
+      final stLower = stOS.toLowerCase();
+      if (stLower == 'cancelada' || stLower.contains('exclu')) continue;
+
+      final match = _regOrcCloud.firstMatch(obs);
+      if (match != null) {
+        try {
+          final dec = jsonDecode(match.group(1)!.trim());
+          if (dec is Map) {
+            final orcNuvem = Map<String, dynamic>.from(dec);
+            orcNuvem['id_os_origem'] = osMap['id'];
+            if ((orcNuvem['numero_os_origem'] ?? '').toString().trim().isEmpty) {
+              orcNuvem['numero_os_origem'] = (osMap['numero_os'] ?? '').toString();
+            }
+            if (stLower == 'faturada' || stLower == 'faturado' || stLower.contains('faturad') || stLower.contains('concluíd') || stLower.contains('concluid')) {
+              orcNuvem['status'] = 'Concluído / Faturado';
+            } else if (stLower == 'aguardando orçamento' || stLower == 'aguardando orcamento') {
+              orcNuvem['status'] = 'Aguardando Correção';
+            } else if (stLower != 'orçamento em aberto' && stLower != 'orcamento em aberto') {
+              orcNuvem['status'] = 'Aprovado';
+            }
+            mapaUnificado[_chaveUnicaOrc(orcNuvem)] = orcNuvem;
+          }
+        } catch (_) {}
+      }
+    }
+
+    for (final loc in locais) {
+      if (loc['sincronizado_nuvem'] == false) {
+        try {
+          await _sincronizarOrcamentoNaNuvem(loc);
+          mapaUnificado[_chaveUnicaOrc(loc)] = loc;
+        } catch (_) {}
+      }
+    }
+
+    final listaFinal = mapaUnificado.values.toList();
+    await salvarLista(listaFinal);
+    return listaFinal;
   }
 
   static Future<void> salvarLista(List<Map<String, dynamic>> lista) async {
@@ -75,10 +152,119 @@ class ServicoOrcamentosSalvos {
     } catch (_) {}
   }
 
+  static Future<void> _sincronizarOrcamentoNaNuvem(Map<String, dynamic> orc) async {
+    final numOS = (orc['numero_os_origem'] ?? '').toString().trim();
+    if (numOS.isEmpty) return;
+
+    final copiaSemFotoPesada = Map<String, dynamic>.from(orc)..remove('sincronizado_nuvem');
+    final jsonOrc = jsonEncode(copiaSemFotoPesada);
+    final tagCloud = '[ORC_CLOUD]$jsonOrc[/ORC_CLOUD]';
+
+    final stOrc = (orc['status'] ?? 'Pendente').toString().toLowerCase();
+    final bool jaAprovado = stOrc.startsWith('aprovad');
+    final bool jaConcluido = stOrc.contains('faturad') || stOrc.contains('conclu');
+
+    final List<String> itensSemValor = [];
+    if (orc['itens_lista'] != null && orc['itens_lista'] is List) {
+      for (final raw in (orc['itens_lista'] as List)) {
+        if (raw is Map) {
+          final d = (raw['descricao'] ?? '').toString().trim();
+          final q = raw['quantidade'];
+          final qStr = (q is num) ? (q % 1 == 0 ? q.toInt().toString() : q.toString()) : '1';
+          if (d.isNotEmpty) itensSemValor.add('${qStr}x $d');
+        }
+      }
+    }
+
+    final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
+      solicitacaoInicial: (orc['laudo_descritivo'] ?? '').toString().trim().isNotEmpty
+          ? orc['laudo_descritivo'].toString().trim()
+          : 'Orçamento #$numOS',
+      itensPecas: itensSemValor,
+    );
+
+    final obsVisivel = jaAprovado
+        ? '[ORÇAMENTO APROVADO #$numOS]'
+        : '[ORÇAMENTO SALVO #$numOS]: Aguardando aprovação.';
+
+    final statusInicialNuvem = jaConcluido
+        ? 'Faturado'
+        : (jaAprovado ? CicloOSStatus.aguardandoEscritorio : 'Orçamento em Aberto');
+
+    try {
+      Map<String, dynamic>? existente;
+      if (orc['id_os_origem'] != null) {
+        final r = await supabase.from('ordens_servico').select().eq('id', orc['id_os_origem']).maybeSingle().timeout(const Duration(seconds: 6));
+        if (r != null) existente = Map<String, dynamic>.from(r);
+      }
+      if (existente == null) {
+        final r = await supabase.from('ordens_servico').select().eq('numero_os', numOS).maybeSingle().timeout(const Duration(seconds: 6));
+        if (r != null) existente = Map<String, dynamic>.from(r);
+      }
+
+      if (existente != null && existente['id'] != null) {
+        orc['id_os_origem'] = existente['id'];
+        final obsAntigaLimpa = (existente['observacao_tecnico'] ?? '').toString().replaceAll(_regOrcCloud, '').trim();
+        final novaObs = '${obsAntigaLimpa.isNotEmpty ? obsAntigaLimpa : obsVisivel}\n$tagCloud';
+
+        final Map<String, dynamic> payloadUpdate = {
+          'descricao_problema': descEstruturada,
+          'observacao_tecnico': novaObs,
+        };
+        if (jaAprovado && ((existente['status'] ?? '').toString().toLowerCase().contains('orçamento'))) {
+          payloadUpdate['status'] = CicloOSStatus.aguardandoEscritorio;
+        }
+        await supabase.from('ordens_servico').update(payloadUpdate).eq('id', existente['id']).timeout(const Duration(seconds: 6));
+      } else {
+        final ins = await supabase.from('ordens_servico').insert({
+          'numero_os': numOS,
+          'cliente': orc['cliente_nome'] ?? 'Cliente',
+          'telefone': orc['cliente_telefone'] ?? '',
+          'endereco': orc['cliente_endereco'] ?? '',
+          'descricao_problema': descEstruturada,
+          'tecnico_designado': 'escritorio',
+          'prioridade': 'Normal',
+          'status': statusInicialNuvem,
+          'data_abertura': (orc['data'] ?? DateFormat('dd/MM/yyyy').format(DateTime.now())).toString(),
+          'observacao_tecnico': '$obsVisivel\n$tagCloud',
+          'visualizado_pelo_tecnico': false,
+        }).select('id').maybeSingle().timeout(const Duration(seconds: 6));
+
+        if (ins != null && ins['id'] != null) {
+          orc['id_os_origem'] = ins['id'];
+        }
+      }
+      orc['sincronizado_nuvem'] = true;
+    } catch (_) {
+      orc['sincronizado_nuvem'] = false;
+      await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarOS(
+        id: orc['id_os_origem'],
+        numeroOS: numOS,
+        ehInsert: orc['id_os_origem'] == null,
+        dados: {
+          'numero_os': numOS,
+          'cliente': orc['cliente_nome'] ?? 'Cliente',
+          'telefone': orc['cliente_telefone'] ?? '',
+          'endereco': orc['cliente_endereco'] ?? '',
+          'descricao_problema': descEstruturada,
+          'tecnico_designado': 'escritorio',
+          'prioridade': 'Normal',
+          'status': statusInicialNuvem,
+          'data_abertura': (orc['data'] ?? DateFormat('dd/MM/yyyy').format(DateTime.now())).toString(),
+          'observacao_tecnico': '$obsVisivel\n$tagCloud',
+          'visualizado_pelo_tecnico': false,
+        },
+      );
+    }
+  }
+
   static Future<void> salvarOuAtualizar(Map<String, dynamic> orcamento) async {
-    final lista = await carregar();
+    final lista = await _carregarLocal();
     final id = (orcamento['id'] ?? DateTime.now().millisecondsSinceEpoch.toString()).toString();
     orcamento['id'] = id;
+
+    await _sincronizarOrcamentoNaNuvem(orcamento);
+
     final numOS = (orcamento['numero_os_origem'] ?? '').toString().trim().toLowerCase();
     final idOS = (orcamento['id_os_origem'] ?? '').toString().trim();
 
@@ -113,15 +299,45 @@ class ServicoOrcamentosSalvos {
     return null;
   }
 
-  static Future<void> excluir(String id) async {
-    final lista = await carregar();
+  static Future<void> excluir(String id, {String? numeroOS, dynamic idOS}) async {
+    final lista = await _carregarLocal();
+    Map<String, dynamic>? removido;
+    for (final item in lista) {
+      if ((item['id'] ?? '').toString() == id.toString()) {
+        removido = item;
+        break;
+      }
+    }
     lista.removeWhere((item) => (item['id'] ?? '').toString() == id.toString());
     await salvarLista(lista);
+
+    try {
+      final numAlvo = (numeroOS ?? removido?['numero_os_origem'] ?? '').toString().trim();
+      final idOSAlvo = idOS ?? removido?['id_os_origem'];
+      Map<String, dynamic>? row;
+      if (idOSAlvo != null) {
+        final r = await supabase.from('ordens_servico').select().eq('id', idOSAlvo).maybeSingle().timeout(const Duration(seconds: 5));
+        if (r != null) row = Map<String, dynamic>.from(r);
+      }
+      if (row == null && numAlvo.isNotEmpty) {
+        final r = await supabase.from('ordens_servico').select().eq('numero_os', numAlvo).maybeSingle().timeout(const Duration(seconds: 5));
+        if (r != null) row = Map<String, dynamic>.from(r);
+      }
+      if (row != null && row['id'] != null) {
+        final st = (row['status'] ?? '').toString().trim().toLowerCase();
+        if (st == 'orçamento em aberto' || st == 'orcamento em aberto') {
+          await supabase.from('ordens_servico').delete().eq('id', row['id']);
+        } else {
+          final obsLimpa = (row['observacao_tecnico'] ?? '').toString().replaceAll(_regOrcCloud, '').trim();
+          await supabase.from('ordens_servico').update({'observacao_tecnico': obsLimpa}).eq('id', row['id']);
+        }
+      }
+    } catch (_) {}
   }
 
   static Future<void> limparAntigos90Dias() async {
     try {
-      final lista = await carregar();
+      final lista = await _carregarLocal();
       final hoje = DateTime.now();
       final fmt = DateFormat('dd/MM/yyyy');
       bool alterou = false;
@@ -204,10 +420,23 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
 
     bool alterouLocal = false;
     for (final orc in orcs) {
+      final osVinc = _buscarOSVinculada(orc, todasOS);
+      final stOSBanco = (osVinc?['status'] ?? '').toString().trim().toLowerCase();
+      final stLocal = (orc['status'] ?? 'Pendente').toString().toLowerCase();
+
+      if (osVinc != null && orc['id_os_origem'] == null) {
+        orc['id_os_origem'] = osVinc['id'];
+        alterouLocal = true;
+      }
+
       if (_estaFaturadoNoBanco(orc, todasOS, todosServicos)) {
-        final stLocal = (orc['status'] ?? '').toString().toLowerCase();
         if (!stLocal.contains('faturad') && !stLocal.contains('concluíd') && !stLocal.contains('concluid')) {
           orc['status'] = 'Concluído / Faturado';
+          alterouLocal = true;
+        }
+      } else if (stOSBanco == 'aguardando orçamento' || stOSBanco == 'aguardando orcamento') {
+        if (stLocal.startsWith('aprovad')) {
+          orc['status'] = 'Aguardando Correção';
           alterouLocal = true;
         }
       }
@@ -422,6 +651,25 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                       ),
                     ),
                   ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: const Color(0x1FFF5252),
+                        foregroundColor: Colors.redAccent,
+                        side: const BorderSide(color: Colors.redAccent, width: 1.2),
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                      label: const Text('Excluir Orçamento', style: TextStyle(fontWeight: FontWeight.bold)),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _confirmarExcluir(orc);
+                      },
+                    ),
+                  ),
+                ),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton(
@@ -560,6 +808,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     await _sincronizarOrcamentoParaCicloOS(orc, marcarComoAprovado: true);
     if (mounted) setState(() => _abaOrcamentos = 'Aprovado');
     if (mounted) setState(() => _abaOrcamentos = 'Aprovado');
+    if (mounted) setState(() => _abaOrcamentos = 'Aprovado');
   }
 
   Future<void> _sincronizarOrcamentoParaCicloOS(
@@ -667,26 +916,76 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
     }
   }
 
-  void _confirmarExcluir(String id) {
+  void _confirmarExcluir(dynamic orcOuId) {
+    final String id = (orcOuId is Map) ? (orcOuId['id'] ?? '').toString() : (orcOuId ?? '').toString();
+    final String cliente = (orcOuId is Map) ? (orcOuId['cliente_nome'] ?? 'Cliente').toString() : '';
+    final String numOS = (orcOuId is Map) ? (orcOuId['numero_os_origem'] ?? '').toString() : '';
+    final dynamic idOS = (orcOuId is Map) ? orcOuId['id_os_origem'] : null;
+    final double valor = (orcOuId is Map && orcOuId['valor_total'] is num) ? (orcOuId['valor_total'] as num).toDouble() : 0.0;
+    final String valorFmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(valor);
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: corCardFundo,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Colors.redAccent)),
-        title: const Text('Excluir Orçamento?', style: TextStyle(color: Colors.redAccent, fontSize: 16)),
-        content: const Text('Deseja realmente apagar este orçamento da sua lista?'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.redAccent, width: 1.4)),
+        title: const Row(
+          children: [
+            Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 22),
+            SizedBox(width: 8),
+            Expanded(child: Text('Confirmar Exclusão?', style: TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold))),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Deseja realmente excluir este orçamento da Central de Orçamentos?', style: TextStyle(fontSize: 13, color: corTextoClaro)),
+            if (cliente.isNotEmpty || numOS.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0x1FFF5252),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.redAccent.withOpacity(0.4)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (numOS.isNotEmpty)
+                      Text('O.S. Vinculada: #$numOS', style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold, fontSize: 12)),
+                    if (cliente.isNotEmpty)
+                      Text('Cliente: $cliente', style: const TextStyle(color: corTextoClaro, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                    if (valor > 0)
+                      Text('Valor: $valorFmt', style: const TextStyle(color: corCianoSuave, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
-            child: const Text('Sim, Excluir'),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            icon: const Icon(Icons.delete_outline_rounded, size: 16),
+            label: const Text('Sim, Excluir', style: TextStyle(fontWeight: FontWeight.bold)),
             onPressed: () async {
-              await ServicoOrcamentosSalvos.excluir(id);
+              await ServicoOrcamentosSalvos.excluir(id, numeroOS: numOS, idOS: idOS);
               if (ctx.mounted) Navigator.pop(ctx);
               _iniciar();
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(backgroundColor: Colors.green, content: Text('🗑️ Orçamento excluído da lista!')),
+                  const SnackBar(backgroundColor: Colors.redAccent, content: Text('🗑️ Orçamento excluído com sucesso!')),
                 );
               }
             },
@@ -743,7 +1042,10 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                       },
                     ),
                   ),
-                ).then((_) => _iniciar());
+                ).then((_) {
+                  if (mounted) setState(() => _abaOrcamentos = 'Aberto');
+                  _iniciar();
+                });
               },
             ),
           ),
@@ -1132,34 +1434,23 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                           label: const Text('Aprovar', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           onPressed: () => _aprovarEEnviarAoCiclo(orc),
                         ),
-                      if (isAprovado && !isConcluido) ...[
+                      if (isAprovado && !isConcluido)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                           decoration: BoxDecoration(
-                            color: Colors.white10,
+                            color: corVerdeWhats.withOpacity(0.12),
                             borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: corVerdeWhats.withOpacity(0.4)),
                           ),
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.lock_outline, size: 12, color: Colors.grey),
+                              Icon(Icons.check_circle_outline, size: 12, color: corVerdeWhats),
                               SizedBox(width: 4),
-                              Text('Correção só via Gerir Ciclo', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                              Text('Em andamento no Gerir Ciclo de O.S.', style: TextStyle(fontSize: 10, color: corVerdeWhats, fontWeight: FontWeight.bold)),
                             ],
                           ),
                         ),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.orangeAccent,
-                            foregroundColor: Colors.black,
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          ),
-                          icon: const Icon(Icons.alt_route_rounded, size: 14),
-                          label: const Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                          onPressed: () => _sincronizarOrcamentoParaCicloOS(orc, marcarComoAprovado: true),
-                        ),
-                      ],
                       if (isConcluido)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -1177,11 +1468,18 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                             ],
                           ),
                         ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.delete, color: Colors.redAccent, size: 18),
-                        tooltip: 'Excluir Orçamento',
-                        onPressed: () => _confirmarExcluir(orc['id']),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: const Color(0x1FFF5252),
+                          foregroundColor: Colors.redAccent,
+                          side: const BorderSide(color: Colors.redAccent, width: 1.1),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 15),
+                        label: const Text('Excluir', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                        onPressed: () => _confirmarExcluir(orc),
                       ),
                     ],
                   ),
@@ -1494,28 +1792,11 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
 
     await ServicoOrcamentosSalvos.salvarOuAtualizar(orc);
     _idOrcamentoEditando = orc['id']?.toString();
-
-    if (_idOSOrigem != null) {
-      try {
-        final itensSemValor = _itens.map((e) {
-          final qStr = (e.quantidade % 1 == 0) ? e.quantidade.toInt().toString() : e.quantidade.toString();
-          return "$qStr" + "x ${e.descricao}";
-        }).toList();
-        final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
-          solicitacaoInicial: _laudoCampoCtrl.text.trim().isNotEmpty ? _laudoCampoCtrl.text.trim() : "Orçamento emitido (#$numOSOficial)",
-          itensPecas: itensSemValor,
-        );
-        await supabase.from('ordens_servico').update({
-          'descricao_problema': descEstruturada,
-          'observacao_tecnico': "[ORÇAMENTO SALVO #$numOSOficial]: Aguardando aprovação do cliente.",
-          if (_equipamentos.isNotEmpty) 'equipamentos': _equipamentos.map((e) => e.toMap()).toList(),
-        }).eq('id', _idOSOrigem);
-      } catch (_) {}
-    }
+    _idOSOrigem = orc['id_os_origem'];
 
     if (mostrarFeedback && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: Colors.green, content: Text('💾 Orçamento #$numOSOficial salvo em Em Aberto (pronto para Aprovar ou Editar)!')),
+        SnackBar(backgroundColor: Colors.green, content: Text('💾 Orçamento #$numOSOficial salvo (Online + Offline)!')),
       );
     }
   }

@@ -228,12 +228,13 @@ class _TelaClientesState extends State<TelaClientes> {
                     Expanded(
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
+                          backgroundColor: const Color(0x1FFF5252),
                           foregroundColor: Colors.redAccent,
                           side: const BorderSide(color: Colors.redAccent, width: 1.2),
                           padding: const EdgeInsets.symmetric(vertical: 11),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        icon: const Icon(Icons.delete_outline, size: 17),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 17),
                         label: const Text('Excluir Cliente', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
                         onPressed: () {
                           Navigator.pop(ctxLeitura);
@@ -411,14 +412,21 @@ class _TelaClientesState extends State<TelaClientes> {
       builder: (ctx) => AlertDialog(
         backgroundColor: corCardFundo,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Colors.redAccent)),
-        title: const Text('Excluir Cliente?', style: TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold)),
+        title: const Row(
+          children: [
+            Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 22),
+            SizedBox(width: 8),
+            Text('Excluir Cliente?', style: TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
+        ),
         content: Text('Deseja realmente remover o cliente ${c.nome} do sistema?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-          ElevatedButton(
+          ElevatedButton.icon(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            icon: const Icon(Icons.delete_outline_rounded, size: 16),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Sim, Excluir'),
+            label: const Text('Sim, Excluir'),
           ),
         ],
       ),

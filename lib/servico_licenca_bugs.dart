@@ -40,7 +40,6 @@ class ServicoLicencaBugs {
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      // 1. Atualiza o cache local imediatamente para a UI refletir offline na mesma hora
       final lista = await lerCacheTabelaLocal('ordens_servico');
       final idStr = (id ?? '').toString().trim();
       final numStr = (numeroOS ?? dados['numero_os'] ?? '').toString().trim().toLowerCase();
@@ -64,7 +63,6 @@ class ServicoLicencaBugs {
       }
       await salvarCacheTabelaLocal('ordens_servico', lista);
 
-      // 2. Grava na fila offline para sincronizar assim que a internet voltar
       final filaRaw = prefs.getString(_chaveFilaOSOffline);
       final List<Map<String, dynamic>> fila = (filaRaw != null && filaRaw.isNotEmpty)
           ? (jsonDecode(filaRaw) as List).map((e) => Map<String, dynamic>.from(e)).toList()
@@ -136,7 +134,6 @@ class ServicoLicencaBugs {
   }) async* {
     String ultimoJson = '';
 
-    // 1. Entrega imediatamente o cache local (abre em 0.1s mesmo 100% sem internet!)
     final cacheInicial = await lerCacheTabelaLocal(tabela);
     if (cacheInicial.isNotEmpty) {
       ultimoJson = jsonEncode(cacheInicial);
@@ -160,7 +157,6 @@ class ServicoLicencaBugs {
           yield lista;
         }
       } catch (_) {
-        // 2. Fallback Offline: se estiver sem internet, emite o cache local atualizado (inclui edicoes offline feitas pelo usuario)
         final cacheAtual = await lerCacheTabelaLocal(tabela);
         final jsonCache = jsonEncode(cacheAtual);
         if (jsonCache != ultimoJson) {
@@ -168,23 +164,6 @@ class ServicoLicencaBugs {
           yield cacheAtual;
         }
       }
-      await Future.delayed(const Duration(seconds: 3));
-    }
-  }) async* {
-    String ultimoJson = '';
-    while (true) {
-      try {
-        dynamic query = supabase.from(tabela).select();
-        if (orderBy != null) query = query.order(orderBy, ascending: ascending);
-        if (limit != null) query = query.limit(limit);
-        final res = await query.timeout(const Duration(seconds: 5));
-        final lista = List<Map<String, dynamic>>.from(res as List);
-        final novoJson = jsonEncode(lista);
-        if (novoJson != ultimoJson) {
-          ultimoJson = novoJson;
-          yield lista;
-        }
-      } catch (_) {}
       await Future.delayed(const Duration(seconds: 3));
     }
   }

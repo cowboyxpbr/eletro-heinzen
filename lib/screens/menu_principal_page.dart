@@ -48,8 +48,8 @@ class TelaMenuPrincipal extends StatefulWidget {
 
 class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
   int _pendentesOffline = 0;
-  late final Stream<List<Map<String, dynamic>>> _streamOSMenu;
-  late final Stream<List<Map<String, dynamic>>> _streamServicosMenu;
+  final Stream<List<Map<String, dynamic>>> _streamOSMenu = supabase.from('ordens_servico').stream(primaryKey: ['id']);
+  final Stream<List<Map<String, dynamic>>> _streamServicosMenu = supabase.from('servicos').stream(primaryKey: ['id']);
   int _ultimoQtdFaturar = 0;
   StreamSubscription? _vigilanteSessaoSub;
   Timer? _timerAlarmeGlobal;
@@ -1268,7 +1268,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                   children: [
                                     Expanded(
                                       child: StreamBuilder<List<Map<String, dynamic>>>(
-                                        stream: supabase.from('servicos').stream(primaryKey: ['id']),
+                                        stream: _streamServicosMenu,
                                         builder: (context, snapSrv) {
                                           int vencidasD1 = 0;
                                           for (final s in (snapSrv.data ?? [])) {

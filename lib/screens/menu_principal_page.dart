@@ -150,36 +150,8 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
   }
 
   Future<void> _verificarLicenca() async {
-    try {
-      final res = await supabase.from('empresas').select().limit(1).maybeSingle();
-      if (res != null) {
-        final status = (res['status'] ?? 'ativo').toString().toLowerCase();
-        final validadeStr = res['validade']?.toString();
-        DateTime? validade;
-        if (validadeStr != null) {
-          validade = DateTime.tryParse(validadeStr);
-        }
-        final agora = DateTime.now();
-        final expirado = (validade != null && agora.isAfter(validade)) ||
-            status == 'bloqueado' ||
-            status == 'suspenso' ||
-            status == 'pendente' ||
-            status == 'aguardando_cadastro';
-
-        if (expirado && false) {
-          if (!mounted) return;
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => LicencaBloqueadaPage(
-                dadosEmpresa: res,
-                usuarioLogado: widget.usuarioLogado,
-              ),
-            ),
-          );
-        }
-      }
-    } catch (_) {}
+    // Tabela empresas desativada (evita 404 e tela branca)
+    return;
   }
 
   @override

@@ -1683,36 +1683,31 @@ class PdfEngine {
             pw.SizedBox(height: 10),
             pw.Container(
               width: double.infinity,
-              padding: const pw.EdgeInsets.all(8),
+              padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: pw.BoxDecoration(
                 color: _corFundoCinza,
-                borderRadius: pw.BorderRadius.circular(5),
+                borderRadius: pw.BorderRadius.circular(4),
                 border: pw.Border.all(color: _corBorda, width: 0.7),
               ),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
-                  pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: [
-                      pw.Text(
-                        'LAUDO FOTOGRAFICO DE CAMPO / BANCADA',
-                        style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: _corAzulMarinho),
-                      ),
-                      pw.Text(
-                        'Fotos Padronizadas (4x4 cm)',
-                        style: const pw.TextStyle(fontSize: 7.2, color: _corTextoCinza),
-                      ),
-                    ],
+                  pw.Text(
+                    'LAUDO FOTOGRAFICO DE CAMPO / BANCADA',
+                    style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: _corAzulMarinho),
                   ),
-                  pw.SizedBox(height: 6),
-                  pw.Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: fotosCards,
+                  pw.Text(
+                    'Fotos Padronizadas (4x4 cm)',
+                    style: const pw.TextStyle(fontSize: 7.2, color: _corTextoCinza),
                   ),
                 ],
               ),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: fotosCards,
             ),
           ],
           // ASSINATURAS SEMPRE POR ULTIMO (ABAIXO DAS FOTOS)

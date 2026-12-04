@@ -1823,7 +1823,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
         cliente: _clienteAtual!,
         destaque: tituloDestaqueFinal,
         itens: _itens,
-        obs: '${_obsCtrl.text.trim()}\nRef. O.S. Nº ' + numOSOficial + '\nData de Emissão: ${_dataDocCtrl.text.trim()}'.trim(),
+        obs: '${_obsCtrl.text.trim()} | Ref. O.S. Nº $numOSOficial | Data de Emissão: ${_dataDocCtrl.text.trim()}'.trim(),
         laudoDescritivo: _laudoCampoCtrl.text.trim(),
         equipamentos: _equipamentos,
         fotos: _fotos,

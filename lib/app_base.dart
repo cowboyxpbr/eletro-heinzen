@@ -1146,12 +1146,18 @@ class PdfEngine {
   }
 
   static pw.Widget _construirCabecalhoEmpresa([pw.MemoryImage? imgBanner]) {
+    final double larguraUtil = PdfPageFormat.a4.width - 48;
+    double alturaProporcional = 74.0;
+    if (imgBanner != null && (imgBanner.width ?? 0) > 0 && (imgBanner.height ?? 0) > 0) {
+      alturaProporcional = larguraUtil * (imgBanner.height! / imgBanner.width!);
+    }
+
     return pw.Container(
       width: double.infinity,
       decoration: pw.BoxDecoration(
         color: _corAzulEscuroHeader,
-        borderRadius: pw.BorderRadius.circular(6),
-        border: pw.Border.all(color: _corAzulMarinho, width: 1),
+        borderRadius: pw.BorderRadius.circular(5),
+        border: pw.Border.all(color: _corAzulMarinho, width: 0.8),
       ),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -1159,46 +1165,50 @@ class PdfEngine {
         children: [
           if (imgBanner != null)
             pw.ClipRRect(
-              horizontalRadius: 5,
-              verticalRadius: 5,
-              child: pw.Container(
-                width: double.infinity,
-                color: _corAzulEscuroHeader,
-                padding: const pw.EdgeInsets.fromLTRB(4, 4, 4, 2),
-                child: pw.Image(imgBanner, fit: pw.BoxFit.fitWidth),
+              horizontalRadius: 4,
+              verticalRadius: 4,
+              child: pw.SizedBox(
+                width: larguraUtil,
+                height: alturaProporcional,
+                child: pw.Image(
+                  imgBanner,
+                  width: larguraUtil,
+                  height: alturaProporcional,
+                  fit: pw.BoxFit.fill,
+                ),
               ),
             )
           else
             pw.Padding(
-              padding: const pw.EdgeInsets.fromLTRB(12, 8, 12, 4),
+              padding: const pw.EdgeInsets.fromLTRB(10, 6, 10, 2),
               child: pw.Text(
                 'ELETRO HEINZEN',
-                style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: PdfColors.white),
+                style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold, color: PdfColors.white),
               ),
             ),
           pw.Container(
             width: double.infinity,
-            padding: const pw.EdgeInsets.fromLTRB(12, 4, 12, 7),
+            padding: const pw.EdgeInsets.fromLTRB(10, 3, 10, 5),
             decoration: const pw.BoxDecoration(
               color: _corAzulEscuroHeader,
-              border: pw.Border(top: pw.BorderSide(color: _corCiano, width: 0.7)),
+              border: pw.Border(top: pw.BorderSide(color: _corCiano, width: 0.6)),
             ),
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
                   'Comandos Eletricos  |  Motobombas  |  Saunas  |  Aquecedores  |  SPA',
-                  style: pw.TextStyle(fontSize: 8.8, fontWeight: pw.FontWeight.bold, color: _corCianoValor),
+                  style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: _corCianoValor),
                 ),
-                pw.SizedBox(height: 2),
+                pw.SizedBox(height: 1.5),
                 pw.Text(
                   'CNPJ: 25.454.483/0001-25  |  Rua Sao Pedro, 234 - Pereque, Porto Belo - SC',
-                  style: const pw.TextStyle(fontSize: 7.8, color: _corPrataClaro),
+                  style: const pw.TextStyle(fontSize: 7.5, color: _corPrataClaro),
                 ),
                 pw.SizedBox(height: 1),
                 pw.Text(
                   'Fone: (47) 99649-2194  |  Cel/WhatsApp: (47) 98455-3301 (Plantao)',
-                  style: const pw.TextStyle(fontSize: 7.8, color: _corPrataClaro),
+                  style: const pw.TextStyle(fontSize: 7.5, color: _corPrataClaro),
                 ),
               ],
             ),

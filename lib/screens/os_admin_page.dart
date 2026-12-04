@@ -1160,7 +1160,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(side: const BorderSide(color: corCianoEletrico), foregroundColor: corCianoEletrico),
                       icon: const Icon(Icons.edit_note, size: 16),
-                      label: const Text('Editar O.S.'),
+                      label: const Text('Editar'),
                       onPressed: () {
                         Navigator.pop(ctx);
                         _modalEditarOSCompleta(os);
@@ -2247,7 +2247,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                                                 ),
                                                 icon: const Icon(Icons.alt_route_rounded, size: 13),
-                                                label: const Text('Despachar Destino', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                                label: const Text('Despachar', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                                                 onPressed: () => _modalDespacharCicloOS(os),
                                               ),
                                               OutlinedButton.icon(
@@ -2283,7 +2283,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                                                 ),
                                                 icon: const Icon(Icons.print, size: 13),
-                                                label: const Text('Imprimir', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                                label: const Text('Print', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                                                 onPressed: () => _gerarDocOS(os, 'imprimir'),
                                               ),
                                               IconButton(

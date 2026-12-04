@@ -365,6 +365,20 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                             : "[RUA OCORRÊNCIA - ${widget.usuarioLogado.nome}]";
 
                         bool ambasConcluidas = true;
+                        // Atualiza estado visual no celular na hora (independente de sinal)
+                        setState(() {
+                          os.observacaoTecnico = "$prefixo: $relatorio";
+                          if (ehParaleloAtivo) {
+                            os.descricaoProblema = os.descricaoProblema.replaceFirst(RegExp(r'=== FRENTE RUA \[[A-Z]+\]'), '=== FRENTE RUA [CONCLUIDA]');
+                            final f2 = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
+                            ambasConcluidas = !f2.bancadaAtiva && !f2.ruaAtiva;
+                            os.status = ambasConcluidas ? CicloOSStatus.aguardandoEscritorio : CicloOSStatus.executadoParcial;
+                          } else {
+                            os.status = CicloOSStatus.aguardandoEscritorio;
+                          }
+                          os.visualizadoPeloTecnico = false;
+                        });
+
                         if (ehParaleloAtivo) {
                           ambasConcluidas = await ServicoOS.concluirFrenteParalela(
                             id: os.id,
@@ -1038,11 +1052,21 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                         titulo: 'Iniciar Atendimento?',
                                         mensagem: 'Deseja iniciar o atendimento da O.S. #${os.numeroOS} (${os.cliente}) agora?',
                                         corAcao: corCianoEletrico,
-                                        onConfirmar: () {
+                                        onConfirmar: () async {
+                                          // Muda o status na tela imediatamente (funciona mesmo sem internet)
+                                          setState(() {
+                                            if (frentes.temFrenteRua && frentes.ruaPendente) {
+                                              os.descricaoProblema = os.descricaoProblema.replaceFirst('=== FRENTE RUA [PENDENTE]', '=== FRENTE RUA [ANDAMENTO]');
+                                            } else {
+                                              os.status = CicloOSStatus.emAndamentoRua;
+                                            }
+                                            os.visualizadoPeloTecnico = true;
+                                          });
+
                                           if (frentes.temFrenteRua && frentes.ruaPendente) {
-                                            ServicoOS.iniciarRuaParalela(id: os.id, numeroOS: os.numeroOS);
+                                            await ServicoOS.iniciarRuaParalela(id: os.id, numeroOS: os.numeroOS);
                                           } else {
-                                            ServicoOS.atualizarCicloOS(
+                                            await ServicoOS.atualizarCicloOS(
                                               id: os.id,
                                               numeroOS: os.numeroOS,
                                               novoStatus: CicloOSStatus.emAndamentoRua,

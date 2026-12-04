@@ -410,6 +410,7 @@ class OrdemServico {
 
 class ServicoOS {
   static SupabaseClient get _supabase => Supabase.instance.client;
+  static const String _kFilaOSUpdates = 'cache_fila_os_updates_v1';
 
   static Future<File> _getFileLocal() async {
     final d = await getApplicationDocumentsDirectory();
@@ -434,23 +435,122 @@ class ServicoOS {
     return [];
   }
 
-  static Future<bool> criarOS(OrdemServico os) async {
+  /// Atualiza uma O.S. diretamente no arquivo local do celular para funcionar 100% offline
+  static Future<void> _atualizarNoArquivoLocal({
+    required dynamic id,
+    String? numeroOS,
+    required Map<String, dynamic> dadosNovos,
+    List<EquipamentoRelatorio>? equipamentos,
+  }) async {
     try {
-      await _supabase.from('ordens_servico').insert(os.toMap()).timeout(const Duration(seconds: 6));
+      final locais = await carregarLocal();
+      final idStr = (id ?? '').toString().trim();
+      final numStr = (numeroOS ?? '').toString().trim().toLowerCase();
+
+      bool achou = false;
+      for (var os in locais) {
+        final matchId = idStr.isNotEmpty && os.id != null && os.id.toString().trim() == idStr;
+        final matchNum = numStr.isNotEmpty && os.numeroOS.trim().toLowerCase() == numStr;
+        if (matchId || matchNum) {
+          if (dadosNovos.containsKey('status')) os.status = dadosNovos['status'].toString();
+          if (dadosNovos.containsKey('prioridade')) os.prioridade = dadosNovos['prioridade'].toString();
+          if (dadosNovos.containsKey('tecnico_designado')) os.tecnicoDesignado = dadosNovos['tecnico_designado'].toString();
+          if (dadosNovos.containsKey('descricao_problema')) os.descricaoProblema = dadosNovos['descricao_problema'].toString();
+          if (dadosNovos.containsKey('observacao_tecnico')) os.observacaoTecnico = dadosNovos['observacao_tecnico'].toString();
+          if (dadosNovos.containsKey('visualizado_pelo_tecnico')) os.visualizadoPeloTecnico = dadosNovos['visualizado_pelo_tecnico'] == true;
+          if (dadosNovos.containsKey('cliente')) os.cliente = dadosNovos['cliente'].toString();
+          if (dadosNovos.containsKey('telefone')) os.telefone = dadosNovos['telefone'].toString();
+          if (dadosNovos.containsKey('endereco')) os.endereco = dadosNovos['endereco'].toString();
+          if (equipamentos != null) os.equipamentos = equipamentos;
+          achou = true;
+          break;
+        }
+      }
+
+      if (achou) {
+        await salvarLocal(locais);
+      }
+    } catch (_) {}
+  }
+
+  /// Enfileira alteração para sincronizar com Supabase quando voltar a internet
+  static Future<void> _enfileirarUpdateOffline(Map<String, dynamic> itemUpdate) async {
+    try {
+      final d = await getApplicationDocumentsDirectory();
+      final f = File('${d.path}/$_kFilaOSUpdates.json');
+      List fila = [];
+      if (await f.exists()) {
+        try { fila = jsonDecode(await f.readAsString()); } catch (_) {}
+      }
+      fila.add(itemUpdate);
+      await f.writeAsString(jsonEncode(fila));
+    } catch (_) {}
+  }
+
+  /// Sobe todas as O.S. alteradas ou criadas no modo offline assim que a conexão retornar
+  static Future<int> sincronizarFilaOSComNuvem() async {
+    int enviadas = 0;
+    try {
+      final d = await getApplicationDocumentsDirectory();
+      final f = File('${d.path}/$_kFilaOSUpdates.json');
+      if (!await f.exists()) return 0;
+
+      List fila = [];
+      try { fila = jsonDecode(await f.readAsString()); } catch (_) {}
+      if (fila.isEmpty) return 0;
+
+      final List restantes = [];
+      for (final raw in fila) {
+        if (raw is! Map) continue;
+        try {
+          final id = raw['id'];
+          final numOS = raw['numero_os'];
+          final dados = Map<String, dynamic>.from(raw['dados'] ?? {});
+
+          bool ok = false;
+          if (id != null) {
+            final idNum = int.tryParse(id.toString()) ?? id;
+            final up = await _supabase.from('ordens_servico').update(dados).eq('id', idNum).select('id').timeout(const Duration(seconds: 4));
+            ok = up.isNotEmpty;
+          }
+          if (!ok && numOS != null && numOS.toString().trim().isNotEmpty) {
+            final up2 = await _supabase.from('ordens_servico').update(dados).eq('numero_os', numOS.toString().trim()).select('id').timeout(const Duration(seconds: 4));
+            ok = up2.isNotEmpty;
+          }
+          if (ok) {
+            enviadas++;
+          } else {
+            restantes.add(raw);
+          }
+        } catch (_) {
+          restantes.add(raw);
+        }
+      }
+
+      await f.writeAsString(jsonEncode(restantes));
+    } catch (_) {}
+    return enviadas;
+  }
+
+  static Future<bool> criarOS(OrdemServico os) async {
+    final locais = await carregarLocal();
+    locais.removeWhere((x) => x.numeroOS == os.numeroOS);
+    locais.insert(0, os);
+    await salvarLocal(locais);
+
+    try {
+      await _supabase.from('ordens_servico').insert(os.toMap()).timeout(const Duration(seconds: 4));
       return true;
     } catch (_) {
-      final locais = await carregarLocal();
-      locais.insert(0, os);
-      await salvarLocal(locais);
-      await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarOS(
-        numeroOS: os.numeroOS,
-        dados: os.toMap(),
-        ehInsert: true,
-      );
-      return true;
+      await _enfileirarUpdateOffline({
+        'numero_os': os.numeroOS,
+        'dados': os.toMap(),
+      });
+      return false;
     }
   }
 
+  /// Atualiza O.S. com garantia offline: SALVA PRIMEIRO NO CELULAR e depois sincroniza
   static Future<void> atualizarCicloOS({
     required dynamic id,
     String? numeroOS,
@@ -477,88 +577,105 @@ class ServicoOS {
       if (visualizadoPeloTecnico != null) 'visualizado_pelo_tecnico': visualizadoPeloTecnico,
     };
 
-    bool atualizou = false;
-    if (id != null && id.toString().trim().isNotEmpty) {
-      try {
+    // 1. SALVA IMEDIATAMENTE NO CACHE LOCAL (garante funcionamento offline!)
+    await _atualizarNoArquivoLocal(
+      id: id,
+      numeroOS: numeroOS,
+      dadosNovos: dados,
+      equipamentos: equipamentos,
+    );
+
+    // 2. Tenta enviar para o Supabase; se offline, enfileira
+    bool subiuNuvem = false;
+    try {
+      if (id != null && id.toString().trim().isNotEmpty) {
         final idNum = int.tryParse(id.toString()) ?? id;
         final up = await _supabase
             .from('ordens_servico')
             .update(dados)
             .eq('id', idNum)
             .select('id')
-            .timeout(const Duration(seconds: 10));
-        atualizou = up.isNotEmpty;
-      } catch (_) {}
-    }
-
-    if (!atualizou && numeroOS != null && numeroOS.trim().isNotEmpty) {
-      try {
-        await _supabase
+            .timeout(const Duration(seconds: 4));
+        subiuNuvem = up.isNotEmpty;
+      }
+      if (!subiuNuvem && numeroOS != null && numeroOS.trim().isNotEmpty) {
+        final up2 = await _supabase
             .from('ordens_servico')
             .update(dados)
             .eq('numero_os', numeroOS.trim())
-            .timeout(const Duration(seconds: 10));
-      } catch (_) {}
-    }
+            .select('id')
+            .timeout(const Duration(seconds: 4));
+        subiuNuvem = up2.isNotEmpty;
+      }
 
-    if (equipamentos != null) {
-      try {
-        final eqMap = equipamentos.map((e) => e.toMap()).toList();
-        if (id != null && id.toString().trim().isNotEmpty) {
+      if (equipamentos != null && id != null) {
+        try {
           final idNum = int.tryParse(id.toString()) ?? id;
-          await _supabase.from('ordens_servico').update({'equipamentos': eqMap}).eq('id', idNum);
-        }
-      } catch (_) {}
-    }
+          await _supabase.from('ordens_servico').update({'equipamentos': equipamentos.map((e) => e.toMap()).toList()}).eq('id', idNum);
+        } catch (_) {}
+      }
+    } catch (_) {}
 
-    if (novoStatus == CicloOSStatus.faturada || novoStatus == CicloOSStatus.aguardandoEscritorio) {
-      try {
-        if (id != null && id.toString().trim().isNotEmpty) {
-          final idNum = int.tryParse(id.toString()) ?? id;
-          await _supabase.from('ordens_servico').update({
-            'data_conclusao': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
-          }).eq('id', idNum);
-        }
-      } catch (_) {}
+    if (!subiuNuvem) {
+      await _enfileirarUpdateOffline({
+        'id': id,
+        'numero_os': numeroOS,
+        'dados': dados,
+      });
     }
   }
 
-  /// Marca início da frente de Rua em O.S. paralela sem afetar a frente de Bancada
   static Future<void> iniciarRuaParalela({
     required dynamic id,
     String? numeroOS,
   }) async {
+    final locais = await carregarLocal();
+    final idStr = (id ?? '').toString().trim();
+    final numStr = (numeroOS ?? '').toString().trim().toLowerCase();
+
+    for (var os in locais) {
+      if ((idStr.isNotEmpty && os.id != null && os.id.toString() == idStr) ||
+          (numStr.isNotEmpty && os.numeroOS.trim().toLowerCase() == numStr)) {
+        os.descricaoProblema = os.descricaoProblema.replaceFirst('=== FRENTE RUA [PENDENTE]', '=== FRENTE RUA [ANDAMENTO]');
+        os.visualizadoPeloTecnico = true;
+        break;
+      }
+    }
+    await salvarLocal(locais);
+
     try {
       final idNum = int.tryParse(id.toString()) ?? id;
-      final atual = await _supabase.from('ordens_servico').select('descricao_problema').eq('id', idNum).maybeSingle();
+      final atual = await _supabase.from('ordens_servico').select('descricao_problema').eq('id', idNum).maybeSingle().timeout(const Duration(seconds: 4));
       if (atual != null) {
         var desc = (atual['descricao_problema'] ?? '').toString();
         desc = desc.replaceFirst('=== FRENTE RUA [PENDENTE]', '=== FRENTE RUA [ANDAMENTO]');
-        await _supabase.from('ordens_servico').update({
-          'descricao_problema': desc,
-          'visualizado_pelo_tecnico': true,
-        }).eq('id', idNum);
+        await _supabase.from('ordens_servico').update({'descricao_problema': desc, 'visualizado_pelo_tecnico': true}).eq('id', idNum);
       }
     } catch (_) {}
   }
 
-  /// Conclui uma frente ('BANCADA' ou 'RUA') com leitura fresca no banco;
-  /// retorna true se ambas concluíram (foi para Aguardando Escritório) ou false se ficou Executado Parcial
   static Future<bool> concluirFrenteParalela({
     required dynamic id,
     String? numeroOS,
-    required String frente, // 'BANCADA' | 'RUA'
+    required String frente,
     required String laudoFrente,
     List<EquipamentoRelatorio>? equipamentos,
   }) async {
-    final idNum = int.tryParse(id.toString()) ?? id;
-    Map<String, dynamic>? atual;
-    try {
-      atual = await _supabase.from('ordens_servico').select().eq('id', idNum).maybeSingle();
-    } catch (_) {}
+    final locais = await carregarLocal();
+    final idStr = (id ?? '').toString().trim();
+    final numStr = (numeroOS ?? '').toString().trim().toLowerCase();
+    OrdemServico? osLocal;
 
-    var desc = (atual?['descricao_problema'] ?? '').toString();
-    var obsAtual = (atual?['observacao_tecnico'] ?? '').toString().trim();
+    for (var os in locais) {
+      if ((idStr.isNotEmpty && os.id != null && os.id.toString() == idStr) ||
+          (numStr.isNotEmpty && os.numeroOS.trim().toLowerCase() == numStr)) {
+        osLocal = os;
+        break;
+      }
+    }
+
+    String desc = osLocal?.descricaoProblema ?? '';
+    String obsAtual = osLocal?.observacaoTecnico ?? '';
 
     if (frente == 'BANCADA') {
       desc = desc.replaceFirst(RegExp(r'=== FRENTE BANCADA \[[A-Z]+\]'), '=== FRENTE BANCADA [CONCLUIDA]');
@@ -569,17 +686,12 @@ class ServicoOS {
     final frentes = CicloOSHelper.parsearFrentesParalelas(desc);
     final bool ambasConcluidas = !frentes.bancadaAtiva && !frentes.ruaAtiva;
 
-    // Soma laudos sem apagar o laudo da outra frente
     final marcadorFrente = frente == 'BANCADA' ? '[BANCADA' : '[RUA';
-    final linhasObs = obsAtual.isEmpty
-        ? <String>[]
-        : obsAtual.split('\n').where((l) => !l.trim().startsWith(marcadorFrente)).toList();
+    final linhasObs = obsAtual.isEmpty ? <String>[] : obsAtual.split('\n').where((l) => !l.trim().startsWith(marcadorFrente)).toList();
     linhasObs.add(laudoFrente.trim());
     final novaObs = linhasObs.where((l) => l.trim().isNotEmpty).join('\n');
 
-    final String novoStatus = ambasConcluidas
-        ? CicloOSStatus.aguardandoEscritorio
-        : CicloOSStatus.executadoParcial;
+    final String novoStatus = ambasConcluidas ? CicloOSStatus.aguardandoEscritorio : CicloOSStatus.executadoParcial;
 
     await atualizarCicloOS(
       id: id,
@@ -592,57 +704,6 @@ class ServicoOS {
     );
 
     return ambasConcluidas;
-  }
-
-  static Future<void> atualizarStatus({
-    required dynamic id,
-    required String novoStatus,
-    String? relatorioTecnico,
-    List<EquipamentoRelatorio>? equipamentos,
-  }) async {
-    String relatorioFinal = relatorioTecnico?.trim() ?? '';
-    if (equipamentos != null && equipamentos.isNotEmpty) {
-      final eqTexto = equipamentos.map((e) => "${e.tipo} ${e.marca} ${e.modelo} ${e.potencia}".trim()).join(', ');
-      if (relatorioFinal.isNotEmpty && !relatorioFinal.contains(eqTexto)) {
-        relatorioFinal = "$relatorioFinal [Equip: $eqTexto]";
-      } else if (relatorioFinal.isEmpty) {
-        relatorioFinal = "[Equip: $eqTexto]";
-      }
-    }
-
-    final dadosUpdate = <String, dynamic>{
-      'status': novoStatus,
-      'visualizado_pelo_tecnico': novoStatus != CicloOSStatus.aguardandoEscritorio,
-    };
-
-    if (relatorioFinal.isNotEmpty) {
-      dadosUpdate['observacao_tecnico'] = relatorioFinal;
-    }
-
-    try {
-      final idNum = int.tryParse(id.toString()) ?? id;
-      await _supabase.from('ordens_servico').update(dadosUpdate).eq('id', idNum).timeout(const Duration(seconds: 6));
-    } catch (_) {
-      try {
-        await _supabase.from('ordens_servico').update(dadosUpdate).eq('id', id.toString()).timeout(const Duration(seconds: 6));
-      } catch (_) {}
-    }
-
-    if (equipamentos != null) {
-      try {
-        final idNum = int.tryParse(id.toString()) ?? id;
-        await _supabase.from('ordens_servico').update({'equipamentos': equipamentos.map((e) => e.toMap()).toList()}).eq('id', idNum);
-      } catch (_) {}
-    }
-
-    if (novoStatus == 'Concluída' || novoStatus == CicloOSStatus.aguardandoOrcamento || novoStatus == CicloOSStatus.aguardandoEscritorio) {
-      try {
-        final idNum = int.tryParse(id.toString()) ?? id;
-        await _supabase.from('ordens_servico').update({
-          'data_conclusao': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
-        }).eq('id', idNum);
-      } catch (_) {}
-    }
   }
 
   static Future<void> marcarVisualizado(dynamic id) async {

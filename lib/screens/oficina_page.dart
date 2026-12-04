@@ -23,6 +23,18 @@ class _TelaOficinaState extends State<TelaOficina> {
   String _filtroTecnico = 'Todos';
   String _filtroTexto = '';
   bool _modoGeral = false;
+  List<OrdemServico> _listaOffline = [];
+
+  Future<void> _carregarCacheLocal() async {
+    try {
+      final locais = await ServicoOS.carregarLocal();
+      if (mounted && locais.isNotEmpty) {
+        setState(() {
+          _listaOffline = locais;
+        });
+      }
+    } catch (_) {}
+  }
 
   @override
   void initState() {
@@ -32,6 +44,7 @@ class _TelaOficinaState extends State<TelaOficina> {
         .stream(primaryKey: ['id'])
         .order('id', ascending: false);
 
+    _carregarCacheLocal();
     final ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
     if (ehGestor) {
       _modoGeral = true;
@@ -212,6 +225,20 @@ class _TelaOficinaState extends State<TelaOficina> {
                       setD(() => enviando = true);
                       try {
                         bool ambasConcluidas = true;
+                        // Atualiza estado visual no celular na hora (independente de sinal)
+                        setState(() {
+                          os.observacaoTecnico = "[BANCADA - ${widget.usuarioLogado.nome}]: $txt";
+                          if (ehParaleloAtivo) {
+                            os.descricaoProblema = os.descricaoProblema.replaceFirst(RegExp(r'=== FRENTE BANCADA \[[A-Z]+\]'), '=== FRENTE BANCADA [CONCLUIDA]');
+                            final f2 = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
+                            ambasConcluidas = !f2.bancadaAtiva && !f2.ruaAtiva;
+                            os.status = ambasConcluidas ? CicloOSStatus.aguardandoEscritorio : CicloOSStatus.executadoParcial;
+                          } else {
+                            os.status = CicloOSStatus.aguardandoEscritorio;
+                          }
+                          os.visualizadoPeloTecnico = false;
+                        });
+
                         if (ehParaleloAtivo) {
                           ambasConcluidas = await ServicoOS.concluirFrenteParalela(
                             id: os.id,
@@ -486,7 +513,13 @@ class _TelaOficinaState extends State<TelaOficina> {
             child: StreamBuilder<List<Map<String, dynamic>>>(
               stream: _stream,
               builder: (context, snap) {
-                final todos = (snap.data ?? []).map((m) => OrdemServico.fromMap(m)).toList();
+                List<OrdemServico> todos = [];
+                if (snap.hasData && snap.data!.isNotEmpty) {
+                  todos = snap.data!.map((m) => OrdemServico.fromMap(m)).toList();
+                  ServicoOS.salvarLocal(todos);
+                } else {
+                  todos = _listaOffline;
+                }
                 final meuNome = widget.usuarioLogado.nome.trim().toLowerCase();
                 final meuUser = widget.usuarioLogado.usuario.trim().toLowerCase().replaceAll('@', '');
 

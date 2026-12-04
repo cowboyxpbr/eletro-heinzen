@@ -378,7 +378,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(backgroundColor: Colors.amberAccent, foregroundColor: Colors.black),
                         icon: const Icon(Icons.attach_money, size: 16),
-                        label: const Text('Editar / Precificar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        label: const Text('Editar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                         onPressed: () {
                           Navigator.pop(ctx);
                           _modalGerenciarItensDoServico(s);
@@ -387,7 +387,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
                         icon: const Icon(Icons.alt_route_rounded, size: 16),
-                        label: const Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        label: const Text('Enviar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                         onPressed: () {
                           Navigator.pop(ctx);
                           _modalEnviarParaGerirCiclo(s);
@@ -2513,7 +2513,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                                                         ),
                                                         icon: const Icon(Icons.attach_money, size: 15),
-                                                        label: const Text('Editar / Precificar', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                                                        label: const Text('Editar', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                                                         onPressed: () => _modalGerenciarItensDoServico(s),
                                                       ),
                                                       const SizedBox(width: 4),
@@ -2526,7 +2526,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                                                         ),
                                                         icon: const Icon(Icons.alt_route_rounded, size: 13),
-                                                        label: const Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                                                        label: const Text('Enviar', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                                                         onPressed: () => _modalEnviarParaGerirCiclo(s),
                                                       ),
                                                       const SizedBox(width: 4),
@@ -2540,7 +2540,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                                                       ),
                                                       icon: const Icon(Icons.receipt_long, size: 14),
-                                                      label: const Text('Recibo PDF', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                                                      label: const Text('Recibo', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                                                       onPressed: () => _gerarDocDiretoDoServico(s, 'RECIBO'),
                                                     ),
                                                     const SizedBox(width: 4),

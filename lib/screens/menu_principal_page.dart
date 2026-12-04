@@ -209,6 +209,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
 
   Future<void> _sincronizar() async {
     final ok = await CacheOffline.sincronizarFilaComNuvem();
+    try { await ServicoOS.sincronizarFilaOSComNuvem(); } catch (_) {}
     if (ok > 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(backgroundColor: Colors.green, content: Text('⚡ $ok serviço(s) sincronizado(s)!')),
@@ -1235,22 +1236,6 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                 ),
                                 const SizedBox(height: 8),
                                 _cardHorizontal(
-                                  "Trabalho sem O.S",
-                                  "Serviço de campo",
-                                  Icons.build_circle_rounded,
-                                  corCianoEletrico,
-                                  () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => TelaLancamentoTrabalhoFuncionario(
-                                        usuarioLogado: widget.usuarioLogado,
-                                        modoAdmin: false,
-                                      ),
-                                    ),
-                                  ).then((_) => _sincronizar()),
-                                ),
-                                const SizedBox(height: 8),
-                                _cardHorizontal(
                                   "Relatório",
                                   "Prestação de contas e histórico",
                                   Icons.history_edu_rounded,
@@ -1366,22 +1351,6 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                       ),
                                     ),
                                   ],
-                                ),
-                                const SizedBox(height: 8),
-                                _cardHorizontal(
-                                  "Trabalho sem O.S",
-                                  "Serviço executado de campo",
-                                  Icons.build_circle_rounded,
-                                  corCianoEletrico,
-                                  () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => TelaLancamentoTrabalhoFuncionario(
-                                        usuarioLogado: widget.usuarioLogado,
-                                        modoAdmin: false,
-                                      ),
-                                    ),
-                                  ).then((_) => _sincronizar()),
                                 ),
                                 _tituloSecao("DOCUMENTOS & LAUDOS TÉCNICOS"),
                                 Row(

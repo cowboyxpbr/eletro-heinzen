@@ -949,10 +949,10 @@ class BannerEletroHeinzen extends StatelessWidget {
             ),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
               decoration: const BoxDecoration(
                 color: Color(0xFF071426),
-                border: Border(bottom: BorderSide(color: Color(0x3300D4FF), width: 1.2)),
+                border: Border(bottom: BorderSide(color: Color(0x3300D4FF), width: 1.0)),
               ),
               child: Row(
                 children: [

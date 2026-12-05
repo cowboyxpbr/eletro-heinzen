@@ -1,3 +1,4 @@
+import 'servico_arquivo.dart';
 import 'package:flutter/foundation.dart';
 import 'universal_io.dart';
 import 'package:path_provider/path_provider.dart';
@@ -358,10 +359,20 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         ? 'FATURA NF Nº $numNota - $clienteNome'
         : 'FATURA DE COBRANÇA - $clienteNome';
 
-    final arqBase = await PdfEngine.apenasGerarPdf(
+    final nomeAuto = CobrancaHelper.montarNomeArquivoAutomatico(
+      prefixo: parcelaUnica != null ? 'BOLETO_SICREDI' : (numNota.isNotEmpty ? 'FATURA_NF' : 'FATURA'),
+      clienteNome: clienteNome,
+      numeroNota: numNota,
+      numeroOS: numOS,
+      parcela: parcelaUnica,
+      totalParcelas: plano?.totalParcelas,
+    );
+
+    return await PdfEngine.apenasGerarPdf(
       tipoDoc: tipoDoc,
       cliente: cliObj,
       destaque: destaqueTitulo,
+      nomeArquivo: nomeAuto,
       itens: [
         ItemServico(
           descricao: descLimpa,
@@ -371,25 +382,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       ],
       obs: sbObs.toString().trim(),
     );
-
-    try {
-      final dir = await getTemporaryDirectory();
-      final nomeAuto = CobrancaHelper.montarNomeArquivoAutomatico(
-        prefixo: parcelaUnica != null ? 'BOLETO_SICREDI' : (numNota.isNotEmpty ? 'FATURA_NF' : 'FATURA'),
-        clienteNome: clienteNome,
-        numeroNota: numNota,
-        numeroOS: numOS,
-        parcela: parcelaUnica,
-        totalParcelas: plano?.totalParcelas,
-      );
-      final novoCaminho = '${dir.path}/$nomeAuto';
-      return await arqBase.copy(novoCaminho);
-    } catch (_) {
-      return arqBase;
-    }
   }
 
-  Future<void> _enviarFaturaBoletoRenomeadoWhatsApp(
+    Future<void> _enviarFaturaBoletoRenomeadoWhatsApp(
     Map<String, dynamic> servico,
     PlanoCobranca? plano, {
     ParcelaCobranca? parcelaUnica,

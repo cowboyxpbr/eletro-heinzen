@@ -1202,12 +1202,12 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                   await CacheOffline.excluirUsuarioLocal(antigoUser);
                 }
 
+                u.perguntaSecreta = u.perguntaSecretaComPermissoes;
                 try {
-                  final mapAtualizar = u.toMap()..remove('id');
-                  await supabase.from('usuarios').update(mapAtualizar).ilike('usuario', antigoUser);
+                  await supabase.from('usuarios').update(u.toSupabaseMap()).ilike('usuario', antigoUser);
                 } catch (e) {
                   try {
-                    await supabase.from('usuarios').upsert(u.toMap()..remove('id'));
+                    await supabase.from('usuarios').upsert(u.toSupabaseMap());
                   } catch (_) {}
                 }
 
@@ -1334,12 +1334,13 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
 
                 await CacheOffline.salvarUsuarioLocal(novo);
 
+                novo.perguntaSecreta = novo.perguntaSecretaComPermissoes;
                 String? erroSupabase;
                 try {
-                  final mapParaNuvem = novo.toMap()..remove('id');
+                  final mapParaNuvem = novo.toSupabaseMap();
                   final existente = await supabase
                       .from('usuarios')
-                      .select()
+                      .select('id')
                       .ilike('usuario', userLimpo)
                       .timeout(const Duration(seconds: 8));
 

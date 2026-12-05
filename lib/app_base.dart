@@ -106,6 +106,7 @@ class UsuarioApp {
   }
 
   Map<String, dynamic> toMap() {
+    final pFinal = perguntaSecretaComPermissoes;
     final Map<String, dynamic> dados = {
       'nome': nome.trim(),
       'usuario': usuario.toLowerCase().trim(),
@@ -122,7 +123,6 @@ class UsuarioApp {
     if (foto != null && foto!.trim().isNotEmpty) {
       dados['foto'] = foto!.trim();
     }
-    final pFinal = perguntaSecretaComPermissoes;
     if (pFinal.trim().isNotEmpty) {
       dados['pergunta_secreta'] = pFinal.trim();
     }
@@ -131,6 +131,15 @@ class UsuarioApp {
     }
 
     return dados;
+  }
+
+  Map<String, dynamic> toSupabaseMap() {
+    final m = toMap();
+    m.remove('pode_ver_valores');
+    m.remove('pode_emitir_nf_boleto');
+    m.remove('id');
+    m['pergunta_secreta'] = perguntaSecretaComPermissoes;
+    return m;
   }
 
   factory UsuarioApp.fromMap(Map<String, dynamic> m) {
@@ -1389,6 +1398,7 @@ class PdfEngine {
     String? observacoes,
     double? valorTotal,
     String? tecnico,
+    String? nomeArquivo,
     dynamic dados,
   }) async {
     final pdf = pw.Document();

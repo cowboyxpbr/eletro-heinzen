@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'dart:typed_data';
 import 'universal_io.dart';
@@ -1775,10 +1776,23 @@ class PdfEngine {
       ),
     );
 
-    final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/${tipoDocumento.toLowerCase().replaceAll(' ', '_')}_${DateTime.now().millisecondsSinceEpoch}.pdf');
-    await file.writeAsBytes(await pdf.save());
-    return file;
+    final bytes = await pdf.save();
+    final nomeDoc = '${tipoDocumento.toLowerCase().replaceAll(' ', '_')}_${DateTime.now().millisecondsSinceEpoch}.pdf';
+    if (kIsWeb) {
+      final file = File(nomeDoc);
+      await file.writeAsBytes(bytes);
+      return file;
+    }
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/$nomeDoc');
+      await file.writeAsBytes(bytes);
+      return file;
+    } catch (_) {
+      final file = File(nomeDoc);
+      await file.writeAsBytes(bytes);
+      return file;
+    }
   }
 
   static Future<void> gerarECompartilhar({
@@ -2093,10 +2107,23 @@ class PdfEngine {
       ),
     );
 
-    final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/relatorio_${DateTime.now().millisecondsSinceEpoch}.pdf');
-    await file.writeAsBytes(await pdf.save());
-    return file;
+    final bytes = await pdf.save();
+    final nomeDoc = 'relatorio_${DateTime.now().millisecondsSinceEpoch}.pdf';
+    if (kIsWeb) {
+      final file = File(nomeDoc);
+      await file.writeAsBytes(bytes);
+      return file;
+    }
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/$nomeDoc');
+      await file.writeAsBytes(bytes);
+      return file;
+    } catch (_) {
+      final file = File(nomeDoc);
+      await file.writeAsBytes(bytes);
+      return file;
+    }
   }
 
   static Future<File> gerarRelatorioFaturamentoPdf({
@@ -2205,9 +2232,22 @@ class PdfEngine {
       ),
     );
 
-    final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/faturamento_${DateTime.now().millisecondsSinceEpoch}.pdf');
-    await file.writeAsBytes(await pdf.save());
-    return file;
+    final bytes = await pdf.save();
+    final nomeDoc = 'faturamento_${DateTime.now().millisecondsSinceEpoch}.pdf';
+    if (kIsWeb) {
+      final file = File(nomeDoc);
+      await file.writeAsBytes(bytes);
+      return file;
+    }
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/$nomeDoc');
+      await file.writeAsBytes(bytes);
+      return file;
+    } catch (_) {
+      final file = File(nomeDoc);
+      await file.writeAsBytes(bytes);
+      return file;
+    }
   }
 }

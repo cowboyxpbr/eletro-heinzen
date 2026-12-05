@@ -2,16 +2,24 @@ import 'dart:typed_data';
 
 class File {
   final String path;
+  List<int> _bytes = [];
   File(this.path);
   bool existsSync() => false;
   Future<bool> exists() async => false;
   Future<void> delete() async {}
-  Uint8List readAsBytesSync() => Uint8List(0);
-  Future<Uint8List> readAsBytes() async => Uint8List(0);
-  Future<File> writeAsBytes(List<int> bytes) async => this;
+  Uint8List readAsBytesSync() => Uint8List.fromList(_bytes);
+  Future<Uint8List> readAsBytes() async => Uint8List.fromList(_bytes);
+  Future<File> writeAsBytes(List<int> bytes) async {
+    _bytes = bytes;
+    return this;
+  }
   Future<String> readAsString() async => '';
   Future<File> writeAsString(String contents) async => this;
-  Future<File> copy(String newPath) async => File(newPath);
+  Future<File> copy(String newPath) async {
+    final f = File(newPath);
+    f._bytes = _bytes;
+    return f;
+  }
 }
 
 class Directory {

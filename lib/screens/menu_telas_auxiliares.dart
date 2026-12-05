@@ -1088,6 +1088,8 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
       cargoSel = u.isAdmin ? 'master' : 'funcionario';
     }
     bool senhaOculta = true;
+    bool podeValoresSel = u.podeVerValores;
+    bool podeNfBoletoSel = u.podeEmitirNfBoleto;
 
     showDialog(
       context: context,
@@ -1132,6 +1134,44 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                   ],
                   onChanged: (v) => setM(() => cargoSel = v ?? 'funcionario'),
                 ),
+                if (cargoSel == 'senior') ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F1E2E),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: corCianoEletrico.withOpacity(0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Permissões do Sênior (Definidas pelo Master):',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('💰 Visualizar e Editar Valores (R\$)', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Se desmarcado, valores ficam suprimidos (R\$ ***)', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeValoresSel,
+                          activeColor: corCianoEletrico,
+                          onChanged: (v) => setM(() => podeValoresSel = v),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('🏦 Emitir Nota Fiscal e Boletos Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Acesso ao Assistente NFS-e e boletos Sicredi', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeNfBoletoSel,
+                          activeColor: corVerdeWhats,
+                          onChanged: (v) => setM(() => podeNfBoletoSel = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1154,6 +1194,8 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                 u.telefone = novoFone;
                 u.senha = novaSenha;
                 u.cargo = cargoSel;
+                u.podeVerValores = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeValoresSel : false);
+                u.podeEmitirNfBoleto = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeNfBoletoSel : false);
 
                 await CacheOffline.salvarUsuarioLocal(u, usuarioAntigo: antigoUser);
                 if (antigoUser != novoUser) {
@@ -1183,6 +1225,8 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
   void _modalNovoUsuario() {
     final nomeC = TextEditingController(), userC = TextEditingController(), foneC = TextEditingController(), passC = TextEditingController();
     String cargoSel = 'funcionario';
+    bool podeValoresNovo = false;
+    bool podeNfBoletoNovo = false;
 
     showDialog(
       context: context,
@@ -1219,6 +1263,44 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                   ],
                   onChanged: (v) => setM(() => cargoSel = v ?? 'funcionario'),
                 ),
+                if (cargoSel == 'senior') ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F1E2E),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: corCianoEletrico.withOpacity(0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Permissões do Sênior (Definidas pelo Master):',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('💰 Visualizar e Editar Valores (R\$)', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Se desmarcado, valores ficam suprimidos (R\$ ***)', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeValoresNovo,
+                          activeColor: corCianoEletrico,
+                          onChanged: (v) => setM(() => podeValoresNovo = v),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('🏦 Emitir Nota Fiscal e Boletos Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Acesso ao Assistente NFS-e e boletos Sicredi', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeNfBoletoNovo,
+                          activeColor: corVerdeWhats,
+                          onChanged: (v) => setM(() => podeNfBoletoNovo = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1246,6 +1328,8 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                   senha: passLimpo,
                   cargo: cargoSel,
                   primeiroAcesso: false,
+                  podeVerValores: cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeValoresNovo : false),
+                  podeEmitirNfBoleto: cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeNfBoletoNovo : false),
                 );
 
                 await CacheOffline.salvarUsuarioLocal(novo);
@@ -1270,7 +1354,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
 
                 await _carregarUsuariosLocais();
                 if (ctx.mounted) Navigator.pop(ctx);
-                
+
                 if (mounted) {
                   if (erroSupabase != null) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -1278,7 +1362,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                     );
                   } else {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(backgroundColor: Colors.green, content: Text('🚀 Funcionário cadastrado na nuvem com sucesso! Já pode fazer login.')),
+                      const SnackBar(backgroundColor: Colors.green, content: Text('🚀 Membro cadastrado com sucesso!')),
                     );
                   }
                 }
@@ -1290,7 +1374,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
     );
   }
 
-  void _confirmarExcluirUsuario(UsuarioApp u, {bool ehPrimeiroMaster = false}) async {
+    void _confirmarExcluirUsuario(UsuarioApp u, {bool ehPrimeiroMaster = false}) async {
     // 🛡️ BLOQUEIO ABSOLUTO DO 1º MASTER E DO ADMIN RAIZ
     if (ehPrimeiroMaster || u.usuario.trim().toLowerCase() == 'admin') {
       ScaffoldMessenger.of(context).showSnackBar(

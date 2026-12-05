@@ -51,6 +51,8 @@ const Color corRoxoNotas = Color(0xFF9D4EDD);
 // ============================================================================
 
 class UsuarioApp {
+  static final RegExp _regPerm = RegExp(r'\[PERM\](.*?)\[/PERM\]', dotAll: true);
+
   String? id;
   String nome;
   String usuario;
@@ -61,6 +63,8 @@ class UsuarioApp {
   bool primeiroAcesso;
   String perguntaSecreta;
   String respostaSecreta;
+  bool podeVerValores;
+  bool podeEmitirNfBoleto;
 
   UsuarioApp({
     this.id,
@@ -73,6 +77,8 @@ class UsuarioApp {
     this.primeiroAcesso = false,
     this.perguntaSecreta = '',
     this.respostaSecreta = '',
+    this.podeVerValores = false,
+    this.podeEmitirNfBoleto = false,
   });
 
   bool get isMaster => cargo.toLowerCase() == 'master';
@@ -80,12 +86,32 @@ class UsuarioApp {
   bool get isAdmin => isMaster || isSenior;
   bool get temAcessoAdmin => isMaster || isSenior;
 
+  // Governança Estrita: Master tem tudo liberado; Sênior só tem se o Master marcou o Switch; Técnico nunca tem
+  bool get temAcessoValores => isMaster || (isSenior && podeVerValores);
+  bool get temAcessoNfBoleto => isMaster || (isSenior && podeEmitirNfBoleto);
+
+  String get perguntaSecretaLimpa => perguntaSecreta.replaceAll(_regPerm, '').trim();
+
+  String get perguntaSecretaComPermissoes {
+    final limpa = perguntaSecretaLimpa;
+    if (!isSenior || (!podeVerValores && !podeEmitirNfBoleto)) {
+      return limpa;
+    }
+    final permJson = jsonEncode({
+      'val': podeVerValores,
+      'nfb': podeEmitirNfBoleto,
+    });
+    return limpa.isEmpty ? '[PERM]$permJson[/PERM]' : '$limpa\n[PERM]$permJson[/PERM]';
+  }
+
   Map<String, dynamic> toMap() {
     final Map<String, dynamic> dados = {
       'nome': nome.trim(),
       'usuario': usuario.toLowerCase().trim(),
       'senha': senha.trim(),
       'cargo': cargo.toLowerCase().trim(),
+      'pode_ver_valores': podeVerValores,
+      'pode_emitir_nf_boleto': podeEmitirNfBoleto,
     };
 
     if (id != null && id!.isNotEmpty) dados['id'] = id;
@@ -95,8 +121,9 @@ class UsuarioApp {
     if (foto != null && foto!.trim().isNotEmpty) {
       dados['foto'] = foto!.trim();
     }
-    if (perguntaSecreta.trim().isNotEmpty) {
-      dados['pergunta_secreta'] = perguntaSecreta.trim();
+    final pFinal = perguntaSecretaComPermissoes;
+    if (pFinal.trim().isNotEmpty) {
+      dados['pergunta_secreta'] = pFinal.trim();
     }
     if (respostaSecreta.trim().isNotEmpty) {
       dados['resposta_secreta'] = respostaSecreta.toLowerCase().trim();
@@ -106,6 +133,21 @@ class UsuarioApp {
   }
 
   factory UsuarioApp.fromMap(Map<String, dynamic> m) {
+    final pBruta = (m['pergunta_secreta'] ?? '').toString();
+    bool val = m['pode_ver_valores'] == true;
+    bool nfb = m['pode_emitir_nf_boleto'] == true;
+
+    final match = _regPerm.firstMatch(pBruta);
+    if (match != null) {
+      try {
+        final dec = jsonDecode(match.group(1)!.trim());
+        if (dec is Map) {
+          if (!val) val = dec['val'] == true;
+          if (!nfb) nfb = dec['nfb'] == true;
+        }
+      } catch (_) {}
+    }
+
     return UsuarioApp(
       id: m['id']?.toString(),
       nome: m['nome'] ?? '',
@@ -115,8 +157,10 @@ class UsuarioApp {
       telefone: m['telefone']?.toString(),
       foto: m['foto']?.toString(),
       primeiroAcesso: m['primeiro_acesso'] == true,
-      perguntaSecreta: (m['pergunta_secreta'] ?? '').toString(),
+      perguntaSecreta: pBruta.replaceAll(_regPerm, '').trim(),
       respostaSecreta: (m['resposta_secreta'] ?? '').toString().toLowerCase().trim(),
+      podeVerValores: val,
+      podeEmitirNfBoleto: nfb,
     );
   }
 }

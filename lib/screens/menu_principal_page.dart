@@ -1284,7 +1284,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                                               SystemSound.play(SystemSoundType.click);
                                               await _marcarListaComoVisualizada(idsFaturar);
                                               if (!context.mounted) return;
-                                              Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaFaturamento())).then((_) => _sincronizar());
+                                              Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFaturamento(usuarioLogado: widget.usuarioLogado))).then((_) => _sincronizar());
                                             },
                                           );
                                         },

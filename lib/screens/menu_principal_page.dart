@@ -787,7 +787,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
 
       if (conf == true && mounted) {
         try {
-          await _vigilanteSessaoSub?.cancel();
+          _vigilanteSessaoSub?.cancel();
           _timerAlarmeGlobal?.cancel();
         } catch (_) {}
         await CacheOffline.encerrarSessao();

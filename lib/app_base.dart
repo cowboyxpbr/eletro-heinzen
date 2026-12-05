@@ -1787,7 +1787,9 @@ class PdfEngine {
     );
 
     final bytes = await pdf.save();
-    final nomeDoc = '${tipoDocumento.toLowerCase().replaceAll(' ', '_')}_${DateTime.now().millisecondsSinceEpoch}.pdf';
+    final tipoSanitizado = tipoDocumento.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    final nomeBruto = (nomeArquivo != null && nomeArquivo.trim().isNotEmpty) ? nomeArquivo.trim() : '${tipoSanitizado}_${DateTime.now().millisecondsSinceEpoch}.pdf';
+    final nomeDoc = nomeBruto.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     if (kIsWeb) {
       final file = File(nomeDoc);
       await file.writeAsBytes(bytes);
@@ -1837,7 +1839,9 @@ class PdfEngine {
       dados: dados,
     );
     try {
-      await Share.shareXFiles([XFile(file.path)], text: 'Documento Eletro Heinzen');
+      final bPdf = await file.readAsBytes();
+      final nomeArqPdf = file.path.split('/').last.split('\\\\').last;
+      await ServicoArquivoUniversal.compartilharOuBaixarPdf(bPdf, nomeArqPdf.isNotEmpty ? nomeArqPdf : 'documento_eletro_heinzen.pdf', 'Documento Eletro Heinzen');
     } catch (_) {}
   }
 

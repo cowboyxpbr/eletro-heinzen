@@ -275,11 +275,21 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   void initState() {
     super.initState();
     _usuarioAtual = widget.usuarioLogado;
-    if (_usuarioAtual == null) {
-      CacheOffline.obterSessaoAtiva().then((u) {
-        if (mounted && u != null) setState(() => _usuarioAtual = u);
-      });
-    }
+    Future.microtask(() async {
+      final baseUser = _usuarioAtual ?? await CacheOffline.obterSessaoAtiva();
+      if (baseUser != null) {
+        if (mounted) setState(() => _usuarioAtual = baseUser);
+        try {
+          final login = baseUser.usuario.trim().toLowerCase().replaceAll('@', '');
+          final row = await supabase.from('usuarios').select().ilike('usuario', login).maybeSingle().timeout(const Duration(seconds: 5));
+          if (row != null) {
+            final atualizado = UsuarioApp.fromMap(row);
+            await CacheOffline.salvarSessao(atualizado, true);
+            if (mounted) setState(() => _usuarioAtual = atualizado);
+          }
+        } catch (_) {}
+      }
+    });
     _streamServicos = ServicoLicencaBugs.streamTabelaSegura('servicos', orderBy: 'id', ascending: false);
     _streamOS = ServicoLicencaBugs.streamTabelaSegura('ordens_servico', orderBy: 'id', ascending: false);
     _carregarOfflineEOrcamentos();
@@ -314,7 +324,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final clienteNome = (servico['cliente'] ?? 'Cliente').toString().trim();
     final numOS = _extrairNumeroOS(servico);
     final numNota = plano?.numeroNota ?? '';
-    final tipoDoc = (plano?.tipoDoc == 'Nota Fiscal') ? 'FATURA NF-e' : 'FATURA / RECIBO';
+    final tipoDoc = (plano?.tipoDoc == 'Nota Fiscal') ? 'FATURA NF-e' : 'FATURA - RECIBO';
 
     DadosCliente cliObj = DadosCliente(
       nome: clienteNome,
@@ -421,10 +431,19 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         }
       }
 
-      await Share.shareXFiles(
-        [XFile(fRenomeado.path)],
-        subject: '$docInfo - $clienteNome - Eletro Heinzen',
-        text: sb.toString().trim(),
+      final bytesPdf = await fRenomeado.readAsBytes();
+      final nomeArquivoFinal = CobrancaHelper.montarNomeArquivoAutomatico(
+        prefixo: parcelaUnica != null ? 'BOLETO_SICREDI' : (numNota.isNotEmpty ? 'FATURA_NF' : 'FATURA'),
+        clienteNome: clienteNome,
+        numeroNota: numNota,
+        numeroOS: numOS,
+        parcela: parcelaUnica,
+        totalParcelas: plano?.totalParcelas,
+      );
+      await ServicoArquivoUniversal.compartilharOuBaixarPdf(
+        bytesPdf,
+        nomeArquivoFinal,
+        sb.toString().trim(),
       );
     } catch (e) {
       if (mounted) {
@@ -2385,7 +2404,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         return copia;
       }).toList();
       final f = await PdfEngine.gerarRelatorioFaturamentoPdf(tipoRelatorio: tipo, servicos: listaLimpa);
-      await Share.shareXFiles([XFile(f.path)], text: 'Relatório Financeiro - $tipo');
+      final bytesRel = await f.readAsBytes();
+      await ServicoArquivoUniversal.compartilharOuBaixarPdf(bytesRel, 'Relatorio_Financeiro_${CobrancaHelper.sanitizarNomeArquivo(tipo)}.pdf', 'Relatório Financeiro - $tipo');
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao gerar relatório: $e')));
     } finally {

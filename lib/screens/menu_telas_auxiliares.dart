@@ -1,3 +1,4 @@
+import '../servico_licenca_bugs.dart';
 // ============================================================================
 // ARQUIVO AUXILIAR: LANÇAMENTO MANUAL, CENTRAL DE PRECIFICAÇÃO E GESTÃO
 // lib/screens/menu_telas_auxiliares.dart (VERSÃO OFICIAL: Eletro Heinzen)
@@ -1066,6 +1067,7 @@ class TelaGestaoUsuarios extends StatefulWidget {
 class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
   final supabase = Supabase.instance.client;
   List<UsuarioApp> _usuariosLocais = [];
+  final Stream<List<Map<String, dynamic>>> _streamUsuarios = ServicoLicencaBugs.streamTabelaSegura('usuarios', orderBy: 'nome');
 
   @override
   void initState() {
@@ -1204,10 +1206,16 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
 
                 u.perguntaSecreta = u.perguntaSecretaComPermissoes;
                 try {
-                  await supabase.from('usuarios').update(u.toSupabaseMap()).ilike('usuario', antigoUser);
-                } catch (e) {
+                  final mapNuvem = u.toSupabaseMap();
+                  if (u.id != null && u.id!.trim().isNotEmpty) {
+                    final idNum = int.tryParse(u.id!.trim()) ?? u.id!.trim();
+                    await supabase.from('usuarios').update(mapNuvem).eq('id', idNum).timeout(const Duration(seconds: 6));
+                  } else {
+                    await supabase.from('usuarios').update(mapNuvem).ilike('usuario', antigoUser).timeout(const Duration(seconds: 6));
+                  }
+                } catch (_) {
                   try {
-                    await supabase.from('usuarios').upsert(u.toSupabaseMap());
+                    await supabase.from('usuarios').update(u.toSupabaseMap()).ilike('usuario', antigoUser).timeout(const Duration(seconds: 6));
                   } catch (_) {}
                 }
 
@@ -1444,7 +1452,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
           ),
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
-              stream: supabase.from('usuarios').stream(primaryKey: ['id']).order('nome'),
+              stream: _streamUsuarios,
               builder: (context, snapshot) {
                 final listaRaw = snapshot.data;
                 List<UsuarioApp> usuarios = [];

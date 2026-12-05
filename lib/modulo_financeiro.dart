@@ -1,3 +1,4 @@
+import 'universal_io.dart';
 import 'package:path_provider/path_provider.dart';
 // ============================================================================
 // ARQUIVO: FATURAMENTO, À VISTA (7D), BOLETO PARCELADO (30D) E ALERTA D+1
@@ -603,7 +604,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final docInfo = numeroNota.isNotEmpty ? "$tipoDoc Nº $numeroNota" : tipoDoc;
     final atraso = CobrancaHelper.diasAtraso(parcela);
     final statusTxt = atraso >= 1 ? "vencida em ${parcela.vencimento}" : "com vencimento em ${parcela.vencimento}";
-    final boletoTxt = parcela.linhaDigitavel.trim().isNotEmpty ? "\n\n🏦 *Linha Digitável do Boleto (Sicredi) / Pix:*\n${parcela.linhaDigitavel.trim()}" : "";`n    final msg = "Olá $cliente! Passando para lembrar da parcela ${parcela.numero}/$totalParcelas ($docInfo) no valor de R\$ ${parcela.valor.toStringAsFixed(2)}, $statusTxt.$boletoTxt\n\nQualquer dúvida estamos à disposição!";
+    final boletoTxt = parcela.linhaDigitavel.trim().isNotEmpty ? "\n\n🏦 *Linha Digitável do Boleto (Sicredi) / Pix:*\n${parcela.linhaDigitavel.trim()}" : "";
+    final msg = "Olá $cliente! Passando para lembrar da parcela ${parcela.numero}/$totalParcelas ($docInfo) no valor de R\$ ${parcela.valor.toStringAsFixed(2)}, $statusTxt.$boletoTxt\n\nQualquer dúvida estamos à disposição!";
     final url = Uri.parse("https://wa.me/$numZap?text=${Uri.encodeComponent(msg)}");
     try {
       if (await canLaunchUrl(url)) {

@@ -11,6 +11,7 @@ class File {
   Future<File> writeAsBytes(List<int> bytes) async => this;
   Future<String> readAsString() async => '';
   Future<File> writeAsString(String contents) async => this;
+  Future<File> copy(String newPath) async => File(newPath);
 }
 
 class Directory {

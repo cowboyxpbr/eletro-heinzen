@@ -24,6 +24,7 @@ class ParcelaCobranca {
   bool paga;
   String dataBaixa;
   String obsBaixa;
+  String linhaDigitavel; // Linha digitavel do Boleto Sicredi ou Pix Copia e Cola
 
   ParcelaCobranca({
     required this.numero,
@@ -32,6 +33,7 @@ class ParcelaCobranca {
     this.paga = false,
     this.dataBaixa = '',
     this.obsBaixa = '',
+    this.linhaDigitavel = '',
   });
 
   Map<String, dynamic> toMap() => {
@@ -41,6 +43,7 @@ class ParcelaCobranca {
         'paga': paga,
         'data_baixa': dataBaixa,
         'obs_baixa': obsBaixa,
+        'linha_digitavel': linhaDigitavel,
       };
 
   factory ParcelaCobranca.fromMap(Map<String, dynamic> m) => ParcelaCobranca(
@@ -50,6 +53,7 @@ class ParcelaCobranca {
         paga: m['paga'] == true,
         dataBaixa: (m['data_baixa'] ?? '').toString(),
         obsBaixa: (m['obs_baixa'] ?? '').toString(),
+        linhaDigitavel: (m['linha_digitavel'] ?? '').toString(),
       );
 }
 
@@ -171,6 +175,40 @@ class CobrancaHelper {
     }
     return lista;
   }
+
+  static String montarDiscriminacaoFiscalNFSe({
+    required Map<String, dynamic> servico,
+    required double valorTotal,
+    required String formaPagamento,
+    required bool recebidoNaHora,
+    required String vencAVistaStr,
+    required double valorEntrada,
+    required List<ParcelaCobranca> parcelas,
+  }) {
+    final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
+    final descBruta = descricaoLimpa((servico['descricao'] ?? '').toString());
+    final itensFormatados = descBruta.replaceAll(' | ', '; ');
+
+    final sb = StringBuffer();
+    sb.writeln('SERVICOS PRESTADOS: $itensFormatados.');
+    sb.writeln('VALOR TOTAL: ${moeda.format(valorTotal)}.');
+
+    if (formaPagamento == 'À Vista') {
+      if (recebidoNaHora) {
+        sb.writeln('CONDICAO DE PAGAMENTO: A Vista (Quitado na emissao).');
+      } else {
+        sb.writeln('CONDICAO DE PAGAMENTO: A Vista / Boleto Sicredi - Vencimento em $vencAVistaStr (${moeda.format(valorTotal)}).');
+      }
+    } else {
+      final resumoParc = parcelas.map((p) => '${p.numero}/${parcelas.length}: ${moeda.format(p.valor)} (Venc. ${p.vencimento})').join(' | ');
+      if (valorEntrada > 0) {
+        sb.writeln('CONDICAO DE PAGAMENTO: Entrada de ${moeda.format(valorEntrada)} + Boleto Sicredi em ${parcelas.length}x -> $resumoParc.');
+      } else {
+        sb.writeln('CONDICAO DE PAGAMENTO: Boleto Sicredi Parcelado em ${parcelas.length}x -> $resumoParc.');
+      }
+    }
+    return sb.toString().trim();
+  }
 }
 
 class TelaFaturamento extends StatefulWidget {
@@ -262,7 +300,10 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final docInfo = numeroNota.isNotEmpty ? "$tipoDoc Nº $numeroNota" : tipoDoc;
     final atraso = CobrancaHelper.diasAtraso(parcela);
     final statusTxt = atraso >= 1 ? "vencida em ${parcela.vencimento}" : "com vencimento em ${parcela.vencimento}";
-    final msg = "Olá $cliente! Passando para lembrar da parcela ${parcela.numero}/$totalParcelas ($docInfo) no valor de R\$ ${parcela.valor.toStringAsFixed(2)}, $statusTxt. Qualquer dúvida estou à disposição!";
+    final boletoTxt = parcela.linhaDigitavel.trim().isNotEmpty
+        ? "\n\n🏦 *Linha Digitável do Boleto (Sicredi) / Pix:*\n${parcela.linhaDigitavel.trim()}"
+        : "";
+    final msg = "Olá $cliente! Passando para lembrar da parcela ${parcela.numero}/$totalParcelas ($docInfo) no valor de R\$ ${parcela.valor.toStringAsFixed(2)}, $statusTxt.$boletoTxt\n\nQualquer dúvida estamos à disposição!";
     final url = Uri.parse("https://wa.me/$numZap?text=${Uri.encodeComponent(msg)}");
     try {
       if (await canLaunchUrl(url)) {
@@ -1004,8 +1045,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final agora = DateTime.now();
     final hoje = DateTime(agora.year, agora.month, agora.day);
 
-    String tipoDoc = 'Nota Fiscal'; // Nota Fiscal | Recibo
-    String formaPagamento = 'À Vista'; // À Vista | Boleto Parcelado
+    String tipoDoc = 'Nota Fiscal';
+    String formaPagamento = 'À Vista';
     bool recebidoNaHora = false;
     DateTime vencAVista = hoje.add(const Duration(days: 7));
     DateTime primeiroVencBoleto = hoje.add(const Duration(days: 30));
@@ -1017,6 +1058,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final entradaCtrl = TextEditingController(text: '0.00');
     final qtdParcelasCtrl = TextEditingController(text: '2');
     final intervaloDiasCtrl = TextEditingController(text: '30');
+    final Map<int, String> boletosDigitadosPorParcela = {};
     bool salvando = false;
 
     showDialog(
@@ -1039,6 +1081,20 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                   intervaloDias: intervaloP,
                 )
               : [];
+
+          for (final p in previewParcelas) {
+            p.linhaDigitavel = boletosDigitadosPorParcela[p.numero] ?? '';
+          }
+
+          final String textoDiscriminacaoNFSe = CobrancaHelper.montarDiscriminacaoFiscalNFSe(
+            servico: servico,
+            valorTotal: vTotal,
+            formaPagamento: formaPagamento,
+            recebidoNaHora: recebidoNaHora,
+            vencAVistaStr: fmtData.format(vencAVista),
+            valorEntrada: vEntrada,
+            parcelas: previewParcelas,
+          );
 
           return AlertDialog(
             backgroundColor: corCardFundo,
@@ -1066,14 +1122,21 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         Expanded(child: TextField(controller: foneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone / WhatsApp', isDense: true))),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: valorTotalCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Valor Total do Faturamento (R\$)', isDense: true),
+                      onChanged: (_) => setM(() {}),
+                    ),
                     const SizedBox(height: 12),
-                    const Text('1. DOCUMENTO E NÚMERO:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                    const Text('1. DOCUMENTO E EMISSOR NACIONAL:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
                       children: [
                         ChoiceChip(
-                          label: const Text('📄 Nota Fiscal', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          label: const Text('📄 Nota Fiscal (NFS-e)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           selected: tipoDoc == 'Nota Fiscal',
                           selectedColor: Colors.amberAccent,
                           onSelected: (_) => setM(() => tipoDoc = 'Nota Fiscal'),
@@ -1086,17 +1149,103 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         ),
                       ],
                     ),
+                    if (tipoDoc == 'Nota Fiscal') ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0E1A2B),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.amberAccent.withOpacity(0.55)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.bolt_rounded, color: Colors.amberAccent, size: 16),
+                                SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    'ASSISTENTE EMISSOR NACIONAL (nfse.gov.br)',
+                                    style: TextStyle(color: Colors.amberAccent, fontSize: 10.5, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    side: const BorderSide(color: corCianoEletrico),
+                                    foregroundColor: corCianoEletrico,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  ),
+                                  icon: const Icon(Icons.copy, size: 13),
+                                  label: const Text('1. Copiar CNPJ', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                  onPressed: () {
+                                    final docLimpo = cpfCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+                                    Clipboard.setData(ClipboardData(text: docLimpo.isNotEmpty ? docLimpo : cpfCtrl.text.trim()));
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      const SnackBar(backgroundColor: Colors.green, content: Text('📋 CPF/CNPJ copiado para colar no Emissor Nacional!')),
+                                    );
+                                  },
+                                ),
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    side: const BorderSide(color: Colors.amberAccent),
+                                    foregroundColor: Colors.amberAccent,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  ),
+                                  icon: const Icon(Icons.description_outlined, size: 13),
+                                  label: const Text('2. Copiar Descrição + Parcelas', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                  onPressed: () {
+                                    Clipboard.setData(ClipboardData(text: textoDiscriminacaoNFSe));
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      const SnackBar(backgroundColor: Colors.green, content: Text('📋 Discriminação completa com vencimentos copiada!')),
+                                    );
+                                  },
+                                ),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.amberAccent,
+                                    foregroundColor: Colors.black,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  ),
+                                  icon: const Icon(Icons.open_in_new, size: 13),
+                                  label: const Text('3. Abrir nfse.gov.br', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                  onPressed: () async {
+                                    Clipboard.setData(ClipboardData(text: textoDiscriminacaoNFSe));
+                                    final uri = Uri.parse('https://www.nfse.gov.br/EmissorNacional/Login?ReturnUrl=%2fEmissorNacional%2f');
+                                    try {
+                                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                    } catch (_) {}
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     TextField(
                       controller: notaCtrl,
                       decoration: InputDecoration(
-                        labelText: tipoDoc == 'Nota Fiscal' ? 'Nº da Nota Fiscal *' : 'Nº do Recibo (opcional)',
+                        labelText: tipoDoc == 'Nota Fiscal' ? 'Nº da Nota Fiscal Emitida *' : 'Nº do Recibo (opcional)',
                         hintText: 'Ex: 001452',
                         isDense: true,
                       ),
                     ),
                     const SizedBox(height: 12),
-                    const Text('2. FORMA DE PAGAMENTO:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                    const Text('2. FORMA DE PAGAMENTO & BOLETO SICREDI:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
@@ -1108,7 +1257,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           onSelected: (_) => setM(() => formaPagamento = 'À Vista'),
                         ),
                         ChoiceChip(
-                          label: const Text('🏦 Boleto Parcelado', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          label: const Text('🏦 Boleto Sicredi Parcelado', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           selected: formaPagamento == 'Boleto Parcelado',
                           selectedColor: Colors.orangeAccent,
                           onSelected: (_) => setM(() => formaPagamento = 'Boleto Parcelado'),
@@ -1176,19 +1325,19 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                             ),
                           ),
                         ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          decoration: const InputDecoration(
+                            labelText: 'Linha Digitável Boleto Sicredi / Pix (opcional)',
+                            hintText: 'Cole aqui ou adicione depois em A Receber',
+                            isDense: true,
+                          ),
+                          onChanged: (v) => boletosDigitadosPorParcela[1] = v.trim(),
+                        ),
                       ],
                     ] else ...[
                       Row(
                         children: [
-                          Expanded(
-                            child: TextField(
-                              controller: valorTotalCtrl,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              decoration: const InputDecoration(labelText: 'Valor Total (R\$)', isDense: true),
-                              onChanged: (_) => setM(() {}),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
                           Expanded(
                             child: TextField(
                               controller: entradaCtrl,
@@ -1197,11 +1346,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               onChanged: (_) => setM(() {}),
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
+                          const SizedBox(width: 8),
                           Expanded(
                             child: TextField(
                               controller: qtdParcelasCtrl,
@@ -1210,20 +1355,18 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               onChanged: (_) => setM(() {}),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: intervaloDiasCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: InputDecoration(
-                                labelText: 'Dias entre parcelas (máx 30)',
-                                isDense: true,
-                                errorText: !intervaloValido ? 'Máx 30 dias!' : null,
-                              ),
-                              onChanged: (_) => setM(() {}),
-                            ),
-                          ),
                         ],
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: intervaloDiasCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: 'Dias entre parcelas (máx 30)',
+                          isDense: true,
+                          errorText: !intervaloValido ? 'Máx 30 dias!' : null,
+                        ),
+                        onChanged: (_) => setM(() {}),
                       ),
                       const SizedBox(height: 6),
                       Wrap(
@@ -1262,10 +1405,10 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       ),
                       if (previewParcelas.isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        const Text('Prévia dos Boletos:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                        const Text('Prévia dos Boletos Sicredi (toque no código p/ colar linha digitável):', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: corCianoEletrico)),
                         const SizedBox(height: 4),
                         Container(
-                          constraints: const BoxConstraints(maxHeight: 130),
+                          constraints: const BoxConstraints(maxHeight: 150),
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
                           child: ListView.builder(
@@ -1273,13 +1416,56 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                             itemCount: previewParcelas.length,
                             itemBuilder: (_, idx) {
                               final p = previewParcelas[idx];
+                              final temBoleto = p.linhaDigitavel.trim().isNotEmpty;
                               return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                padding: const EdgeInsets.symmetric(vertical: 3),
                                 child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text("Parcela ${p.numero}/${previewParcelas.length} • ${p.vencimento}", style: const TextStyle(fontSize: 11, color: corTextoClaro)),
+                                    Expanded(
+                                      child: Text(
+                                        "Parc. ${p.numero}/${previewParcelas.length} • ${p.vencimento}${temBoleto ? ' ✅' : ''}",
+                                        style: const TextStyle(fontSize: 11, color: corTextoClaro),
+                                      ),
+                                    ),
                                     Text(moeda.format(p.valor), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
+                                    const SizedBox(width: 6),
+                                    InkWell(
+                                      onTap: () async {
+                                        final ctrl = TextEditingController(text: boletosDigitadosPorParcela[p.numero] ?? '');
+                                        final salvo = await showDialog<String>(
+                                          context: ctx,
+                                          builder: (dCtx) => AlertDialog(
+                                            backgroundColor: corCardFundo,
+                                            title: Text('Boleto Sicredi - Parcela ${p.numero}/${previewParcelas.length}', style: const TextStyle(fontSize: 14, color: corCianoEletrico, fontWeight: FontWeight.bold)),
+                                            content: TextField(
+                                              controller: ctrl,
+                                              maxLines: 2,
+                                              decoration: const InputDecoration(
+                                                labelText: 'Linha Digitável Sicredi ou Pix Copia e Cola',
+                                                hintText: '74891.12345...',
+                                                isDense: true,
+                                              ),
+                                            ),
+                                            actions: [
+                                              TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+                                              ElevatedButton(
+                                                style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black),
+                                                onPressed: () => Navigator.pop(dCtx, ctrl.text.trim()),
+                                                child: const Text('Salvar Código'),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                        if (salvo != null) {
+                                          setM(() => boletosDigitadosPorParcela[p.numero] = salvo);
+                                        }
+                                      },
+                                      child: Icon(
+                                        Icons.qr_code_2_rounded,
+                                        size: 18,
+                                        color: temBoleto ? corVerdeWhats : corCianoSuave,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               );
@@ -1306,7 +1492,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         final numNota = notaCtrl.text.trim();
                         if (tipoDoc == 'Nota Fiscal' && numNota.isEmpty) {
                           ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Informe o Nº da Nota Fiscal!')),
+                            const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Informe o Nº da Nota Fiscal emitida no Emissor Nacional!')),
                           );
                           return;
                         }
@@ -1358,6 +1544,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                     numero: 1,
                                     valor: vTotal,
                                     vencimento: fmtData.format(vencAVista),
+                                    linhaDigitavel: boletosDigitadosPorParcela[1] ?? '',
                                   ),
                                 ],
                               );
@@ -1562,6 +1749,93 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         : 'A Receber (${plano.pagasCount}/${plano.totalParcelas})';
     final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
     await supabase.from('servicos').update({'descricao': novaDesc, 'status': novoStatus}).eq('id', servico['id']);
+  }
+
+  Future<void> _modalCodigoBoletoParcela(Map<String, dynamic> servico, PlanoCobranca plano, int idxParcela) async {
+    final p = plano.parcelas[idxParcela];
+    final codigoC = TextEditingController(text: p.linhaDigitavel);
+    bool salvandoCodigo = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setB) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: corCianoEletrico)),
+          title: Row(
+            children: [
+              const Icon(Icons.qr_code_2_rounded, color: corCianoEletrico, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Boleto Sicredi / Pix • Parc. ${p.numero}/${plano.totalParcelas}',
+                  style: const TextStyle(color: corCianoEletrico, fontSize: 14.5, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text("Cliente: ${servico['cliente'] ?? ''}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corTextoClaro)),
+              Text("Vencimento: ${p.vencimento} • R\$ ${p.valor.toStringAsFixed(2)}", style: const TextStyle(fontSize: 12, color: Colors.amberAccent)),
+              const SizedBox(height: 10),
+              TextField(
+                controller: codigoC,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Linha Digitável do Boleto Sicredi ou Pix Copia e Cola',
+                  hintText: 'Cole aqui o código gerado no Sicredi...',
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            if (p.linhaDigitavel.trim().isNotEmpty)
+              TextButton.icon(
+                icon: const Icon(Icons.copy, size: 15, color: corCianoSuave),
+                label: const Text('Copiar', style: TextStyle(color: corCianoSuave)),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: codigoC.text.trim()));
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(backgroundColor: Colors.green, content: Text('📋 Linha digitável copiada!')),
+                  );
+                },
+              ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black),
+              icon: salvandoCodigo
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                  : const Icon(Icons.save, size: 16),
+              label: const Text('Salvar Boleto', style: TextStyle(fontWeight: FontWeight.bold)),
+              onPressed: salvandoCodigo
+                  ? null
+                  : () async {
+                      setB(() => salvandoCodigo = true);
+                      try {
+                        p.linhaDigitavel = codigoC.text.trim();
+                        final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
+                        await supabase.from('servicos').update({'descricao': novaDesc}).eq('id', servico['id']);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(backgroundColor: corVerdeWhats, content: Text('✅ Código do Boleto Sicredi salvo na parcela!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
+                      } finally {
+                        if (ctx.mounted) setB(() => salvandoCodigo = false);
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _verificarEAlertarVencidasD1(List<Map<String, dynamic>> listaReceber) {
@@ -2466,6 +2740,18 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                         if (!p.paga) ...[
                                                           IconButton(
                                                             visualDensity: VisualDensity.compact,
+                                                            tooltip: p.linhaDigitavel.trim().isNotEmpty
+                                                                ? 'Editar Boleto Sicredi / Pix (Já cadastrado)'
+                                                                : 'Inserir Linha Digitável do Boleto Sicredi / Pix',
+                                                            icon: Icon(
+                                                              Icons.qr_code_2_rounded,
+                                                              color: p.linhaDigitavel.trim().isNotEmpty ? corVerdeWhats : corCianoSuave,
+                                                              size: 18,
+                                                            ),
+                                                            onPressed: () => _modalCodigoBoletoParcela(s, plano, idxP),
+                                                          ),
+                                                          IconButton(
+                                                            visualDensity: VisualDensity.compact,
                                                             tooltip: 'Cobrar no WhatsApp',
                                                             icon: const Icon(Icons.chat, color: corVerdeWhats, size: 17),
                                                             onPressed: () => _abrirWhatsAppCobranca(
@@ -2596,4 +2882,10 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       ),
     );
   }
-}
+    final boletoTxt = parcela.linhaDigitavel.trim().isNotEmpty
+        ? "\n\n🏦 *Linha Digitável do Boleto (Sicredi) / Pix:*\n${parcela.linhaDigitavel.trim()}"
+        : "";
+    final boletoTxt = parcela.linhaDigitavel.trim().isNotEmpty
+        ? "\n\n🏦 *Linha Digitável do Boleto (Sicredi) / Pix:*\n${parcela.linhaDigitavel.trim()}"
+        : "";
+    final msg = "Olá $cliente! Passando para lembrar da parcela ${parcela.numero}/$totalParcelas ($docInfo) no valor de R\$ ${parcela.valor.toStringAsFixed(2)}, $statusTxt.$boletoTxt\n\nQualquer dúvida estamos à disposição!";

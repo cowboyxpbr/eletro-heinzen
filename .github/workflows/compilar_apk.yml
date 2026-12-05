@@ -25,6 +25,67 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: 0. Configurar Mirror Anti-429 do Gradle
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/mirror.gradle
+          def central = ~/^https:\/\/(repo\.maven\.apache\.org|repo1\.maven\.org)\/maven2\/?/
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def fallback = 'mavenCentralBehindMirror'
+
+          def addFallback = { RepositoryHandler repositories ->
+              repositories.maven {
+                  name = fallback
+                  url = 'https://repo.maven.apache.org/maven2/'
+              }
+          }
+
+          def toMirror = { RepositoryHandler repositories ->
+              def hasFallback = false
+              repositories.all { repository ->
+                  if (repository.name == fallback) {
+                      return
+                  }
+                  if (repository instanceof MavenArtifactRepository) {
+                      def url = repository.url.toString()
+                      if (url =~ central) {
+                          repository.url = uri(mirror)
+                          hasFallback = true
+                      }
+                  }
+              }
+              if (hasFallback) {
+                  addFallback(repositories)
+                  def last = repositories.findByName(fallback)
+                  if (hasFallback && !repositories.last().is(last)) {
+                      repositories.remove(last)
+                      repositories.add(last)
+                  }
+              }
+          }
+
+          beforeSettings { settings ->
+              toMirror(settings.buildscript.repositories)
+              toMirror(settings.pluginManagement.repositories)
+              toMirror(settings.dependencyResolutionManagement.repositories)
+          }
+
+          settingsEvaluated { settings ->
+              if (settings.pluginManagement.repositories.isEmpty()) {
+                  settings.pluginManagement.repositories { repositories ->
+                      maven { url = mirror }
+                      addFallback(repositories)
+                      gradlePluginPortal()
+                  }
+              }
+          }
+
+          allprojects { project ->
+              toMirror(project.buildscript.repositories)
+              toMirror(project.repositories)
+          }
+          EOF
+
       - name: 1. Gerar Pasta Android e Web
         run: |
           flutter create . --platforms=android,web
@@ -39,9 +100,11 @@ jobs:
           sed -i '/<application/i \    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.VIBRATE"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>' android/app/src/main/AndroidManifest.xml
 
           if [ -f "android/settings.gradle.kts" ]; then
+            sed -i '/repositories {/a \        maven("https://maven-central.storage-download.googleapis.com/maven2/")' android/settings.gradle.kts
             sed -i '/plugins {/a \    id("com.google.gms.google-services") version "4.4.2" apply false' android/settings.gradle.kts
             sed -i '/plugins {/a \    id("com.google.gms.google-services")' android/app/build.gradle.kts
           elif [ -f "android/settings.gradle" ]; then
+            sed -i '/repositories {/a \        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }' android/settings.gradle
             sed -i '/plugins {/a \    id "com.google.gms.google-services" version "4.4.2" apply false' android/settings.gradle
             sed -i '/plugins {/a \    id "com.google.gms.google-services"' android/app/build.gradle
           else

@@ -1,4 +1,5 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
+import 'dart:async';
 import 'dart:html' as html;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -19,11 +20,36 @@ class ServicoArquivoUniversal {
       Future.delayed(const Duration(seconds: 2), () => html.Url.revokeObjectUrl(url));
     } catch (_) {}
   }
+
+  static Future<Map<String, dynamic>?> selecionarCertificadoPfx() async {
+    final completer = Completer<Map<String, dynamic>?>();
+    final input = html.FileUploadInputElement()..accept = '.pfx,.p12';
+    input.onChange.listen((_) {
+      final files = input.files;
+      if (files == null || files.isEmpty) {
+        if (!completer.isCompleted) completer.complete(null);
+        return;
+      }
+      final file = files.first;
+      final reader = html.FileReader();
+      reader.readAsArrayBuffer(file);
+      reader.onLoadEnd.listen((_) {
+        final res = reader.result;
+        if (res is Uint8List) {
+          if (!completer.isCompleted) completer.complete({'nome': file.name, 'bytes': res});
+        } else if (res is ByteBuffer) {
+          if (!completer.isCompleted) completer.complete({'nome': file.name, 'bytes': res.asUint8List()});
+        } else {
+          if (!completer.isCompleted) completer.complete(null);
+        }
+      });
+    });
+    input.click();
+    return completer.future.timeout(const Duration(minutes: 2), onTimeout: () => null);
+  }
 }
 
-ImageProvider obterImagemProvider(String caminho) {
-  return NetworkImage(caminho);
-}
+ImageProvider obterImagemProvider(String caminho) => NetworkImage(caminho);
 
 Widget obterWidgetImagemArquivo(String caminho, {double? width, double? height, BoxFit fit = BoxFit.cover}) {
   return Image.network(caminho, width: width, height: height, fit: fit, errorBuilder: (_, __, ___) => const Icon(Icons.image));

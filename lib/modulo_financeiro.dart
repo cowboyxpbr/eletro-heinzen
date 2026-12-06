@@ -1,3 +1,4 @@
+import 'servico_fiscal_bancario.dart';
 import 'servico_arquivo.dart';
 import 'package:flutter/foundation.dart';
 import 'universal_io.dart';
@@ -316,267 +317,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     return '';
   }
 
-  Future<File> _gerarPdfFaturaRenomeadaComCliente(
-    Map<String, dynamic> servico,
-    PlanoCobranca? plano, {
-    ParcelaCobranca? parcelaUnica,
-  }) async {
-    final clienteNome = (servico['cliente'] ?? 'Cliente').toString().trim();
-    final numOS = _extrairNumeroOS(servico);
-    final numNota = plano?.numeroNota ?? '';
-    final tipoDoc = (plano?.tipoDoc == 'Nota Fiscal') ? 'FATURA NF-e' : 'FATURA - RECIBO';
-
-    DadosCliente cliObj = DadosCliente(
-      nome: clienteNome,
-      telefone: (servico['telefone'] ?? '').toString(),
-      documento: plano?.cpfCnpj ?? (servico['cpf_cnpj'] ?? '').toString(),
-      email: plano?.emailCliente ?? '',
-      endereco: (servico['endereco'] ?? '').toString(),
-    );
-
-    try {
-      final locais = await CacheOffline.carregarClientesLocal();
-      final hit = locais.where((c) => c.nome.trim().toLowerCase() == clienteNome.toLowerCase()).firstOrNull;
-      if (hit != null) {
-        cliObj = hit;
-        if (cliObj.documento.isEmpty && (plano?.cpfCnpj ?? '').isNotEmpty) cliObj.documento = plano!.cpfCnpj;
-      }
-    } catch (_) {}
-
-    final num qtd = servico['quantidade'] is num ? servico['quantidade'] : 1;
-    final num unit = servico['valor_unitario'] is num ? servico['valor_unitario'] : 0;
-    final double total = plano != null ? plano.valorTotal : (qtd * unit).toDouble();
-    final descLimpa = CobrancaHelper.descricaoLimpa((servico['descricao'] ?? '').toString());
-
-    final sbObs = StringBuffer();
-    if (numOS.isNotEmpty) sbObs.writeln('Ref. O.S. Nº $numOS');
-    if (numNota.isNotEmpty) sbObs.writeln('Nota Fiscal (NFS-e Nacional) Nº $numNota');
-    if (cliObj.administradora.trim().isNotEmpty) sbObs.writeln('Administradora: ${cliObj.administradora}');
-
-    if (plano != null && plano.parcelas.isNotEmpty) {
-      sbObs.writeln('\nCRONOGRAMA DE COBRANCA / BOLETOS SICREDI:');
-      final listaP = parcelaUnica != null ? [parcelaUnica] : plano.parcelas;
-      for (final p in listaP) {
-        final stP = p.paga ? 'PAGO (${p.dataBaixa})' : 'Vencimento: ${p.vencimento}';
-        sbObs.writeln('• Parcela ${p.numero}/${plano.totalParcelas}: R\$ ${p.valor.toStringAsFixed(2)} - $stP');
-        if (p.linhaDigitavel.trim().isNotEmpty) {
-          sbObs.writeln('  Linha Digitavel Boleto Sicredi / Pix: ${p.linhaDigitavel.trim()}');
-        }
-      }
-    }
-
-    final destaqueTitulo = numNota.isNotEmpty
-        ? 'FATURA NF Nº $numNota - $clienteNome'
-        : 'FATURA DE COBRANÇA - $clienteNome';
-
-    final nomeAuto = CobrancaHelper.montarNomeArquivoAutomatico(
-      prefixo: parcelaUnica != null ? 'BOLETO_SICREDI' : (numNota.isNotEmpty ? 'FATURA_NF' : 'FATURA'),
-      clienteNome: clienteNome,
-      numeroNota: numNota,
-      numeroOS: numOS,
-      parcela: parcelaUnica,
-      totalParcelas: plano?.totalParcelas,
-    );
-
-    return await PdfEngine.apenasGerarPdf(
-      tipoDoc: tipoDoc,
-      cliente: cliObj,
-      destaque: destaqueTitulo,
-      nomeArquivo: nomeAuto,
-      itens: [
-        ItemServico(
-          descricao: descLimpa,
-          quantidade: 1,
-          valorUnitario: parcelaUnica != null ? parcelaUnica.valor : total,
-        ),
-      ],
-      obs: sbObs.toString().trim(),
-    );
-  }
-
-    Future<void> _enviarFaturaBoletoRenomeadoWhatsApp(
-    Map<String, dynamic> servico,
-    PlanoCobranca? plano, {
-    ParcelaCobranca? parcelaUnica,
-  }) async {
-    final clienteNome = (servico['cliente'] ?? 'Cliente').toString().trim();
-    final numOS = _extrairNumeroOS(servico);
-    final numNota = plano?.numeroNota ?? '';
-    final docInfo = numNota.isNotEmpty ? 'Nota Fiscal Nº $numNota' : 'Fatura';
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(backgroundColor: corCianoEletrico, content: Text('⏳ Gerando PDF renomeado para $clienteNome...', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold))),
-    );
-
-    try {
-      final fRenomeado = await _gerarPdfFaturaRenomeadaComCliente(servico, plano, parcelaUnica: parcelaUnica);
-      final sb = StringBuffer();
-      sb.writeln('Olá! Segue faturamento da *Eletro Heinzen*:');
-      sb.writeln('🏢 *Cliente / Condomínio:* $clienteNome');
-      if (numOS.isNotEmpty) sb.writeln('🛠️ *O.S.:* #$numOS');
-      if (numNota.isNotEmpty) sb.writeln('📄 *Nota Fiscal (NFS-e):* Nº $numNota');
-
-      if (parcelaUnica != null && plano != null) {
-        sb.writeln('💰 *Parcela ${parcelaUnica.numero}/${plano.totalParcelas}:* R\$ ${parcelaUnica.valor.toStringAsFixed(2)} (Vencimento: ${parcelaUnica.vencimento})');
-        if (parcelaUnica.linhaDigitavel.trim().isNotEmpty) {
-          sb.writeln('\n🏦 *Linha Digitável do Boleto (Sicredi) / Pix:*\n${parcelaUnica.linhaDigitavel.trim()}');
-        }
-      } else if (plano != null && plano.parcelas.isNotEmpty) {
-        sb.writeln('💰 *Valor Total:* R\$ ${plano.valorTotal.toStringAsFixed(2)} (${plano.formaPagamento})');
-        for (final p in plano.parcelas) {
-          sb.writeln('• Parc. ${p.numero}/${plano.totalParcelas}: R\$ ${p.valor.toStringAsFixed(2)} - Venc. ${p.vencimento}');
-          if (p.linhaDigitavel.trim().isNotEmpty) {
-            sb.writeln('  🏦 Boleto Sicredi: ${p.linhaDigitavel.trim()}');
-          }
-        }
-      }
-
-      final bytesPdf = await fRenomeado.readAsBytes();
-      final nomeArquivoFinal = CobrancaHelper.montarNomeArquivoAutomatico(
-        prefixo: parcelaUnica != null ? 'BOLETO_SICREDI' : (numNota.isNotEmpty ? 'FATURA_NF' : 'FATURA'),
-        clienteNome: clienteNome,
-        numeroNota: numNota,
-        numeroOS: numOS,
-        parcela: parcelaUnica,
-        totalParcelas: plano?.totalParcelas,
-      );
-      await ServicoArquivoUniversal.compartilharOuBaixarPdf(
-        bytesPdf,
-        nomeArquivoFinal,
-        sb.toString().trim(),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao compartilhar PDF: $e')));
-      }
-    }
-  }
-
-  Future<void> _enviarFaturaBoletoPorEmailCadastrado(
-    Map<String, dynamic> servico,
-    PlanoCobranca? plano, {
-    ParcelaCobranca? parcelaUnica,
-  }) async {
-    final clienteNome = (servico['cliente'] ?? 'Cliente').toString().trim();
-    final numOS = _extrairNumeroOS(servico);
-    final numNota = plano?.numeroNota ?? '';
-    String emailDestino = (plano?.emailCliente ?? '').trim();
-
-    if (emailDestino.isEmpty) {
-      try {
-        final locais = await CacheOffline.carregarClientesLocal();
-        final hit = locais.where((c) => c.nome.trim().toLowerCase() == clienteNome.toLowerCase()).firstOrNull;
-        if (hit != null && hit.email.trim().isNotEmpty) {
-          emailDestino = hit.email.trim();
-        }
-      } catch (_) {}
-    }
-
-    final assunto = 'Faturamento Eletro Heinzen - $clienteNome${numNota.isNotEmpty ? " (NF Nº $numNota)" : ""}${numOS.isNotEmpty ? " [O.S. #$numOS]" : ""}';
-    final sb = StringBuffer();
-    sb.writeln('Prezados,');
-    sb.writeln('\nSegue o faturamento referente aos serviços prestados pela Eletro Heinzen:');
-    sb.writeln('Cliente / Condomínio: $clienteNome');
-    if (numOS.isNotEmpty) sb.writeln('Ordem de Serviço: #$numOS');
-    if (numNota.isNotEmpty) sb.writeln('Nota Fiscal (NFS-e): Nº $numNota');
-    sb.writeln('Serviços: ${CobrancaHelper.descricaoLimpa((servico['descricao'] ?? '').toString())}');
-
-    if (plano != null && plano.parcelas.isNotEmpty) {
-      sb.writeln('\nDados de Pagamento / Boletos Sicredi:');
-      final listaP = parcelaUnica != null ? [parcelaUnica] : plano.parcelas;
-      for (final p in listaP) {
-        sb.writeln('- Parcela ${p.numero}/${plano.totalParcelas}: R\$ ${p.valor.toStringAsFixed(2)} | Vencimento: ${p.vencimento}');
-        if (p.linhaDigitavel.trim().isNotEmpty) {
-          sb.writeln('  Linha Digitável Boleto Sicredi / Pix: ${p.linhaDigitavel.trim()}');
-        }
-      }
-    }
-    sb.writeln('\nAtenciosamente,\nEletro Heinzen');
-
-    final uriMail = Uri(
-      scheme: 'mailto',
-      path: emailDestino,
-      queryParameters: {
-        'subject': assunto,
-        'body': sb.toString().trim(),
-      },
-    );
-
-    try {
-      await launchUrl(uriMail, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      await _enviarFaturaBoletoRenomeadoWhatsApp(servico, plano, parcelaUnica: parcelaUnica);
-    }
-  }
-
-  void _modalDisparoPosEmissaoAutomatico(Map<String, dynamic> servico, PlanoCobranca plano) {
-    final clienteNome = (servico['cliente'] ?? 'Cliente').toString();
-    final nomePdfAuto = CobrancaHelper.montarNomeArquivoAutomatico(
-      prefixo: plano.numeroNota.isNotEmpty ? 'FATURA_NF' : 'FATURA',
-      clienteNome: clienteNome,
-      numeroNota: plano.numeroNota,
-      numeroOS: _extrairNumeroOS(servico),
-    );
-
-    showDialog(
-      context: context,
-      builder: (dCtx) => AlertDialog(
-        backgroundColor: corCardFundo,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corCianoEletrico, width: 1.5)),
-        title: const Row(
-          children: [
-            Icon(Icons.rocket_launch_rounded, color: corCianoEletrico, size: 22),
-            SizedBox(width: 8),
-            Expanded(child: Text('Faturamento Emitido! Enviar Agora?', style: TextStyle(color: corCianoEletrico, fontSize: 15, fontWeight: FontWeight.bold))),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Cliente: $clienteNome', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: corTextoClaro)),
-            const SizedBox(height: 6),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: const Color(0xFF0E1A2B), borderRadius: BorderRadius.circular(8)),
-              child: Text(
-                '📄 Arquivo renomeado automaticamente:\n$nomePdfAuto',
-                style: const TextStyle(fontSize: 11, color: Colors.amberAccent, fontWeight: FontWeight.bold),
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text('Escolha como deseja enviar a Fatura / Nota Fiscal e os Boletos Sicredi para o cliente ou administradora:', style: TextStyle(fontSize: 12, color: Colors.grey)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dCtx),
-            child: const Text('Depois', style: TextStyle(color: Colors.grey)),
-          ),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(side: const BorderSide(color: corCianoEletrico), foregroundColor: corCianoEletrico),
-            icon: const Icon(Icons.email_outlined, size: 16),
-            label: const Text('E-mail Cadastrado', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-            onPressed: () {
-              Navigator.pop(dCtx);
-              _enviarFaturaBoletoPorEmailCadastrado(servico, plano);
-            },
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
-            icon: const Icon(Icons.chat, size: 16),
-            label: const Text('PDF no WhatsApp', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-            onPressed: () {
-              Navigator.pop(dCtx);
-              _enviarFaturaBoletoRenomeadoWhatsApp(servico, plano);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
   void _limparAntigos(List<Map<String, dynamic>> lista) {
     final hoje = DateTime.now();
     final fmt = DateFormat('dd/MM/yyyy');
@@ -634,146 +374,314 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
     final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
     final num unit = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
-    final total = qtd * unit;
+    final double total = (qtd * unit).toDouble();
     final fmtMoeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
     final numOS = _extrairNumeroOS(s);
     final String stAtual = (s['status'] ?? 'Pendente').toString().trim();
     final bool fat = stAtual == 'Faturado' || stAtual == 'Quitado' || stAtual.startsWith('Faturado');
     final bool emReceber = stAtual.startsWith('A Receber');
-    final descLimpa = CobrancaHelper.descricaoLimpa((s['descricao'] ?? '').toString());
-    final plano = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
+    final String descBruta = (s['descricao'] ?? '').toString();
+    final plano = CobrancaHelper.extrairPlano(descBruta);
+    final List<ItemServico> itensDetalhados = _converterDescricaoEmItens(descBruta, total);
 
-    showModalBottomSheet(
+    Color corSt = Colors.amberAccent;
+    if (emReceber) corSt = Colors.orangeAccent;
+    if (fat) corSt = corVerdeWhats;
+
+    showDialog(
       context: context,
-      backgroundColor: corCardFundo,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: corCianoEletrico, width: 1.2),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+      builder: (ctx) => Dialog.fullscreen(
+        child: Scaffold(
+          backgroundColor: corFundoApp,
+          appBar: AppBar(
+            backgroundColor: corCardFundo,
+            elevation: 2,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_ios_new, color: corCianoEletrico, size: 18),
+              tooltip: 'Voltar',
+              onPressed: () => Navigator.pop(ctx),
+            ),
+            title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(numOS.isNotEmpty ? "O.S. #$numOS" : "SERVIÇO", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.orangeAccent)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(color: corVerdeWhats.withOpacity(0.2), borderRadius: BorderRadius.circular(6)),
-                      child: Text(stAtual.toUpperCase(), style: const TextStyle(color: corVerdeWhats, fontSize: 10, fontWeight: FontWeight.bold)),
-                    ),
-                  ],
+                Text(
+                  numOS.isNotEmpty ? 'Detalhes • O.S. #$numOS' : 'Detalhes do Faturamento',
+                  style: const TextStyle(color: corCianoEletrico, fontSize: 15.5, fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(height: 10),
-                Text(s['cliente'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5, color: corTextoClaro)),
-                if (plano != null && plano.cpfCnpj.isNotEmpty)
-                  Text("📄 CPF/CNPJ: ${plano.cpfCnpj}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                if (plano != null && plano.numeroNota.isNotEmpty)
-                  Text("🧾 ${plano.tipoDoc} Nº ${plano.numeroNota} • ${plano.formaPagamento}", style: const TextStyle(fontSize: 12, color: Colors.amberAccent, fontWeight: FontWeight.bold)),
-                if (s['telefone'] != null && s['telefone'].toString().isNotEmpty)
-                  Text("📞 ${s['telefone']}", style: const TextStyle(fontSize: 12, color: corCianoSuave)),
-                if (s['endereco'] != null && s['endereco'].toString().isNotEmpty)
-                  Text("📍 ${s['endereco']}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                Text("👤 Técnico: ${s['tecnico'] ?? 'Técnico'}", style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
-                const Divider(color: Colors.white24, height: 20),
-                const Text("Discriminação dos Serviços / Peças:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
-                const SizedBox(height: 6),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
-                  child: Text(descLimpa.replaceAll(" | ", "\n• "), style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
-                ),
-                if (plano != null && plano.parcelas.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text("Parcelamento (${plano.pagasCount}/${plano.totalParcelas} pagas):", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amberAccent)),
-                  const SizedBox(height: 6),
-                  ...plano.parcelas.map((p) {
-                    final vencida = CobrancaHelper.isVencidaD1(p);
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 4),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: p.paga ? corVerdeWhats.withOpacity(0.12) : (vencida ? Colors.redAccent.withOpacity(0.15) : const Color(0xFF142030)),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: p.paga ? corVerdeWhats.withOpacity(0.4) : (vencida ? Colors.redAccent : Colors.white12)),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              "Parcela ${p.numero}/${plano.totalParcelas} • Venc: ${p.vencimento}${p.paga ? ' • Paga em ${p.dataBaixa}' : (vencida ? ' • VENCIDA D+${CobrancaHelper.diasAtraso(p)}' : '')}",
-                              style: TextStyle(fontSize: 11.5, color: p.paga ? corVerdeWhats : (vencida ? Colors.redAccent : corTextoClaro), fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          Text(fmtMoeda.format(p.valor), style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: p.paga ? corVerdeWhats : corCianoEletrico)),
-                        ],
-                      ),
-                    );
-                  }),
-                ],
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('VALOR DO FATURAMENTO:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white)),
-                    Text(fmtMoeda.format(total), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: corVerdeWhats)),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (!fat && !emReceber) ...[
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.amberAccent, foregroundColor: Colors.black),
-                        icon: const Icon(Icons.attach_money, size: 16),
-                        label: const Text('Editar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          _modalGerenciarItensDoServico(s);
-                        },
-                      ),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
-                        icon: const Icon(Icons.alt_route_rounded, size: 16),
-                        label: const Text('Enviar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          _modalEnviarParaGerirCiclo(s);
-                        },
-                      ),
-                    ],
-                    if (!emReceber)
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: fat ? Colors.amberAccent : corVerdeWhats, foregroundColor: fat ? Colors.black : Colors.white),
-                        icon: Icon(fat ? Icons.undo : Icons.check_circle, size: 16),
-                        label: Text(fat ? 'Reverter para A Faturar' : 'Faturar Agora', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          _alternarStatusFaturado(s);
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.grey)),
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Fechar Detalhes', style: TextStyle(color: Colors.white70)),
-                  ),
+                Text(
+                  (s['cliente'] ?? 'Cliente').toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.grey, fontSize: 11),
                 ),
               ],
+            ),
+            actions: [
+              Center(
+                child: Container(
+                  margin: const EdgeInsets.only(right: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: corSt.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: corSt.withOpacity(0.6)),
+                  ),
+                  child: Text(stAtual.toUpperCase(), style: TextStyle(color: corSt, fontSize: 10, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // BLOCO 1: DADOS DO CLIENTE E ATENDIMENTO
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: corCardFundo,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: corCianoEletrico.withOpacity(0.4)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('1. DADOS DO CLIENTE / ATENDIMENTO', style: TextStyle(color: corCianoEletrico, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.6)),
+                        const SizedBox(height: 8),
+                        Text((s['cliente'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5, color: corTextoClaro)),
+                        const SizedBox(height: 4),
+                        if (plano != null && plano.cpfCnpj.isNotEmpty)
+                          Text('📄 CPF/CNPJ: ${plano.cpfCnpj}', style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                        if (s['telefone'] != null && s['telefone'].toString().isNotEmpty)
+                          Text('📞 Telefone: ${s['telefone']}', style: const TextStyle(fontSize: 12, color: corCianoSuave)),
+                        if (s['endereco'] != null && s['endereco'].toString().isNotEmpty)
+                          Text('📍 Endereço: ${s['endereco']}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('👤 Técnico: ${s['tecnico'] ?? 'Escritório'}', style: const TextStyle(fontSize: 11.5, color: corCianoSuave, fontWeight: FontWeight.bold)),
+                            Text('📅 Data: ${s['data'] ?? '-'}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // BLOCO 2: ITENS, PECAS E SERVICOS DISCRIMINADOS
+                  const Text('2. PEÇAS E SERVIÇOS DISCRIMINADOS', style: TextStyle(color: corCianoEletrico, fontSize: 11.5, fontWeight: FontWeight.bold, letterSpacing: 0.6)),
+                  const SizedBox(height: 8),
+                  if (itensDetalhados.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(color: corCardFundo, borderRadius: BorderRadius.circular(10)),
+                      child: const Text('Nenhum item discriminado.', style: TextStyle(color: Colors.grey, fontSize: 12.5)),
+                    )
+                  else
+                    ...itensDetalhados.asMap().entries.map((entry) {
+                      final idxItem = entry.key + 1;
+                      final it = entry.value;
+                      final qStr = (it.quantidade % 1 == 0) ? it.quantidade.toInt().toString() : it.quantidade.toString();
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 7),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: corCardFundo,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              radius: 12,
+                              backgroundColor: const Color(0xFF0F354A),
+                              child: Text('$idxItem', style: const TextStyle(color: corCianoEletrico, fontSize: 11, fontWeight: FontWeight.bold)),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(it.descricao, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corTextoClaro)),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    podeVerValores
+                                        ? 'Qtd: ${qStr}x  •  Unit: ${fmtMoeda.format(it.valorUnitario)}'
+                                        : 'Qtd: ${qStr}x  •  Valor protegido',
+                                    style: const TextStyle(fontSize: 11.5, color: corCianoSuave),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              podeVerValores ? fmtMoeda.format(it.subtotal) : 'R\$ ***',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.amberAccent),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+
+                  // BLOCO 3: DADOS FISCAIS E PARCELAMENTO
+                  if (plano != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: corCardFundo,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.amberAccent.withOpacity(0.45)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('3. DADOS FISCAIS & COBRANÇA', style: TextStyle(color: Colors.amberAccent, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.6)),
+                          const SizedBox(height: 6),
+                          Text(
+                            '🧾 ${plano.tipoDoc}${plano.numeroNota.isNotEmpty ? ' Nº ${plano.numeroNota}' : ''}  •  ${plano.formaPagamento}',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: corTextoClaro),
+                          ),
+                          if (plano.parcelas.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            ...plano.parcelas.asMap().entries.map((entry) {
+                              final idxP = entry.key;
+                              final p = entry.value;
+                              final vencida = CobrancaHelper.isVencidaD1(p);
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 5),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: p.paga ? corVerdeWhats.withOpacity(0.12) : (vencida ? Colors.redAccent.withOpacity(0.15) : const Color(0xFF0E1826)),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: p.paga ? corVerdeWhats.withOpacity(0.4) : (vencida ? Colors.redAccent : Colors.white12)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Parcela ${p.numero}/${plano.totalParcelas} • ${podeVerValores ? fmtMoeda.format(p.valor) : 'R\$ ***'}',
+                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: p.paga ? corVerdeWhats : (vencida ? Colors.redAccent : corTextoClaro)),
+                                          ),
+                                          Text(
+                                            p.paga
+                                                ? '✅ Paga em ${p.dataBaixa}${p.obsBaixa.isNotEmpty ? ' (${p.obsBaixa})' : ''}'
+                                                : (vencida ? '🚨 Venceu ${p.vencimento} (D+${CobrancaHelper.diasAtraso(p)})' : '📆 Vence em ${p.vencimento}'),
+                                            style: TextStyle(fontSize: 11, color: p.paga ? corVerdeWhats : (vencida ? Colors.redAccent : Colors.grey)),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (!p.paga)
+                                      ElevatedButton(
+                                        style: ElevatedButton.styleFrom(backgroundColor: vencida ? Colors.redAccent : corVerdeWhats, foregroundColor: Colors.white, visualDensity: VisualDensity.compact),
+                                        onPressed: () {
+                                          Navigator.pop(ctx);
+                                          _modalBaixarParcela(s, plano, idxP);
+                                        },
+                                        child: const Text('Baixar', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                      )
+                                    else
+                                      TextButton(
+                                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                                        onPressed: () {
+                                          Navigator.pop(ctx);
+                                          _estornarParcela(s, plano, idxP);
+                                        },
+                                        child: const Text('Estornar', style: TextStyle(fontSize: 10.5, color: Colors.amberAccent)),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 14),
+                  // BLOCO 4: TOTAL GERAL DESTACADO
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF142030),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: corVerdeWhats.withOpacity(0.65), width: 1.4),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('TOTAL DO FATURAMENTO:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white)),
+                        Text(
+                          podeVerValores ? fmtMoeda.format(total) : 'R\$ ***',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: corVerdeWhats),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+                  // ACOES DO RODAPE
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (!fat && !emReceber && podeVerValores)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(backgroundColor: Colors.amberAccent, foregroundColor: Colors.black),
+                          icon: const Icon(Icons.attach_money, size: 17),
+                          label: const Text('Editar Itens e Valores', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _modalGerenciarItensDoServico(s);
+                          },
+                        ),
+                      if (!fat && !emReceber)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
+                          icon: const Icon(Icons.alt_route_rounded, size: 16),
+                          label: const Text('Enviar p/ Gerir Ciclo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _modalEnviarParaGerirCiclo(s);
+                          },
+                        ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(side: const BorderSide(color: corCianoEletrico), foregroundColor: corCianoEletrico),
+                        icon: const Icon(Icons.receipt_long, size: 16),
+                        label: const Text('Emitir Recibo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _gerarDocDiretoDoServico(s, 'RECIBO');
+                        },
+                      ),
+                      if (!emReceber)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(backgroundColor: fat ? Colors.amberAccent : corVerdeWhats, foregroundColor: fat ? Colors.black : Colors.white),
+                          icon: Icon(fat ? Icons.undo : Icons.check_circle, size: 16),
+                          label: Text(fat ? 'Reverter para A Faturar' : 'Faturar Agora', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _alternarStatusFaturado(s);
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                ],
+              ),
             ),
           ),
         ),
@@ -783,28 +691,42 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
   List<ItemServico> _converterDescricaoEmItens(String descricao, num valorTotal) {
     final descLimpa = CobrancaHelper.descricaoLimpa(descricao);
-    if (descLimpa.trim().isEmpty) return [];
+    if (descLimpa.trim().isEmpty) {
+      if (valorTotal > 0) {
+        return [ItemServico(descricao: 'Serviço / Atendimento Técnico', quantidade: 1, valorUnitario: valorTotal.toDouble())];
+      }
+      return [];
+    }
+
+    final regOSPref = RegExp(r'^\[(?:OS\s*#?|O\.S\.?\s*#?)?[^\]]+\]\s*', caseSensitive: false);
     final partes = descLimpa.split(' | ');
     final List<ItemServico> resultado = [];
 
     for (var p in partes) {
-      final itemStr = p.trim();
-      final regexCompleto = RegExp(r'^(\d+(?:\.\d+)?)\s*x\s*(.*?)\s*\(\s*R\$\s*(\d+(?:[\.,]\d+)?)\s*\)$');
-      final matchCompleto = regexCompleto.firstMatch(itemStr);
+      final itemStr = p.trim().replaceFirst(regOSPref, '').trim();
+      if (itemStr.isEmpty) continue;
 
+      final regexCompleto = RegExp(r'^(\d+(?:[\.,]\d+)?)\s*x\s*(.*?)\s*\(\s*R\$\s*([\d\.,]+)\s*\)$', caseSensitive: false);
+      final matchCompleto = regexCompleto.firstMatch(itemStr);
       if (matchCompleto != null) {
-        final q = double.tryParse(matchCompleto.group(1)!) ?? 1;
-        final d = matchCompleto.group(2) ?? '';
-        final v = double.tryParse(matchCompleto.group(3)!.replaceAll(',', '.')) ?? 0;
+        final q = double.tryParse(matchCompleto.group(1)!.replaceAll(',', '.')) ?? 1;
+        final d = (matchCompleto.group(2) ?? '').trim();
+        String vRaw = matchCompleto.group(3)!.trim();
+        if (vRaw.contains(',') && vRaw.contains('.')) {
+          vRaw = vRaw.replaceAll('.', '').replaceAll(',', '.');
+        } else {
+          vRaw = vRaw.replaceAll(',', '.');
+        }
+        final v = double.tryParse(vRaw) ?? 0.0;
         resultado.add(ItemServico(descricao: d, quantidade: q, valorUnitario: v));
         continue;
       }
 
-      final regexSimples = RegExp(r'^(\d+(?:\.\d+)?)\s*x\s*(.*)$');
+      final regexSimples = RegExp(r'^(\d+(?:[\.,]\d+)?)\s*x\s*(.*)$', caseSensitive: false);
       final matchSimples = regexSimples.firstMatch(itemStr);
       if (matchSimples != null) {
-        final q = double.tryParse(matchSimples.group(1)!) ?? 1;
-        final d = matchSimples.group(2) ?? '';
+        final q = double.tryParse(matchSimples.group(1)!.replaceAll(',', '.')) ?? 1;
+        final d = (matchSimples.group(2) ?? '').trim();
         resultado.add(ItemServico(descricao: d, quantidade: q, valorUnitario: 0.0));
         continue;
       }
@@ -812,8 +734,14 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       resultado.add(ItemServico(descricao: itemStr, quantidade: 1, valorUnitario: 0.0));
     }
 
-    if (resultado.length == 1 && resultado.first.valorUnitario == 0 && valorTotal > 0) {
-      resultado.first.valorUnitario = valorTotal.toDouble() / resultado.first.quantidade;
+    final double somaParsed = resultado.fold(0.0, (acc, it) => acc + it.subtotal);
+    if (valorTotal > 0 && somaParsed <= 0.001) {
+      if (resultado.isNotEmpty) {
+        final qPrimeiro = resultado.first.quantidade > 0 ? resultado.first.quantidade : 1.0;
+        resultado.first.valorUnitario = double.parse((valorTotal.toDouble() / qPrimeiro).toStringAsFixed(2));
+      } else {
+        resultado.add(ItemServico(descricao: descLimpa.replaceFirst(regOSPref, '').trim(), quantidade: 1, valorUnitario: valorTotal.toDouble()));
+      }
     }
 
     return resultado;
@@ -1101,7 +1029,10 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   void _modalGerenciarItensDoServico(Map<String, dynamic> servico) {
     final descBruta = servico['descricao']?.toString() ?? '';
     final planoExistente = CobrancaHelper.extrairPlano(descBruta);
-    final num valorTotalOriginal = servico['valor_unitario'] is num ? servico['valor_unitario'] : 0;
+    final num qtdOrig = servico['quantidade'] is num ? servico['quantidade'] : 1;
+    final num unitOrig = servico['valor_unitario'] is num ? servico['valor_unitario'] : 0;
+    final double valorTotalOriginal = (qtdOrig * unitOrig).toDouble();
+    final String numOSOriginal = _extrairNumeroOS(servico);
     final List<ItemServico> itens = _converterDescricaoEmItens(descBruta, valorTotalOriginal);
     String situacaoFaturamento = (servico['status'] ?? 'Emitir NF').toString().trim();
     if (situacaoFaturamento != 'Emitir NF' &&
@@ -1155,6 +1086,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           : () async {
                               setM(() => salvando = true);
                               var novaDescricao = _formatarItensEmDescricao(itens);
+                              if (numOSOriginal.isNotEmpty && !novaDescricao.contains(numOSOriginal)) { novaDescricao = '[OS #$numOSOriginal] $novaDescricao'; }
                               if (planoExistente != null) {
                                 novaDescricao = CobrancaHelper.injetarPlano(novaDescricao, planoExistente);
                               }
@@ -1338,44 +1270,54 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       return;
     }
 
+    final cfgFiscal = await ServicoFiscalBancario.carregarConfig();
     String cpfInicial = (servico['cpf_cnpj'] ?? '').toString().trim();
-    if (cpfInicial.isEmpty) {
-      try {
-        final cliNome = (servico['cliente'] ?? '').toString().trim();
-        if (cliNome.isNotEmpty) {
-          final locais = await CacheOffline.carregarClientesLocal();
-          final localHit = locais.where((c) => c.nome.trim().toLowerCase() == cliNome.toLowerCase()).firstOrNull;
-          if (localHit != null && localHit.documento.trim().isNotEmpty) {
-            cpfInicial = localHit.documento.trim();
-          } else {
-            final res = await supabase.from('clientes').select('cpf_cnpj').ilike('nome', cliNome).maybeSingle();
-            if (res != null) cpfInicial = (res['cpf_cnpj'] ?? '').toString().trim();
+    String emailInicial = (servico['email'] ?? '').toString().trim();
+    try {
+      final cliNome = (servico['cliente'] ?? '').toString().trim();
+      if (cliNome.isNotEmpty) {
+        final locais = await CacheOffline.carregarClientesLocal();
+        final localHit = locais.where((c) => c.nome.trim().toLowerCase() == cliNome.toLowerCase()).firstOrNull;
+        if (localHit != null) {
+          if (cpfInicial.isEmpty && localHit.documento.trim().isNotEmpty) cpfInicial = localHit.documento.trim();
+          if (emailInicial.isEmpty && localHit.email.trim().isNotEmpty) emailInicial = localHit.email.trim();
+        } else if (cpfInicial.isEmpty) {
+          final res = await supabase.from('clientes').select('cpf_cnpj, email').ilike('nome', cliNome).maybeSingle();
+          if (res != null) {
+            cpfInicial = (res['cpf_cnpj'] ?? '').toString().trim();
+            if (emailInicial.isEmpty) emailInicial = (res['email'] ?? '').toString().trim();
           }
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
 
     if (!mounted) return;
 
     final fmtData = DateFormat('dd/MM/yyyy');
+    final fmtIso = DateFormat('yyyy-MM-dd');
     final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
     final agora = DateTime.now();
     final hoje = DateTime(agora.year, agora.month, agora.day);
+    final numOS = _extrairNumeroOS(servico);
 
-    String tipoDoc = 'Nota Fiscal'; // Nota Fiscal | Recibo
-    String formaPagamento = 'À Vista'; // À Vista | Boleto Parcelado
+    String tipoDoc = podeEmitirNfBoleto ? 'Nota Fiscal' : 'Recibo';
+    String formaPagamento = 'À Vista';
     bool recebidoNaHora = false;
     DateTime vencAVista = hoje.add(const Duration(days: 7));
     DateTime primeiroVencBoleto = hoje.add(const Duration(days: 30));
 
     final notaCtrl = TextEditingController();
     final cpfCtrl = TextEditingController(text: cpfInicial);
+    final emailCtrl = TextEditingController(text: emailInicial);
     final foneCtrl = TextEditingController(text: (servico['telefone'] ?? '').toString());
     final valorTotalCtrl = TextEditingController(text: totalOriginal.toStringAsFixed(2));
     final entradaCtrl = TextEditingController(text: '0.00');
     final qtdParcelasCtrl = TextEditingController(text: '2');
     final intervaloDiasCtrl = TextEditingController(text: '30');
+    final Map<int, String> linhasSicrediGeradas = {};
     bool salvando = false;
+    bool transmitindoNF = false;
+    bool transmitindoSicredi = false;
 
     showDialog(
       context: context,
@@ -1397,6 +1339,12 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                   intervaloDias: intervaloP,
                 )
               : [];
+
+          for (final p in previewParcelas) {
+            if (linhasSicrediGeradas.containsKey(p.numero)) {
+              p.linhaDigitavel = linhasSicrediGeradas[p.numero]!;
+            }
+          }
 
           return AlertDialog(
             backgroundColor: corCardFundo,
@@ -1424,17 +1372,44 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         Expanded(child: TextField(controller: foneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone / WhatsApp', isDense: true))),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail (Cliente / Adm)', isDense: true))),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: valorTotalCtrl,
+                            enabled: podeVerValores,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: InputDecoration(
+                              labelText: podeVerValores ? 'Valor Total (R\$)' : 'Valor Protegido',
+                              isDense: true,
+                            ),
+                            onChanged: (_) => setM(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 12),
-                    const Text('1. DOCUMENTO E NÚMERO:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                    const Text('1. DOCUMENTO FISCAL (CERTIFICADO A1):', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
                       children: [
                         ChoiceChip(
-                          label: const Text('📄 Nota Fiscal', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          label: const Text('📄 Nota Fiscal (NFS-e A1)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           selected: tipoDoc == 'Nota Fiscal',
                           selectedColor: Colors.amberAccent,
-                          onSelected: (_) => setM(() => tipoDoc = 'Nota Fiscal'),
+                          onSelected: (_) {
+                            if (!podeEmitirNfBoleto) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Restrito: apenas Master ou Sênior autorizado pode emitir Nota Fiscal!')),
+                              );
+                              return;
+                            }
+                            setM(() => tipoDoc = 'Nota Fiscal');
+                          },
                         ),
                         ChoiceChip(
                           label: const Text('🧾 Recibo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
@@ -1444,17 +1419,102 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         ),
                       ],
                     ),
+                    if (tipoDoc == 'Nota Fiscal') ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0E1A2B),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: cfgFiscal.temCertificado ? corVerdeWhats.withOpacity(0.6) : Colors.amberAccent.withOpacity(0.6)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              cfgFiscal.temCertificado
+                                  ? '🔐 A1: ${cfgFiscal.pfxNomeArquivo} [${cfgFiscal.ambiente.toUpperCase()}]'
+                                  : '⚠️ Certificado A1 não carregado (configure em Gestão de Usuários e Cargos)',
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: cfgFiscal.temCertificado ? corVerdeWhats : Colors.amberAccent),
+                            ),
+                            const SizedBox(height: 6),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(backgroundColor: Colors.amberAccent, foregroundColor: Colors.black, visualDensity: VisualDensity.compact),
+                                icon: transmitindoNF
+                                    ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                                    : const Icon(Icons.bolt_rounded, size: 15),
+                                label: const Text('Emitir NFS-e Oficial via Certificado A1', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                onPressed: transmitindoNF
+                                    ? null
+                                    : () async {
+                                        setM(() => transmitindoNF = true);
+                                        final discr = CobrancaHelper.montarDiscriminacaoFiscalNFSe(
+                                          servico: servico,
+                                          valorTotal: vTotal,
+                                          formaPagamento: formaPagamento,
+                                          recebidoNaHora: recebidoNaHora,
+                                          vencAVistaStr: fmtData.format(vencAVista),
+                                          valorEntrada: vEntrada,
+                                          parcelas: previewParcelas,
+                                        );
+                                        final ret = await ServicoFiscalBancario.emitirNFSeNacionalOficial(
+                                          cfg: cfgFiscal,
+                                          clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
+                                          clienteDoc: cpfCtrl.text.trim(),
+                                          clienteEmail: emailCtrl.text.trim(),
+                                          discriminacaoServico: discr,
+                                          valorTotal: vTotal,
+                                          numeroOS: numOS,
+                                        );
+                                        setM(() => transmitindoNF = false);
+                                        if (ret.sucesso) {
+                                          if (ret.numeroDocumento.isNotEmpty) notaCtrl.text = ret.numeroDocumento;
+                                          if (ret.pdfBytes != null && ret.pdfBytes!.isNotEmpty) {
+                                            final nomePdf = CobrancaHelper.montarNomeArquivoAutomatico(
+                                              prefixo: 'NFSE',
+                                              clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
+                                              numeroNota: ret.numeroDocumento,
+                                              numeroOS: numOS,
+                                            );
+                                            await ServicoArquivoUniversal.compartilharOuBaixarPdf(ret.pdfBytes!, nomePdf, 'NFS-e Oficial Nº ${ret.numeroDocumento}');
+                                          }
+                                          if (ctx.mounted) {
+                                            ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(backgroundColor: corVerdeWhats, content: Text('✅ ${ret.mensagem}')));
+                                          }
+                                        } else {
+                                          if (ctx.mounted) {
+                                            showDialog(
+                                              context: ctx,
+                                              builder: (eCtx) => AlertDialog(
+                                                backgroundColor: corCardFundo,
+                                                title: const Text('Retorno Servidor Fiscal (A1)', style: TextStyle(color: Colors.orangeAccent, fontSize: 14.5, fontWeight: FontWeight.bold)),
+                                                content: SelectableText(ret.mensagem, style: const TextStyle(color: corTextoClaro, fontSize: 12)),
+                                                actions: [TextButton(onPressed: () => Navigator.pop(eCtx), child: const Text('Fechar', style: TextStyle(color: corCianoEletrico)))],
+                                              ),
+                                            );
+                                          }
+                                        }
+                                      },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     TextField(
                       controller: notaCtrl,
                       decoration: InputDecoration(
                         labelText: tipoDoc == 'Nota Fiscal' ? 'Nº da Nota Fiscal *' : 'Nº do Recibo (opcional)',
-                        hintText: 'Ex: 001452',
+                        hintText: 'Preenchido pela API ou informe manualmente',
                         isDense: true,
                       ),
                     ),
                     const SizedBox(height: 12),
-                    const Text('2. FORMA DE PAGAMENTO:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                    const Text('2. FORMA DE PAGAMENTO & BOLETO SICREDI:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
@@ -1466,10 +1526,18 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           onSelected: (_) => setM(() => formaPagamento = 'À Vista'),
                         ),
                         ChoiceChip(
-                          label: const Text('🏦 Boleto Parcelado', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          label: const Text('🏦 Boleto Sicredi Parcelado', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           selected: formaPagamento == 'Boleto Parcelado',
                           selectedColor: Colors.orangeAccent,
-                          onSelected: (_) => setM(() => formaPagamento = 'Boleto Parcelado'),
+                          onSelected: (_) {
+                            if (!podeEmitirNfBoleto) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Restrito: apenas Master ou Sênior autorizado pode emitir Boletos Sicredi!')),
+                              );
+                              return;
+                            }
+                            setM(() => formaPagamento = 'Boleto Parcelado');
+                          },
                         ),
                       ],
                     ),
@@ -1494,8 +1562,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       ),
                       if (!recebidoNaHora) ...[
                         const SizedBox(height: 8),
-                        const Text('Vencimento À Vista (máximo 7 dias):', style: TextStyle(fontSize: 11, color: Colors.amberAccent, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 4),
                         Wrap(
                           spacing: 6,
                           children: [1, 3, 5, 7].map((d) {
@@ -1538,50 +1604,17 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     ] else ...[
                       Row(
                         children: [
-                          Expanded(
-                            child: TextField(
-                              controller: valorTotalCtrl,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              decoration: const InputDecoration(labelText: 'Valor Total (R\$)', isDense: true),
-                              onChanged: (_) => setM(() {}),
-                            ),
-                          ),
+                          Expanded(child: TextField(controller: entradaCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Entrada Hoje (R\$)', isDense: true), onChanged: (_) => setM(() {}))),
                           const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: entradaCtrl,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              decoration: const InputDecoration(labelText: 'Entrada Hoje (R\$)', isDense: true),
-                              onChanged: (_) => setM(() {}),
-                            ),
-                          ),
+                          Expanded(child: TextField(controller: qtdParcelasCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qtd. Parcelas *', isDense: true), onChanged: (_) => setM(() {}))),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: qtdParcelasCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: 'Qtd. Parcelas *', isDense: true),
-                              onChanged: (_) => setM(() {}),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: intervaloDiasCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: InputDecoration(
-                                labelText: 'Dias entre parcelas (máx 30)',
-                                isDense: true,
-                                errorText: !intervaloValido ? 'Máx 30 dias!' : null,
-                              ),
-                              onChanged: (_) => setM(() {}),
-                            ),
-                          ),
-                        ],
+                      TextField(
+                        controller: intervaloDiasCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: 'Dias entre parcelas (máx 30)', isDense: true, errorText: !intervaloValido ? 'Máx 30 dias!' : null),
+                        onChanged: (_) => setM(() {}),
                       ),
                       const SizedBox(height: 6),
                       Wrap(
@@ -1620,8 +1653,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       ),
                       if (previewParcelas.isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        const Text('Prévia dos Boletos:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
-                        const SizedBox(height: 4),
                         Container(
                           constraints: const BoxConstraints(maxHeight: 130),
                           padding: const EdgeInsets.all(8),
@@ -1636,12 +1667,73 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text("Parcela ${p.numero}/${previewParcelas.length} • ${p.vencimento}", style: const TextStyle(fontSize: 11, color: corTextoClaro)),
+                                    Text("Parc. ${p.numero}/${previewParcelas.length} • ${p.vencimento}${p.linhaDigitavel.isNotEmpty ? ' ✅' : ''}", style: const TextStyle(fontSize: 11, color: corTextoClaro)),
                                     Text(moeda.format(p.valor), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
                                   ],
                                 ),
                               );
                             },
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, visualDensity: VisualDensity.compact),
+                            icon: transmitindoSicredi
+                                ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                                : const Icon(Icons.account_balance_rounded, size: 15),
+                            label: const Text('Registrar Boletos Oficiais na API Sicredi', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            onPressed: transmitindoSicredi
+                                ? null
+                                : () async {
+                                    setM(() => transmitindoSicredi = true);
+                                    String ultimoRetorno = '';
+                                    int registrados = 0;
+                                    for (final p in previewParcelas) {
+                                      DateTime dtVenc = primeiroVencBoleto;
+                                      try { dtVenc = fmtData.parseStrict(p.vencimento); } catch (_) {}
+                                      final retB = await ServicoFiscalBancario.emitirBoletoSicrediOficial(
+                                        cfg: cfgFiscal,
+                                        clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
+                                        clienteDoc: cpfCtrl.text.trim(),
+                                        clienteEndereco: (servico['endereco'] ?? '').toString(),
+                                        valor: p.valor,
+                                        vencimentoIso: fmtIso.format(dtVenc),
+                                        seuNumero: '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}',
+                                      );
+                                      ultimoRetorno = retB.mensagem;
+                                      if (retB.sucesso) {
+                                        registrados++;
+                                        linhasSicrediGeradas[p.numero] = retB.codigoBarrasOuLinha;
+                                        if (retB.pdfBytes != null && retB.pdfBytes!.isNotEmpty) {
+                                          final nomePdfB = CobrancaHelper.montarNomeArquivoAutomatico(
+                                            prefixo: 'BOLETO_SICREDI',
+                                            clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
+                                            numeroNota: notaCtrl.text.trim(),
+                                            numeroOS: numOS,
+                                            parcela: p,
+                                            totalParcelas: previewParcelas.length,
+                                          );
+                                          await ServicoArquivoUniversal.compartilharOuBaixarPdf(retB.pdfBytes!, nomePdfB, 'Boleto Sicredi Parcela ${p.numero}/${previewParcelas.length}');
+                                        }
+                                      } else {
+                                        break;
+                                      }
+                                    }
+                                    setM(() => transmitindoSicredi = false);
+                                    if (ctx.mounted) {
+                                      showDialog(
+                                        context: ctx,
+                                        builder: (bCtx) => AlertDialog(
+                                          backgroundColor: corCardFundo,
+                                          title: Text(registrados > 0 ? '✅ Boletos Sicredi ($registrados/${previewParcelas.length})' : 'Retorno API Sicredi', style: TextStyle(color: registrados > 0 ? corVerdeWhats : Colors.orangeAccent, fontSize: 14.5, fontWeight: FontWeight.bold)),
+                                          content: SelectableText(ultimoRetorno, style: const TextStyle(color: corTextoClaro, fontSize: 12)),
+                                          actions: [TextButton(onPressed: () => Navigator.pop(bCtx), child: const Text('Fechar', style: TextStyle(color: corCianoEletrico)))],
+                                        ),
+                                      );
+                                    }
+                                  },
                           ),
                         ),
                       ],
@@ -1664,17 +1756,15 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         final numNota = notaCtrl.text.trim();
                         if (tipoDoc == 'Nota Fiscal' && numNota.isEmpty) {
                           ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Informe o Nº da Nota Fiscal!')),
+                            const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Informe o Nº da Nota Fiscal ou clique em Emitir NFS-e Oficial!')),
                           );
                           return;
                         }
-                        if (formaPagamento == 'Boleto Parcelado') {
-                          if (!intervaloValido || qtdP < 1 || vAParcelar <= 0) {
-                            ScaffoldMessenger.of(ctx).showSnackBar(
-                              const SnackBar(backgroundColor: Colors.redAccent, content: Text('⚠️ Confira valor, quantidade de parcelas e intervalo (máx 30 dias)!')),
-                            );
-                            return;
-                          }
+                        if (formaPagamento == 'Boleto Parcelado' && (!intervaloValido || qtdP < 1 || vAParcelar <= 0)) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(backgroundColor: Colors.redAccent, content: Text('⚠️ Confira valor, quantidade de parcelas e intervalo (máx 30 dias)!')),
+                          );
+                          return;
                         }
 
                         setM(() => salvando = true);
@@ -1691,15 +1781,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 valorTotal: vTotal,
                                 valorEntrada: vTotal,
                                 cpfCnpj: cpfCtrl.text.trim(),
+                                emailCliente: emailCtrl.text.trim(),
                                 parcelas: [
-                                  ParcelaCobranca(
-                                    numero: 1,
-                                    valor: vTotal,
-                                    vencimento: fmtData.format(hoje),
-                                    paga: true,
-                                    dataBaixa: fmtData.format(hoje),
-                                    obsBaixa: 'Recebido na emissão',
-                                  ),
+                                  ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(hoje), paga: true, dataBaixa: fmtData.format(hoje), obsBaixa: 'Recebido na emissão'),
                                 ],
                               );
                               novoStatusSrv = tipoDoc == 'Nota Fiscal' ? 'Faturado (NF)' : 'Faturado (Recibo)';
@@ -1711,13 +1795,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 valorTotal: vTotal,
                                 valorEntrada: 0.0,
                                 cpfCnpj: cpfCtrl.text.trim(),
-                                parcelas: [
-                                  ParcelaCobranca(
-                                    numero: 1,
-                                    valor: vTotal,
-                                    vencimento: fmtData.format(vencAVista),
-                                  ),
-                                ],
+                                emailCliente: emailCtrl.text.trim(),
+                                parcelas: [ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(vencAVista))],
                               );
                               novoStatusSrv = 'A Receber (À Vista)';
                             }
@@ -1729,6 +1808,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               valorTotal: vTotal,
                               valorEntrada: vEntrada,
                               cpfCnpj: cpfCtrl.text.trim(),
+                              emailCliente: emailCtrl.text.trim(),
                               parcelas: previewParcelas,
                             );
                             novoStatusSrv = 'A Receber (0/${previewParcelas.length})';
@@ -1920,93 +2000,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         : 'A Receber (${plano.pagasCount}/${plano.totalParcelas})';
     final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
     await supabase.from('servicos').update({'descricao': novaDesc, 'status': novoStatus}).eq('id', servico['id']);
-  }
-
-  Future<void> _modalCodigoBoletoParcela(Map<String, dynamic> servico, PlanoCobranca plano, int idxParcela) async {
-    final p = plano.parcelas[idxParcela];
-    final codigoC = TextEditingController(text: p.linhaDigitavel);
-    bool salvandoCodigo = false;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setB) => AlertDialog(
-          backgroundColor: corCardFundo,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: corCianoEletrico)),
-          title: Row(
-            children: [
-              const Icon(Icons.qr_code_2_rounded, color: corCianoEletrico, size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Boleto Sicredi / Pix • Parc. ${p.numero}/${plano.totalParcelas}',
-                  style: const TextStyle(color: corCianoEletrico, fontSize: 14.5, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text("Cliente: ${servico['cliente'] ?? ''}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corTextoClaro)),
-              Text("Vencimento: ${p.vencimento} • R\$ ${p.valor.toStringAsFixed(2)}", style: const TextStyle(fontSize: 12, color: Colors.amberAccent)),
-              const SizedBox(height: 10),
-              TextField(
-                controller: codigoC,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Linha Digitável do Boleto Sicredi ou Pix Copia e Cola',
-                  hintText: 'Cole aqui o código gerado no Sicredi...',
-                  isDense: true,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            if (p.linhaDigitavel.trim().isNotEmpty)
-              TextButton.icon(
-                icon: const Icon(Icons.copy, size: 15, color: corCianoSuave),
-                label: const Text('Copiar', style: TextStyle(color: corCianoSuave)),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: codigoC.text.trim()));
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(backgroundColor: Colors.green, content: Text('📋 Linha digitável copiada!')),
-                  );
-                },
-              ),
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black),
-              icon: salvandoCodigo
-                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
-                  : const Icon(Icons.save, size: 16),
-              label: const Text('Salvar Boleto', style: TextStyle(fontWeight: FontWeight.bold)),
-              onPressed: salvandoCodigo
-                  ? null
-                  : () async {
-                      setB(() => salvandoCodigo = true);
-                      try {
-                        p.linhaDigitavel = codigoC.text.trim();
-                        final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
-                        await supabase.from('servicos').update({'descricao': novaDesc}).eq('id', servico['id']);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(backgroundColor: corVerdeWhats, content: Text('✅ Código do Boleto Sicredi salvo na parcela!')),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
-                      } finally {
-                        if (ctx.mounted) setB(() => salvandoCodigo = false);
-                      }
-                    },
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   void _verificarEAlertarVencidasD1(List<Map<String, dynamic>> listaReceber) {
@@ -2414,7 +2407,10 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   }
 
   void _gerarDocDiretoDoServico(Map<String, dynamic> servico, String tipoDoc) {
-    final num valorTotalOriginal = servico['valor_unitario'] is num ? servico['valor_unitario'] : 0;
+    final num qtdOrig = servico['quantidade'] is num ? servico['quantidade'] : 1;
+    final num unitOrig = servico['valor_unitario'] is num ? servico['valor_unitario'] : 0;
+    final double valorTotalOriginal = (qtdOrig * unitOrig).toDouble();
+    final String numOSOriginal = _extrairNumeroOS(servico);
     final List<ItemServico> itens = _converterDescricaoEmItens(servico['descricao']?.toString() ?? '', valorTotalOriginal);
 
     final clienteObj = DadosCliente(
@@ -2912,24 +2908,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                         if (!p.paga) ...[
                                                           IconButton(
                                                             visualDensity: VisualDensity.compact,
-                                                            tooltip: p.linhaDigitavel.trim().isNotEmpty
-                                                                ? 'Editar Boleto Sicredi / Pix (Cadastrado)'
-                                                                : 'Inserir Linha Digitável Boleto Sicredi / Pix',
-                                                            icon: Icon(
-                                                              Icons.qr_code_2_rounded,
-                                                              color: p.linhaDigitavel.trim().isNotEmpty ? corVerdeWhats : corCianoSuave,
-                                                              size: 18,
-                                                            ),
-                                                            onPressed: () => _modalCodigoBoletoParcela(s, plano, idxP),
-                                                          ),
-                                                          IconButton(
-                                                            visualDensity: VisualDensity.compact,
-                                                            tooltip: 'Enviar PDF Renomeado desta Parcela (WhatsApp)',
-                                                            icon: const Icon(Icons.picture_as_pdf_rounded, color: Colors.amberAccent, size: 17),
-                                                            onPressed: () => _enviarFaturaBoletoRenomeadoWhatsApp(s, plano, parcelaUnica: p),
-                                                          ),
-                                                          IconButton(
-                                                            visualDensity: VisualDensity.compact,
                                                             tooltip: 'Cobrar no WhatsApp',
                                                             icon: const Icon(Icons.chat, color: corVerdeWhats, size: 17),
                                                             onPressed: () => _abrirWhatsAppCobranca(
@@ -2968,7 +2946,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                 child: Row(
                                                   children: [
                                                     if (!fat && !emReceber) ...[
-                                                      OutlinedButton.icon(
+                                                      if (podeVerValores) OutlinedButton.icon(
                                                         style: OutlinedButton.styleFrom(
                                                           side: const BorderSide(color: Colors.amberAccent, width: 1),
                                                           foregroundColor: Colors.amberAccent,

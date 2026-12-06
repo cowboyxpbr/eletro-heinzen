@@ -66,6 +66,7 @@ class UsuarioApp {
   String respostaSecreta;
   bool podeVerValores;
   bool podeEmitirNfBoleto;
+  bool podeConfigurarCertificadoApi;
 
   UsuarioApp({
     this.id,
@@ -80,6 +81,7 @@ class UsuarioApp {
     this.respostaSecreta = '',
     this.podeVerValores = false,
     this.podeEmitirNfBoleto = false,
+    this.podeConfigurarCertificadoApi = false,
   });
 
   bool get isMaster => cargo.toLowerCase() == 'master';
@@ -95,12 +97,15 @@ class UsuarioApp {
 
   String get perguntaSecretaComPermissoes {
     final limpa = perguntaSecretaLimpa;
-    if (!isSenior || (!podeVerValores && !podeEmitirNfBoleto)) {
+    final bool salvarSenior = isSenior && (podeVerValores || podeEmitirNfBoleto);
+    final bool salvarMaster = isMaster && podeConfigurarCertificadoApi;
+    if (!salvarSenior && !salvarMaster) {
       return limpa;
     }
     final permJson = jsonEncode({
       'val': podeVerValores,
       'nfb': podeEmitirNfBoleto,
+      'cert': podeConfigurarCertificadoApi,
     });
     return limpa.isEmpty ? '[PERM]$permJson[/PERM]' : '$limpa\n[PERM]$permJson[/PERM]';
   }
@@ -114,6 +119,7 @@ class UsuarioApp {
       'cargo': cargo.toLowerCase().trim(),
       'pode_ver_valores': podeVerValores,
       'pode_emitir_nf_boleto': podeEmitirNfBoleto,
+      'pode_configurar_certificado_api': podeConfigurarCertificadoApi,
     };
 
     if (id != null && id!.isNotEmpty) dados['id'] = id;
@@ -137,6 +143,7 @@ class UsuarioApp {
     final m = toMap();
     m.remove('pode_ver_valores');
     m.remove('pode_emitir_nf_boleto');
+    m.remove('pode_configurar_certificado_api');
     m.remove('id');
     m['pergunta_secreta'] = perguntaSecretaComPermissoes;
     return m;
@@ -146,6 +153,7 @@ class UsuarioApp {
     final pBruta = (m['pergunta_secreta'] ?? '').toString();
     bool val = m['pode_ver_valores'] == true;
     bool nfb = m['pode_emitir_nf_boleto'] == true;
+    bool cert = m['pode_configurar_certificado_api'] == true;
 
     final match = _regPerm.firstMatch(pBruta);
     if (match != null) {
@@ -154,6 +162,7 @@ class UsuarioApp {
         if (dec is Map) {
           if (!val) val = dec['val'] == true;
           if (!nfb) nfb = dec['nfb'] == true;
+          if (!cert) cert = dec['cert'] == true;
         }
       } catch (_) {}
     }
@@ -171,6 +180,7 @@ class UsuarioApp {
       respostaSecreta: (m['resposta_secreta'] ?? '').toString().toLowerCase().trim(),
       podeVerValores: val,
       podeEmitirNfBoleto: nfb,
+      podeConfigurarCertificadoApi: cert,
     );
   }
 }

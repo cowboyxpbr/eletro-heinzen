@@ -1,3 +1,4 @@
+import 'config_fiscal_page.dart';
 import '../servico_licenca_bugs.dart';
 // ============================================================================
 // ARQUIVO AUXILIAR: LANÇAMENTO MANUAL, CENTRAL DE PRECIFICAÇÃO E GESTÃO
@@ -1075,9 +1076,46 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
     _carregarUsuariosLocais();
   }
 
+  UsuarioApp? _sessaoAtiva;
+  bool _autorizadoCertificadoA1 = false;
+
   Future<void> _carregarUsuariosLocais() async {
+    final sessao = await CacheOffline.obterSessaoAtiva();
     final locais = await CacheOffline.carregarUsuariosLocais();
-    if (mounted) setState(() => _usuariosLocais = locais);
+    bool aut = false;
+    if (sessao != null && sessao.isMaster) {
+      final meuLog = sessao.usuario.trim().toLowerCase().replaceAll('@', '');
+      if (meuLog == 'admin' || sessao.podeConfigurarCertificadoApi) {
+        aut = true;
+      }
+      try {
+        final res = await supabase.from('usuarios').select().timeout(const Duration(seconds: 5));
+        final lista = List<Map<String, dynamic>>.from(res as List);
+        final masters = lista.where((m) => (m['cargo'] ?? '').toString().toLowerCase().trim() == 'master').toList();
+        if (masters.isNotEmpty) {
+          masters.sort((a, b) {
+            final idA = int.tryParse(a['id']?.toString() ?? '') ?? 999999;
+            final idB = int.tryParse(b['id']?.toString() ?? '') ?? 999999;
+            return idA.compareTo(idB);
+          });
+          final primUser = (masters.first['usuario'] ?? '').toString().trim().toLowerCase().replaceAll('@', '');
+          if (meuLog == primUser) aut = true;
+        }
+        for (final m in lista) {
+          if ((m['usuario'] ?? '').toString().trim().toLowerCase().replaceAll('@', '') == meuLog) {
+            final uNuvem = UsuarioApp.fromMap(m);
+            if (uNuvem.isMaster && uNuvem.podeConfigurarCertificadoApi) aut = true;
+          }
+        }
+      } catch (_) {}
+    }
+    if (mounted) {
+      setState(() {
+        _sessaoAtiva = sessao;
+        _usuariosLocais = locais;
+        _autorizadoCertificadoA1 = aut;
+      });
+    }
   }
 
   void _modalEditarLoginESenha(UsuarioApp u) {
@@ -1092,6 +1130,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
     bool senhaOculta = true;
     bool podeValoresSel = u.podeVerValores;
     bool podeNfBoletoSel = u.podeEmitirNfBoleto;
+    bool podeCertApiSel = u.podeConfigurarCertificadoApi;
 
     showDialog(
       context: context,
@@ -1165,10 +1204,39 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: const Text('🏦 Emitir Nota Fiscal e Boletos Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
-                          subtitle: const Text('Acesso ao Assistente NFS-e e boletos Sicredi', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          subtitle: const Text('Acesso à emissão oficial NFS-e e boletos Sicredi', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
                           value: podeNfBoletoSel,
                           activeColor: corVerdeWhats,
                           onChanged: (v) => setM(() => podeNfBoletoSel = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (cargoSel == 'master') ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F1E2E),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.amberAccent.withOpacity(0.45)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Governança do Master Principal:',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.amberAccent),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('🔐 Subir / Renovar Certificado A1 e API Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Autoriza este Master a configurar o Certificado Digital A1 e API', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeCertApiSel,
+                          activeColor: Colors.amberAccent,
+                          onChanged: (v) => setM(() => podeCertApiSel = v),
                         ),
                       ],
                     ),
@@ -1198,6 +1266,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                 u.cargo = cargoSel;
                 u.podeVerValores = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeValoresSel : false);
                 u.podeEmitirNfBoleto = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeNfBoletoSel : false);
+                u.podeConfigurarCertificadoApi = cargoSel == 'master' ? podeCertApiSel : false;
 
                 await CacheOffline.salvarUsuarioLocal(u, usuarioAntigo: antigoUser);
                 if (antigoUser != novoUser) {
@@ -1235,6 +1304,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
     String cargoSel = 'funcionario';
     bool podeValoresNovo = false;
     bool podeNfBoletoNovo = false;
+    bool podeCertApiNovo = false;
 
     showDialog(
       context: context,
@@ -1300,10 +1370,39 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: const Text('🏦 Emitir Nota Fiscal e Boletos Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
-                          subtitle: const Text('Acesso ao Assistente NFS-e e boletos Sicredi', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          subtitle: const Text('Acesso à emissão oficial NFS-e e boletos Sicredi', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
                           value: podeNfBoletoNovo,
                           activeColor: corVerdeWhats,
                           onChanged: (v) => setM(() => podeNfBoletoNovo = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (cargoSel == 'master') ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F1E2E),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.amberAccent.withOpacity(0.45)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Governança do Master Principal:',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.amberAccent),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('🔐 Subir / Renovar Certificado A1 e API Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Autoriza este Master a configurar o Certificado Digital A1 e API', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeCertApiNovo,
+                          activeColor: Colors.amberAccent,
+                          onChanged: (v) => setM(() => podeCertApiNovo = v),
                         ),
                       ],
                     ),
@@ -1338,6 +1437,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                   primeiroAcesso: false,
                   podeVerValores: cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeValoresNovo : false),
                   podeEmitirNfBoleto: cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeNfBoletoNovo : false),
+                  podeConfigurarCertificadoApi: cargoSel == 'master' ? podeCertApiNovo : false,
                 );
 
                 await CacheOffline.salvarUsuarioLocal(novo);
@@ -1435,6 +1535,33 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
       body: Column(
         children: [
           const BannerOSPrime(subtituloTela: 'Gestão de Usuários e Cargos', exibirBotaoVoltar: true),
+          if (_autorizadoCertificadoA1)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1A2A3D),
+                    foregroundColor: Colors.amberAccent,
+                    side: const BorderSide(color: Colors.amberAccent, width: 1.2),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.verified_user_rounded, size: 18, color: Colors.amberAccent),
+                  label: const Text(
+                    '🔐 Certificado Digital A1 & API Sicredi (Subir / Renovar)',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const TelaConfigFiscalA1()),
+                    );
+                  },
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Row(

@@ -1,3 +1,4 @@
+import '../servico_licenca_bugs.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_base.dart';
@@ -39,10 +40,7 @@ class _TelaOficinaState extends State<TelaOficina> {
   @override
   void initState() {
     super.initState();
-    _stream = Supabase.instance.client
-        .from('ordens_servico')
-        .stream(primaryKey: ['id'])
-        .order('id', ascending: false);
+    _stream = ServicoLicencaBugs.streamTabelaSegura('ordens_servico', orderBy: 'id', ascending: false);
 
     _carregarCacheLocal();
     final ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;

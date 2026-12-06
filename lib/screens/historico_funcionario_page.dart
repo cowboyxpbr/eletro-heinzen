@@ -1,3 +1,4 @@
+import '../servico_licenca_bugs.dart';
 // ============================================================================
 // HISTÓRICO COMPLETO & PRESTAÇÃO DE CONTAS DO TÉCNICO (MODAL CENTRALIZADO)
 // lib/screens/historico_funcionario_page.dart (Eletro Heinzen)
@@ -123,7 +124,14 @@ class _TelaHistoricoFuncionarioState extends State<TelaHistoricoFuncionario> {
 
     try {
       // 1. CARREGA AS ORDENS DE SERVIÇO DO USUÁRIO
-      final resOS = await supabase.from('ordens_servico').select().order('id', ascending: false);
+      List<Map<String, dynamic>> resOS = [];
+      try {
+        final r = await supabase.from('ordens_servico').select().order('id', ascending: false).timeout(const Duration(seconds: 6));
+        resOS = List<Map<String, dynamic>>.from(r as List);
+        await ServicoLicencaBugs.salvarCacheTabelaLocal('ordens_servico', resOS);
+      } catch (_) {
+        resOS = await ServicoLicencaBugs.lerCacheTabelaLocal('ordens_servico');
+      }
       for (var m in resOS) {
         final status = (m['status'] ?? '').toString().trim();
         final stLower = status.toLowerCase();
@@ -175,7 +183,14 @@ class _TelaHistoricoFuncionarioState extends State<TelaHistoricoFuncionario> {
       }
 
       // 2. CARREGA APENAS OS TRABALHOS MANUAIS REAIS (IGNORANDO CÓPIAS DE O.S.)
-      final resServicos = await supabase.from('servicos').select().order('id', ascending: false);
+      List<Map<String, dynamic>> resServicos = [];
+      try {
+        final rS = await supabase.from('servicos').select().order('id', ascending: false).timeout(const Duration(seconds: 6));
+        resServicos = List<Map<String, dynamic>>.from(rS as List);
+        await ServicoLicencaBugs.salvarCacheTabelaLocal('servicos', resServicos);
+      } catch (_) {
+        resServicos = await ServicoLicencaBugs.lerCacheTabelaLocal('servicos');
+      }
       for (var s in resServicos) {
         final status = (s['status'] ?? '').toString().trim();
         final stLower = status.toLowerCase();

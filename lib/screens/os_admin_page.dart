@@ -1,3 +1,4 @@
+import '../servico_licenca_bugs.dart';
 import '../modulo_documentos.dart';
 // ============================================================================
 // TORRE DE CONTROLE ÚNICA: GERIR CICLO DE O.S.
@@ -33,10 +34,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
   @override
   void initState() {
     super.initState();
-    _stream = Supabase.instance.client
-        .from('ordens_servico')
-        .stream(primaryKey: ['id'])
-        .order('id', ascending: false);
+    _stream = ServicoLicencaBugs.streamTabelaSegura('ordens_servico', orderBy: 'id', ascending: false);
     _carregarTecnicosECache();
     _carregarDocsSupabaseAdm();
   }
@@ -604,13 +602,24 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                           'data_abertura': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
                           'visualizado_pelo_tecnico': false,
                         };
-                        final ins = await supabase.from('ordens_servico').insert(dados).select('id');
-                        if (equips.isNotEmpty && ins.isNotEmpty && ins.first['id'] != null) {
-                          try {
-                            await supabase.from('ordens_servico').update({
-                              'equipamentos': equips.map((e) => e.toMap()).toList(),
-                            }).eq('id', ins.first['id']);
-                          } catch (_) {}
+                        try {
+                          final ins = await supabase.from('ordens_servico').insert(dados).select('id').timeout(const Duration(seconds: 6));
+                          if (equips.isNotEmpty && ins.isNotEmpty && ins.first['id'] != null) {
+                            try {
+                              await supabase.from('ordens_servico').update({
+                                'equipamentos': equips.map((e) => e.toMap()).toList(),
+                              }).eq('id', ins.first['id']).timeout(const Duration(seconds: 5));
+                            } catch (_) {}
+                          }
+                        } catch (_) {
+                          await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarOS(
+                            numeroOS: numOS,
+                            dados: {
+                              ...dados,
+                              if (equips.isNotEmpty) 'equipamentos': equips.map((e) => e.toMap()).toList(),
+                            },
+                            ehInsert: true,
+                          );
                         }
                         try {
                           if (ehBancada) {

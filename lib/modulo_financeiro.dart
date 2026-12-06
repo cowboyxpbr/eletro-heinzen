@@ -965,36 +965,37 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final numOS = _extrairNumeroOS(servico);
     final isOS = servico['id'].toString().startsWith('os_');
 
-    if (isOS) {
-      dynamic idExistente;
-      if (numOS.isNotEmpty) {
-        final busca = await supabase.from('servicos').select('id, status').ilike('descricao', '%$numOS%').limit(1);
-        if (busca.isNotEmpty) idExistente = busca.first['id'];
-      }
+    final payloadSrv = {
+      'cliente': servico['cliente'],
+      'telefone': telefoneNovo ?? (servico['telefone'] ?? ''),
+      'endereco': servico['endereco'] ?? '',
+      'descricao': novaDescricao.isNotEmpty ? novaDescricao : servico['descricao'],
+      'quantidade': 1,
+      'valor_unitario': totalAtualizado,
+      'status': novoStatusServico,
+      'tecnico': servico['tecnico'] ?? 'Equipe Técnica',
+      'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+    };
 
-      if (idExistente != null) {
-        await supabase.from('servicos').update({
-          'cliente': servico['cliente'],
-          'telefone': telefoneNovo ?? (servico['telefone'] ?? ''),
-          'endereco': servico['endereco'] ?? '',
-          'descricao': novaDescricao.isNotEmpty ? novaDescricao : servico['descricao'],
-          'quantidade': 1,
-          'valor_unitario': totalAtualizado,
-          'status': novoStatusServico,
-          'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-        }).eq('id', idExistente);
-      } else {
-        await supabase.from('servicos').insert({
-          'cliente': servico['cliente'],
-          'telefone': telefoneNovo ?? (servico['telefone'] ?? ''),
-          'endereco': servico['endereco'] ?? '',
-          'descricao': novaDescricao.isNotEmpty ? novaDescricao : servico['descricao'],
-          'quantidade': 1,
-          'valor_unitario': totalAtualizado,
-          'status': novoStatusServico,
-          'tecnico': servico['tecnico'] ?? 'Equipe Técnica',
-          'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-        });
+    if (isOS) {
+      try {
+        dynamic idExistente;
+        if (numOS.isNotEmpty) {
+          final busca = await supabase.from('servicos').select('id, status').ilike('descricao', '%$numOS%').limit(1).timeout(const Duration(seconds: 6));
+          if (busca.isNotEmpty) idExistente = busca.first['id'];
+        }
+        if (idExistente != null) {
+          await supabase.from('servicos').update(payloadSrv).eq('id', idExistente).timeout(const Duration(seconds: 6));
+        } else {
+          await supabase.from('servicos').insert(payloadSrv).timeout(const Duration(seconds: 6));
+        }
+      } catch (_) {
+        await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarServico(
+          id: servico['id'],
+          numeroOS: numOS,
+          dados: payloadSrv,
+          ehInsert: true,
+        );
       }
 
       await ServicoOS.atualizarCicloOS(
@@ -1004,14 +1005,16 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         visualizadoPeloTecnico: true,
       );
     } else {
-      await supabase.from('servicos').update({
-        'telefone': telefoneNovo ?? (servico['telefone'] ?? ''),
-        'descricao': novaDescricao,
-        'quantidade': 1,
-        'valor_unitario': totalAtualizado,
-        'status': novoStatusServico,
-        'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-      }).eq('id', servico['id']).timeout(const Duration(seconds: 15));
+      try {
+        await supabase.from('servicos').update(payloadSrv).eq('id', servico['id']).timeout(const Duration(seconds: 6));
+      } catch (_) {
+        await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarServico(
+          id: servico['id'],
+          numeroOS: numOS,
+          dados: payloadSrv,
+          ehInsert: false,
+        );
+      }
 
       if (numOS.isNotEmpty) {
         final numLimpo = numOS.replaceAll(RegExp(r'[^\d]'), '');
@@ -1941,11 +1944,20 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 : 'A Receber (${plano.pagasCount}/${plano.totalParcelas})');
 
                         final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
-                        await supabase.from('servicos').update({
+                        final mapBaixa = {
                           'descricao': novaDesc,
                           'status': novoStatus,
                           'data': fmtData.format(dataBaixa),
-                        }).eq('id', servico['id']);
+                        };
+                        try {
+                          await supabase.from('servicos').update(mapBaixa).eq('id', servico['id']).timeout(const Duration(seconds: 6));
+                        } catch (_) {
+                          await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarServico(
+                            id: servico['id'],
+                            numeroOS: _extrairNumeroOS(servico),
+                            dados: mapBaixa,
+                          );
+                        }
 
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
@@ -1999,7 +2011,15 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         ? 'A Receber (À Vista)'
         : 'A Receber (${plano.pagasCount}/${plano.totalParcelas})';
     final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
-    await supabase.from('servicos').update({'descricao': novaDesc, 'status': novoStatus}).eq('id', servico['id']);
+        try {
+      await supabase.from('servicos').update({'descricao': novaDesc, 'status': novoStatus}).eq('id', servico['id']).timeout(const Duration(seconds: 6));
+    } catch (_) {
+      await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarServico(
+        id: servico['id'],
+        numeroOS: _extrairNumeroOS(servico),
+        dados: {'descricao': novaDesc, 'status': novoStatus},
+      );
+    }
   }
 
   void _verificarEAlertarVencidasD1(List<Map<String, dynamic>> listaReceber) {
@@ -2985,32 +3005,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                       label: const Text('Recibo', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                                                       onPressed: () => _gerarDocDiretoDoServico(s, 'RECIBO'),
                                                     ),
-                                                    const SizedBox(width: 4),
-                                                    OutlinedButton.icon(
-                                                      style: OutlinedButton.styleFrom(
-                                                        side: const BorderSide(color: Colors.amberAccent, width: 1),
-                                                        foregroundColor: Colors.amberAccent,
-                                                        visualDensity: VisualDensity.compact,
-                                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                                      ),
-                                                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 13),
-                                                      label: const Text('PDF NF/Boleto', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                                                      onPressed: () => _enviarFaturaBoletoRenomeadoWhatsApp(s, plano),
-                                                    ),
-                                                    const SizedBox(width: 4),
-                                                    OutlinedButton.icon(
-                                                      style: OutlinedButton.styleFrom(
-                                                        side: const BorderSide(color: Colors.lightBlueAccent, width: 1),
-                                                        foregroundColor: Colors.lightBlueAccent,
-                                                        visualDensity: VisualDensity.compact,
-                                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                                      ),
-                                                      icon: const Icon(Icons.email_outlined, size: 13),
-                                                      label: const Text('E-mail', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                                                      onPressed: () => _enviarFaturaBoletoPorEmailCadastrado(s, plano),
-                                                    ),
+
                                                     const SizedBox(width: 4),
                                                     if (!emReceber)
                                                       OutlinedButton.icon(

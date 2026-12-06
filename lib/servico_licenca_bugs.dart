@@ -126,6 +126,94 @@ class ServicoLicencaBugs {
     } catch (_) {}
   }
 
+  static const String _chaveFilaServicosUpdatesOffline = 'fila_servicos_updates_offline_v1';
+
+  static Future<void> aplicarUpdateLocalEEnfileirarServico({
+    dynamic id,
+    String? numeroOS,
+    required Map<String, dynamic> dados,
+    bool ehInsert = false,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lista = await lerCacheTabelaLocal('servicos');
+      final idStr = (id ?? '').toString().trim();
+      final numStr = (numeroOS ?? '').toString().trim().toLowerCase();
+      bool achou = false;
+
+      for (int i = 0; i < lista.length; i++) {
+        final itemId = (lista[i]['id'] ?? '').toString().trim();
+        final itemDesc = (lista[i]['descricao'] ?? '').toString().toLowerCase();
+        if ((idStr.isNotEmpty && !idStr.startsWith('os_') && itemId == idStr) ||
+            (numStr.isNotEmpty && itemDesc.contains(numStr))) {
+          lista[i] = {...lista[i], ...dados};
+          achou = true;
+          break;
+        }
+      }
+      if (!achou) {
+        lista.insert(0, {
+          'id': (id != null && !id.toString().startsWith('os_')) ? id : DateTime.now().millisecondsSinceEpoch,
+          ...dados,
+        });
+      }
+      await salvarCacheTabelaLocal('servicos', lista);
+
+      final filaRaw = prefs.getString(_chaveFilaServicosUpdatesOffline);
+      final List<Map<String, dynamic>> fila = (filaRaw != null && filaRaw.isNotEmpty)
+          ? (jsonDecode(filaRaw) as List).map((e) => Map<String, dynamic>.from(e)).toList()
+          : [];
+      fila.add({
+        'id': id,
+        'numero_os': numeroOS,
+        'dados': dados,
+        'eh_insert': ehInsert,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+      });
+      await prefs.setString(_chaveFilaServicosUpdatesOffline, jsonEncode(fila));
+    } catch (_) {}
+  }
+
+  static Future<void> sincronizarFilaServicosUpdatesOffline() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final filaRaw = prefs.getString(_chaveFilaServicosUpdatesOffline);
+      if (filaRaw == null || filaRaw.trim().isEmpty) return;
+      final List<Map<String, dynamic>> fila =
+          (jsonDecode(filaRaw) as List).map((e) => Map<String, dynamic>.from(e)).toList();
+      if (fila.isEmpty) return;
+
+      final List<Map<String, dynamic>> restantes = [];
+      for (final item in fila) {
+        try {
+          final Map<String, dynamic> dados = Map<String, dynamic>.from(item['dados'] ?? {});
+          final dynamic id = item['id'];
+          final String numOS = (item['numero_os'] ?? '').toString().trim();
+          final bool ehInsert = item['eh_insert'] == true;
+
+          if (ehInsert || id == null || id.toString().startsWith('os_')) {
+            if (numOS.isNotEmpty) {
+              final busca = await supabase.from('servicos').select('id').ilike('descricao', '%$numOS%').limit(1).timeout(const Duration(seconds: 5));
+              if (busca.isNotEmpty) {
+                await supabase.from('servicos').update(dados).eq('id', busca.first['id']).timeout(const Duration(seconds: 5));
+              } else {
+                await supabase.from('servicos').insert(dados).timeout(const Duration(seconds: 5));
+              }
+            } else {
+              await supabase.from('servicos').insert(dados).timeout(const Duration(seconds: 5));
+            }
+          } else {
+            final idNum = int.tryParse(id.toString()) ?? id;
+            await supabase.from('servicos').update(dados).eq('id', idNum).timeout(const Duration(seconds: 5));
+          }
+        } catch (_) {
+          restantes.add(item);
+        }
+      }
+      await prefs.setString(_chaveFilaServicosUpdatesOffline, jsonEncode(restantes));
+    } catch (_) {}
+  }
+
   static Stream<List<Map<String, dynamic>>> streamTabelaSegura(
     String tabela, {
     String? orderBy,
@@ -144,6 +232,8 @@ class ServicoLicencaBugs {
       try {
         if (tabela == 'ordens_servico') {
           await sincronizarFilaOSOffline();
+        } else if (tabela == 'servicos') {
+          await sincronizarFilaServicosUpdatesOffline();
         }
         dynamic query = supabase.from(tabela).select();
         if (orderBy != null) query = query.order(orderBy, ascending: ascending);

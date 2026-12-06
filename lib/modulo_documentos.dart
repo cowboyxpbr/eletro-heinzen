@@ -866,7 +866,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
           visualizadoPeloTecnico: false,
         );
       } else {
-        final ins = await supabase.from('ordens_servico').insert({
+        final payloadNovaOS = {
           'numero_os': numOS,
           'cliente': orc['cliente_nome'] ?? 'Cliente',
           'telefone': orc['cliente_telefone'] ?? '',
@@ -878,14 +878,26 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
           'data_abertura': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
           'observacao_tecnico': '[ORÇAMENTO DIRETO APROVADO]',
           'visualizado_pelo_tecnico': false,
-        }).select('id');
-        if (ins.isNotEmpty) {
-          idOSGravada = ins.first['id'];
-          if (orc['equipamentos'] != null && orc['equipamentos'] is List && (orc['equipamentos'] as List).isNotEmpty) {
-            try {
-              await supabase.from('ordens_servico').update({'equipamentos': orc['equipamentos']}).eq('id', idOSGravada);
-            } catch (_) {}
+        };
+        try {
+          final ins = await supabase.from('ordens_servico').insert(payloadNovaOS).select('id').timeout(const Duration(seconds: 6));
+          if (ins.isNotEmpty) {
+            idOSGravada = ins.first['id'];
+            if (orc['equipamentos'] != null && orc['equipamentos'] is List && (orc['equipamentos'] as List).isNotEmpty) {
+              try {
+                await supabase.from('ordens_servico').update({'equipamentos': orc['equipamentos']}).eq('id', idOSGravada).timeout(const Duration(seconds: 5));
+              } catch (_) {}
+            }
           }
+        } catch (_) {
+          await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarOS(
+            numeroOS: numOS,
+            dados: {
+              ...payloadNovaOS,
+              if (orc['equipamentos'] != null) 'equipamentos': orc['equipamentos'],
+            },
+            ehInsert: true,
+          );
         }
       }
 

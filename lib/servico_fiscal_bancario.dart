@@ -1,3 +1,6 @@
+import 'app_base.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 // ============================================================================
 // MOTOR OFICIAL: CERTIFICADO DIGITAL A1 + API NFS-e NACIONAL + API SICREDI
 // lib/servico_fiscal_bancario.dart
@@ -123,21 +126,98 @@ class RetornoEmissaoOficial {
 
 class ServicoFiscalBancario {
   static const String _kConfig = 'eh_config_fiscal_bancaria_v1';
+  static final RegExp _regCfgCloud = RegExp(r'\[CFG_FISCAL\](.*?)\[/CFG_FISCAL\]', dotAll: true);
+  static const String _chaveMestra = 'EH_FISCAL_AES_KEY_2026_25454483000125';
+
+  // Criptografia simetrica com keystream SHA-256 (funciona 100% identica na Web e no Android)
+  static String _cifrarTexto(String texto) {
+    final dados = utf8.encode(texto);
+    final out = Uint8List(dados.length);
+    List<int> blocoChave = sha256.convert(utf8.encode(_chaveMestra)).bytes;
+    for (int i = 0; i < dados.length; i++) {
+      if (i > 0 && i % 32 == 0) {
+        blocoChave = sha256.convert([...blocoChave, i & 0xFF]).bytes;
+      }
+      out[i] = dados[i] ^ blocoChave[i % 32];
+    }
+    return base64Encode(out);
+  }
+
+  static String _decifrarTexto(String b64) {
+    final dados = base64Decode(b64.trim());
+    final out = Uint8List(dados.length);
+    List<int> blocoChave = sha256.convert(utf8.encode(_chaveMestra)).bytes;
+    for (int i = 0; i < dados.length; i++) {
+      if (i > 0 && i % 32 == 0) {
+        blocoChave = sha256.convert([...blocoChave, i & 0xFF]).bytes;
+      }
+      out[i] = dados[i] ^ blocoChave[i % 32];
+    }
+    return utf8.decode(out);
+  }
 
   static Future<ConfigFiscalBancaria> carregarConfig() async {
+    ConfigFiscalBancaria? cfgLocal;
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_kConfig);
       if (raw != null && raw.trim().isNotEmpty) {
-        return ConfigFiscalBancaria.fromMap(Map<String, dynamic>.from(jsonDecode(raw)));
+        cfgLocal = ConfigFiscalBancaria.fromMap(Map<String, dynamic>.from(jsonDecode(raw)));
       }
     } catch (_) {}
-    return ConfigFiscalBancaria();
+
+    // Busca versao sincronizada na nuvem (Supabase) para manter Web <-> Celular 100% iguais
+    try {
+      final res = await supabase
+          .from('usuarios')
+          .select('id, pergunta_secreta')
+          .ilike('cargo', 'master')
+          .order('id', ascending: true)
+          .timeout(const Duration(seconds: 5));
+
+      for (final row in (res as List)) {
+        final pBruta = (row['pergunta_secreta'] ?? '').toString();
+        final match = _regCfgCloud.firstMatch(pBruta);
+        if (match != null) {
+          final jsonDecifrado = _decifrarTexto(match.group(1)!);
+          final cfgNuvem = ConfigFiscalBancaria.fromMap(Map<String, dynamic>.from(jsonDecode(jsonDecifrado)));
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_kConfig, jsonEncode(cfgNuvem.toMap()));
+          return cfgNuvem;
+        }
+      }
+
+      // Se ainda nao subiu para a nuvem mas ja existe salva localmente (ex: no PC Web), sobe automaticamente!
+      if (cfgLocal != null && (cfgLocal.temApiFiscal || cfgLocal.temCertificado || cfgLocal.temSicredi)) {
+        await salvarConfig(cfgLocal);
+      }
+    } catch (_) {}
+
+    return cfgLocal ?? ConfigFiscalBancaria();
   }
 
   static Future<void> salvarConfig(ConfigFiscalBancaria cfg) async {
+    final jsonStr = jsonEncode(cfg.toMap());
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kConfig, jsonEncode(cfg.toMap()));
+    await prefs.setString(_kConfig, jsonStr);
+
+    try {
+      final cifrado = _cifrarTexto(jsonStr);
+      final res = await supabase
+          .from('usuarios')
+          .select('id, pergunta_secreta')
+          .ilike('cargo', 'master')
+          .order('id', ascending: true)
+          .limit(1)
+          .timeout(const Duration(seconds: 6));
+
+      if ((res as List).isNotEmpty) {
+        final row = res.first;
+        final pLimpa = (row['pergunta_secreta'] ?? '').toString().replaceAll(_regCfgCloud, '').trim();
+        final pNova = pLimpa.isEmpty ? '[CFG_FISCAL]$cifrado[/CFG_FISCAL]' : '$pLimpa\n[CFG_FISCAL]$cifrado[/CFG_FISCAL]';
+        await supabase.from('usuarios').update({'pergunta_secreta': pNova}).eq('id', row['id']).timeout(const Duration(seconds: 6));
+      }
+    } catch (_) {}
   }
 
   static Future<RetornoEmissaoOficial> emitirNFSeNacionalOficial({
@@ -267,8 +347,13 @@ class ServicoFiscalBancario {
               'Authorization': 'Bearer ${cfg.apiFiscalToken.trim()}',
             };
 
+      final Uri uriPost = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlEndpoint);
+      final Map<String, String> headersPost = kIsWeb
+          ? {...headers, 'x-target-url': urlEndpoint}
+          : headers;
+
       final resp = await http
-          .post(Uri.parse(urlEndpoint), headers: headers, body: jsonEncode(payload))
+          .post(uriPost, headers: headersPost, body: jsonEncode(payload))
           .timeout(const Duration(seconds: 30));
 
       Map<String, dynamic> bodyMap = {};
@@ -294,8 +379,12 @@ class ServicoFiscalBancario {
           try {
             await Future.delayed(const Duration(seconds: 2));
             final pdfUrlDirect = (dataObj['pdfUrl'] ?? dataObj['danfseUrl'] ?? dataObj['danfe_url'] ?? '').toString();
-            final uriPdf = Uri.parse(pdfUrlDirect.isNotEmpty ? pdfUrlDirect : 'https://platform.notaas.com.br/api/v1/invoices/$idNota/pdf');
-            final rPdf = await http.get(uriPdf, headers: {'x-api-key': cfg.apiFiscalToken.trim()}).timeout(const Duration(seconds: 20));
+            final urlPdfAlvo = pdfUrlDirect.isNotEmpty ? pdfUrlDirect : 'https://platform.notaas.com.br/api/v1/invoices/$idNota/pdf';
+            final uriPdf = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlPdfAlvo);
+            final headersPdf = kIsWeb
+                ? {'x-api-key': cfg.apiFiscalToken.trim(), 'x-target-url': urlPdfAlvo}
+                : {'x-api-key': cfg.apiFiscalToken.trim()};
+            final rPdf = await http.get(uriPdf, headers: headersPdf).timeout(const Duration(seconds: 20));
             if (rPdf.statusCode == 200 && rPdf.bodyBytes.length > 500) {
               pdfBytes = rPdf.bodyBytes;
             }

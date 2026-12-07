@@ -89,6 +89,7 @@ class CriptografiaHelper {
 class UsuarioApp {
   static final RegExp _regPerm = RegExp(r'\[PERM\](.*?)\[/PERM\]', dotAll: true);
   static final RegExp _regSegMaster = RegExp(r'\[SEG_MASTER\](.*?)\[/SEG_MASTER\]', dotAll: true);
+  static final RegExp _regCfgFiscal = RegExp(r'\[CFG_FISCAL\](.*?)\[/CFG_FISCAL\]', dotAll: true);
 
   String? id;
   String nome;
@@ -104,6 +105,7 @@ class UsuarioApp {
   bool podeEmitirNfBoleto;
   bool podeConfigurarCertificadoApi;
   bool podeGerirUsuarios;
+  String tagsSistemaOcultas;
 
   UsuarioApp({
     this.id,
@@ -120,6 +122,7 @@ class UsuarioApp {
     this.podeEmitirNfBoleto = false,
     this.podeConfigurarCertificadoApi = false,
     this.podeGerirUsuarios = false,
+    this.tagsSistemaOcultas = '',
   });
 
   bool get isMaster => cargo.toLowerCase() == 'master';
@@ -131,22 +134,27 @@ class UsuarioApp {
   bool get temAcessoValores => isMaster || (isSenior && podeVerValores);
   bool get temAcessoNfBoleto => isMaster || (isSenior && (podeEmitirNfBoleto || podeConfigurarCertificadoApi));
 
-  String get perguntaSecretaLimpa => perguntaSecreta.replaceAll(_regPerm, '').replaceAll(_regSegMaster, '').trim();
+  String get perguntaSecretaLimpa => perguntaSecreta.replaceAll(_regPerm, '').replaceAll(_regSegMaster, '').replaceAll(_regCfgFiscal, '').trim();
 
   String get perguntaSecretaComPermissoes {
     final limpa = perguntaSecretaLimpa;
     final bool salvarSenior = isSenior && (podeVerValores || podeEmitirNfBoleto || podeConfigurarCertificadoApi || podeGerirUsuarios);
     final bool salvarMaster = isMaster && podeConfigurarCertificadoApi;
-    if (!salvarSenior && !salvarMaster) {
-      return limpa;
+    final List<String> partes = [];
+    if (limpa.isNotEmpty) partes.add(limpa);
+    if (salvarSenior || salvarMaster) {
+      final permJson = jsonEncode({
+        'val': podeVerValores,
+        'nfb': podeEmitirNfBoleto,
+        'cert': podeConfigurarCertificadoApi,
+        'usr': podeGerirUsuarios,
+      });
+      partes.add('[PERM]$permJson[/PERM]');
     }
-    final permJson = jsonEncode({
-      'val': podeVerValores,
-      'nfb': podeEmitirNfBoleto,
-      'cert': podeConfigurarCertificadoApi,
-      'usr': podeGerirUsuarios,
-    });
-    return limpa.isEmpty ? '[PERM]$permJson[/PERM]' : '$limpa\n[PERM]$permJson[/PERM]';
+    if (tagsSistemaOcultas.trim().isNotEmpty) {
+      partes.add(tagsSistemaOcultas.trim());
+    }
+    return partes.join('\n');
   }
 
   Map<String, dynamic> toMap() {
@@ -219,7 +227,8 @@ class UsuarioApp {
       telefone: m['telefone']?.toString(),
       foto: m['foto']?.toString(),
       primeiroAcesso: m['primeiro_acesso'] == true,
-      perguntaSecreta: pBruta.replaceAll(_regPerm, '').replaceAll(_regSegMaster, '').trim(),
+      perguntaSecreta: pBruta.replaceAll(_regPerm, '').replaceAll(_regSegMaster, '').replaceAll(_regCfgFiscal, '').trim(),
+      tagsSistemaOcultas: [if (_regSegMaster.firstMatch(pBruta) != null) _regSegMaster.firstMatch(pBruta)!.group(0)!, if (_regCfgFiscal.firstMatch(pBruta) != null) _regCfgFiscal.firstMatch(pBruta)!.group(0)!].join('\n'),
       respostaSecreta: (m['resposta_secreta'] ?? '').toString().toLowerCase().trim(),
       podeVerValores: val,
       podeEmitirNfBoleto: nfb,

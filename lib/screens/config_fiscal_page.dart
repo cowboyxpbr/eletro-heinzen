@@ -65,7 +65,7 @@ class _TelaConfigFiscalA1State extends State<TelaConfigFiscalA1> {
       cnpjPrestador: _cnpjC.text.trim(),
       inscricaoMunicipal: _imC.text.trim(),
       codigoTributacaoNac: _codTribC.text.trim(),
-      aliquotaIss: double.tryParse(_issC.text.replaceAll(',', '.')) ?? 2.0,
+      aliquotaIss: double.tryParse(_issC.text.replaceAll(',', '.')) ?? 2.67,
       pfxNomeArquivo: _cfg.pfxNomeArquivo,
       pfxBase64: _cfg.pfxBase64,
       pfxSenha: _pfxSenhaC.text.trim(),

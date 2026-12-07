@@ -1321,6 +1321,11 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     bool salvando = false;
     bool transmitindoNF = false;
     bool transmitindoSicredi = false;
+    bool reterIssqn = false;
+    bool expandirParametrosFiscais = false;
+    final codTribManualC = TextEditingController(text: cfgFiscal.codigoTributacaoNac);
+    final itemNbsManualC = TextEditingController(text: cfgFiscal.itemNbs);
+    final aliqIssManualC = TextEditingController(text: cfgFiscal.aliquotaIss.toStringAsFixed(2));
 
     showDialog(
       context: context,
@@ -1442,6 +1447,59 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: cfgFiscal.temCertificado ? corVerdeWhats : Colors.amberAccent),
                             ),
                             const SizedBox(height: 6),
+                            // CAIXA DE FACIL ACESSO: RETENCAO DE ISSQN PELO CONDOMINIO
+                            Container(
+                              margin: const EdgeInsets.symmetric(vertical: 4),
+                              decoration: BoxDecoration(
+                                color: reterIssqn ? const Color(0x26FF9800) : const Color(0xFF142030),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: reterIssqn ? Colors.orangeAccent : Colors.white12),
+                              ),
+                              child: CheckboxListTile(
+                                value: reterIssqn,
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                                activeColor: Colors.orangeAccent,
+                                checkColor: Colors.black,
+                                title: const Text('Reter ISSQN pelo Condomínio?', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: corTextoClaro)),
+                                subtitle: Text(
+                                  reterIssqn
+                                      ? 'Desconto ISS (${aliqIssManualC.text}%): - ${moeda.format(vTotal * ((double.tryParse(aliqIssManualC.text.replaceAll(',', '.')) ?? 2.67) / 100.0))} | Líquido: ${moeda.format(vTotal - (vTotal * ((double.tryParse(aliqIssManualC.text.replaceAll(',', '.')) ?? 2.67) / 100.0)))}'
+                                      : 'Padrão: Não retido (condomínio paga valor bruto integral)',
+                                  style: TextStyle(fontSize: 10, color: reterIssqn ? Colors.orangeAccent : Colors.grey),
+                                ),
+                                onChanged: (v) => setM(() => reterIssqn = v ?? false),
+                              ),
+                            ),
+                            // EXPANSOR: AJUSTE MANUAL DE CODIGO TRIBUTARIO E NBS
+                            InkWell(
+                              onTap: () => setM(() => expandirParametrosFiscais = !expandirParametrosFiscais),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                child: Row(
+                                  children: [
+                                    Icon(expandirParametrosFiscais ? Icons.arrow_drop_down : Icons.arrow_right, color: corCianoSuave, size: 18),
+                                    Text(
+                                      expandirParametrosFiscais ? 'Ocultar Parâmetros Fiscais' : '⚙️ Ajustar Códigos Fiscais (${codTribManualC.text} / ${itemNbsManualC.text})',
+                                      style: const TextStyle(fontSize: 10.5, color: corCianoSuave, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (expandirParametrosFiscais) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(child: TextField(controller: codTribManualC, decoration: const InputDecoration(labelText: 'Cód. Trib. Nac.', isDense: true))),
+                                  const SizedBox(width: 6),
+                                  Expanded(child: TextField(controller: aliqIssManualC, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Alíquota ISS (%)', isDense: true), onChanged: (_) => setM(() {}))),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              TextField(controller: itemNbsManualC, decoration: const InputDecoration(labelText: 'Item da NBS (ex: 101061100)', isDense: true)),
+                            ],
+                            const SizedBox(height: 6),
                             SizedBox(
                               width: double.infinity,
                               child: ElevatedButton.icon(
@@ -1463,6 +1521,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                           valorEntrada: vEntrada,
                                           parcelas: previewParcelas,
                                         );
+                                        final aliqInformada = double.tryParse(aliqIssManualC.text.replaceAll(',', '.')) ?? cfgFiscal.aliquotaIss;
                                         final ret = await ServicoFiscalBancario.emitirNFSeNacionalOficial(
                                           cfg: cfgFiscal,
                                           clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
@@ -1471,6 +1530,10 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                           discriminacaoServico: discr,
                                           valorTotal: vTotal,
                                           numeroOS: numOS,
+                                          codigoTributacaoPersonalizado: codTribManualC.text.trim(),
+                                          itemNbsPersonalizado: itemNbsManualC.text.trim(),
+                                          aliquotaPersonalizada: aliqInformada,
+                                          issRetidoPeloTomador: reterIssqn,
                                         );
                                         setM(() => transmitindoNF = false);
                                         if (ret.sucesso) {

@@ -12,6 +12,9 @@ class ConfigFiscalBancaria {
   String cnpjPrestador;
   String inscricaoMunicipal;
   String codigoTributacaoNac;
+  String itemNbs;
+  String codigoIndicadorOperacao;
+  String municipioPrestador;
   double aliquotaIss;
   String pfxNomeArquivo;
   String pfxBase64;
@@ -28,9 +31,12 @@ class ConfigFiscalBancaria {
   ConfigFiscalBancaria({
     this.ambiente = 'homologacao',
     this.cnpjPrestador = '25454483000125',
-    this.inscricaoMunicipal = '',
-    this.codigoTributacaoNac = '14.01.01',
-    this.aliquotaIss = 2.0,
+    this.inscricaoMunicipal = '164724',
+    this.codigoTributacaoNac = '07.02.01',
+    this.itemNbs = '101061100',
+    this.codigoIndicadorOperacao = '020202',
+    this.municipioPrestador = '4202008',
+    this.aliquotaIss = 2.67,
     this.pfxNomeArquivo = '',
     this.pfxBase64 = '',
     this.pfxSenha = '',
@@ -57,6 +63,9 @@ class ConfigFiscalBancaria {
         'cnpj_prestador': cnpjPrestador,
         'inscricao_municipal': inscricaoMunicipal,
         'codigo_tributacao_nac': codigoTributacaoNac,
+        'item_nbs': itemNbs,
+        'codigo_indicador_operacao': codigoIndicadorOperacao,
+        'municipio_prestador': municipioPrestador,
         'aliquota_iss': aliquotaIss,
         'pfx_nome': pfxNomeArquivo,
         'pfx_base64': pfxBase64,
@@ -75,8 +84,11 @@ class ConfigFiscalBancaria {
         ambiente: (m['ambiente'] ?? 'homologacao').toString(),
         cnpjPrestador: (m['cnpj_prestador'] ?? '25454483000125').toString(),
         inscricaoMunicipal: (m['inscricao_municipal'] ?? '').toString(),
-        codigoTributacaoNac: (m['codigo_tributacao_nac'] ?? '14.01.01').toString(),
-        aliquotaIss: (m['aliquota_iss'] is num) ? (m['aliquota_iss'] as num).toDouble() : 2.0,
+        codigoTributacaoNac: (m['codigo_tributacao_nac'] ?? '07.02.01').toString(),
+        itemNbs: (m['item_nbs'] ?? '101061100').toString(),
+        codigoIndicadorOperacao: (m['codigo_indicador_operacao'] ?? '020202').toString(),
+        municipioPrestador: (m['municipio_prestador'] ?? '4202008').toString(),
+        aliquotaIss: (m['aliquota_iss'] is num) ? (m['aliquota_iss'] as num).toDouble() : 2.67,
         pfxNomeArquivo: (m['pfx_nome'] ?? '').toString(),
         pfxBase64: (m['pfx_base64'] ?? '').toString(),
         pfxSenha: (m['pfx_senha'] ?? '').toString(),
@@ -173,10 +185,19 @@ class ServicoFiscalBancario {
         },
         'servico': {
           'codigo_tributacao_nacional': cfg.codigoTributacaoNac.trim(),
+          'item_nbs': cfg.itemNbs.trim(),
+          'codigo_indicador_operacao': cfg.codigoIndicadorOperacao.trim(),
+          'municipio_prestador': cfg.municipioPrestador.trim(),
           'aliquota_iss': cfg.aliquotaIss,
+          'aliquota_simples_nacional': cfg.aliquotaIss,
+          'tributacao_issqn': '1', // Operação Tributável
+          'iss_retido': false,
           'valor_servicos': double.parse(valorTotal.toStringAsFixed(2)),
           'discriminacao': discriminacaoServico,
-          'referencia_os': numeroOS,
+          'numero_ordem_servico_b2b': numeroOS,
+          'informacoes_obra': {
+            'tipo': 'endereco_brasil',
+          },
         },
       };
 

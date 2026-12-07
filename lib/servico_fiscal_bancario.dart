@@ -245,6 +245,13 @@ class ServicoFiscalBancario {
     String? clienteCidade,
     String? clienteUf,
     String? clienteCep,
+    bool obraEnderecoDiferente = false,
+    String? obraLogradouro,
+    String? obraNumero,
+    String? obraBairro,
+    String? obraCidade,
+    String? obraUf,
+    String? obraCep,
   }) async {
     final bool ehNotaas = cfg.provedorFiscal.toLowerCase().contains('notaas') || cfg.apiFiscalUrl.toLowerCase().contains('notaas');
 
@@ -347,6 +354,28 @@ class ServicoFiscalBancario {
                 'codigo': codTribNotaas.isNotEmpty ? codTribNotaas : '070201',
                 'descricao': discriminacaoServico,
                 if (nbsFinal.isNotEmpty) 'nbs': nbsFinal,
+                if (const ['070201','070202','070401','070501','070502','070601','070602','070701','070801','071701','071901','141403','141404'].contains(codTribNotaas.isNotEmpty ? codTribNotaas : '070201'))
+                  'obra': {
+                    'endereco': obraEnderecoDiferente
+                        ? {
+                            'logradouro': (obraLogradouro != null && obraLogradouro.trim().isNotEmpty) ? obraLogradouro.trim() : logFinal,
+                            'numero': (obraNumero != null && obraNumero.trim().isNotEmpty) ? obraNumero.trim() : 'S/N',
+                            'bairro': (obraBairro != null && obraBairro.trim().isNotEmpty) ? obraBairro.trim() : baiFinal,
+                            'cidade': (obraCidade != null && obraCidade.trim().isNotEmpty) ? obraCidade.trim() : cidFinal,
+                            'uf': (obraUf != null && obraUf.trim().isNotEmpty) ? obraUf.trim().toUpperCase() : ufFinal,
+                            'cep': (obraCep != null && obraCep.replaceAll(RegExp(r'[^0-9]'), '').length == 8)
+                                ? obraCep.replaceAll(RegExp(r'[^0-9]'), '')
+                                : cepFinal,
+                          }
+                        : {
+                            'logradouro': logFinal,
+                            'numero': numEndFinal,
+                            'bairro': baiFinal,
+                            'cidade': cidFinal,
+                            'uf': ufFinal,
+                            'cep': cepFinal,
+                          },
+                  },
               },
               'valores': {
                 'total': vServ,
@@ -522,6 +551,13 @@ class ServicoFiscalBancario {
     String? clienteCidade,
     String? clienteUf,
     String? clienteCep,
+    bool obraEnderecoDiferente = false,
+    String? obraLogradouro,
+    String? obraNumero,
+    String? obraBairro,
+    String? obraCidade,
+    String? obraUf,
+    String? obraCep,
   }) async {
     if (!cfg.temSicredi) {
       return RetornoEmissaoOficial(
@@ -640,5 +676,45 @@ class ServicoFiscalBancario {
         mensagem: 'Erro na API Sicredi: $e',
       );
     }
+  }
+
+  static Future<Uint8List?> baixarPdfBoletoSicredi(ConfigFiscalBancaria cfg, String linhaDigitavel) async {
+    if (!cfg.temSicredi || linhaDigitavel.trim().isEmpty) return null;
+    final bool ehSandbox = cfg.ambiente != 'producao';
+    final baseUrl = ehSandbox ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
+    try {
+      final authResp = await http
+          .post(
+            Uri.parse('$baseUrl/auth/openapi/token'),
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'x-api-key': cfg.sicrediApiKey.trim(),
+              'context': 'COBRANCA',
+            },
+            body: {
+              'grant_type': 'password',
+              'username': '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}',
+              'password': cfg.sicrediCodigoAcesso.trim(),
+              'scope': 'cobranca',
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+      if (authResp.statusCode < 200 || authResp.statusCode >= 300) return null;
+      final tokenJson = jsonDecode(authResp.body);
+      final accessToken = (tokenJson['access_token'] ?? '').toString();
+      if (accessToken.isEmpty) return null;
+
+      final pdfResp = await http.get(
+        Uri.parse('$baseUrl/cobranca/boleto/v1/boletos/pdf?linhaDigitavel=${Uri.encodeQueryComponent(linhaDigitavel.trim())}'),
+        headers: {
+          'Authorization': 'Bearer $accessToken',
+          'x-api-key': cfg.sicrediApiKey.trim(),
+        },
+      ).timeout(const Duration(seconds: 20));
+      if (pdfResp.statusCode == 200 && pdfResp.bodyBytes.isNotEmpty) {
+        return pdfResp.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
   }
 }

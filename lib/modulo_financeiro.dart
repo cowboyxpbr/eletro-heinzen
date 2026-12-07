@@ -265,6 +265,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   late final Stream<List<Map<String, dynamic>>> _streamOS;
   List<Map<String, dynamic>> _offline = [];
   List<Map<String, dynamic>> _orcamentosLocais = [];
+  List<DadosCliente> _clientesCadastrados = [];
   String _aba = 'Pendente'; // Pendente | Receber | Faturado
   String _filtroPesquisa = '';
   bool _somenteVencidasD1 = false;
@@ -299,12 +300,34 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   Future<void> _carregarOfflineEOrcamentos() async {
     final f = await CacheOffline.obterFilaServicosOffline();
     final orcs = await ServicoOrcamentosSalvos.carregar();
+    final clis = await ServicoClientes.carregarClientes();
     if (mounted) {
       setState(() {
         _offline = f;
         _orcamentosLocais = orcs;
+        _clientesCadastrados = clis;
       });
     }
+  }
+
+  DadosCliente? _buscarClienteDoServico(Map<String, dynamic> s) {
+    final nomeCli = (s['cliente'] ?? '').toString().trim().toLowerCase();
+    if (nomeCli.isEmpty) return null;
+    final exato = _clientesCadastrados.where((c) => c.nome.trim().toLowerCase() == nomeCli).firstOrNull;
+    if (exato != null) return exato;
+    return _clientesCadastrados.where((c) {
+      final nc = c.nome.trim().toLowerCase();
+      return nc.isNotEmpty && (nc.contains(nomeCli) || nomeCli.contains(nc));
+    }).firstOrNull;
+  }
+
+  String _obterCpfCnpjServico(Map<String, dynamic> s, PlanoCobranca? plano) {
+    if (plano != null && plano.cpfCnpj.trim().isNotEmpty) return plano.cpfCnpj.trim();
+    final direto = (s['cpf_cnpj'] ?? s['documento'] ?? '').toString().trim();
+    if (direto.isNotEmpty) return direto;
+    final cli = _buscarClienteDoServico(s);
+    if (cli != null && cli.documento.trim().isNotEmpty) return cli.documento.trim();
+    return '';
   }
 
   String _extrairNumeroOS(Map<String, dynamic> s) {
@@ -453,8 +476,17 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         const SizedBox(height: 8),
                         Text((s['cliente'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5, color: corTextoClaro)),
                         const SizedBox(height: 4),
-                        if (plano != null && plano.cpfCnpj.isNotEmpty)
-                          Text('📄 CPF/CNPJ: ${plano.cpfCnpj}', style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                        Builder(builder: (_) {
+                          final docDet = _obterCpfCnpjServico(s, plano);
+                          return Text(
+                            '📄 CPF/CNPJ: ${docDet.isNotEmpty ? docDet : 'Não cadastrado'}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: docDet.isNotEmpty ? corTextoClaro : Colors.amberAccent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          );
+                        }),
                         if (s['telefone'] != null && s['telefone'].toString().isNotEmpty)
                           Text('📞 Telefone: ${s['telefone']}', style: const TextStyle(fontSize: 12, color: corCianoSuave)),
                         if (s['endereco'] != null && s['endereco'].toString().isNotEmpty)
@@ -1002,6 +1034,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         id: servico['id_os_origem'] ?? servico['id'].toString().replaceFirst('os_', ''),
         numeroOS: numOS,
         novoStatus: novoStatusOS,
+        cliente: (servico['cliente'] ?? '').toString(),
+        telefone: telefoneNovo ?? (servico['telefone'] ?? '').toString(),
+        endereco: (servico['endereco'] ?? '').toString(),
         visualizadoPeloTecnico: true,
       );
     } else {
@@ -1021,6 +1056,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         if (numLimpo.isNotEmpty) {
           try {
             await supabase.from('ordens_servico').update({
+              'cliente': servico['cliente'],
+              'telefone': telefoneNovo ?? (servico['telefone'] ?? ''),
+              'endereco': servico['endereco'] ?? '',
               'status': novoStatusOS,
               'visualizado_pelo_tecnico': true,
             }).ilike('numero_os', '%$numLimpo%');
@@ -1040,6 +1078,16 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final String statusAtualBruto = (servico['status'] ?? 'Emitir NF').toString().trim();
     final bool estavaEmReceber = statusAtualBruto.startsWith('A Receber');
     String situacaoFaturamento = statusAtualBruto;
+    final cliCad = _buscarClienteDoServico(servico);
+    final cliNomeC = TextEditingController(text: cliCad != null ? cliCad.nome : (servico['cliente'] ?? '').toString());
+    final cliDocC = TextEditingController(text: _obterCpfCnpjServico(servico, planoExistente));
+    final cliFoneC = TextEditingController(text: (servico['telefone'] ?? '').toString().trim().isNotEmpty ? servico['telefone'].toString() : (cliCad?.telefone ?? ''));
+    final cliEmailC = TextEditingController(text: (planoExistente?.emailCliente ?? '').trim().isNotEmpty ? planoExistente!.emailCliente : (cliCad?.email ?? ''));
+    final cliEndC = TextEditingController(text: (cliCad != null && cliCad.endereco.trim().isNotEmpty) ? cliCad.endereco : (servico['endereco'] ?? '').toString());
+    final cliBairroC = TextEditingController(text: cliCad?.bairro ?? '');
+    final cliCidadeC = TextEditingController(text: cliCad?.cidade ?? '');
+    bool atualizarCadastroCliente = true;
+    String? idClienteVinculado = cliCad?.id;
     if (!estavaEmReceber &&
         situacaoFaturamento != 'Emitir NF' &&
         situacaoFaturamento != 'Emitir Recibo' &&
@@ -1093,21 +1141,91 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               setM(() => salvando = true);
                               var novaDescricao = _formatarItensEmDescricao(itens);
                               if (numOSOriginal.isNotEmpty && !novaDescricao.contains(numOSOriginal)) { novaDescricao = '[OS #$numOSOriginal] $novaDescricao'; }
+                              final nomeCliNovo = cliNomeC.text.trim().isNotEmpty ? cliNomeC.text.trim() : (servico['cliente'] ?? '').toString();
+                              final docCliNovo = cliDocC.text.trim();
+                              final foneCliNovo = cliFoneC.text.trim();
+                              final emailCliNovo = cliEmailC.text.trim();
+                              final endMontado = [
+                                cliEndC.text.trim(),
+                                cliBairroC.text.trim(),
+                                cliCidadeC.text.trim(),
+                              ].where((p) => p.isNotEmpty).join(', ');
+
                               if (planoExistente != null) {
                                 if ((planoExistente.valorTotal - totalAtualizado).abs() > 0.01 && totalAtualizado > 0) {
                                   planoExistente.valorTotal = totalAtualizado;
                                 }
+                                if (docCliNovo.isNotEmpty) planoExistente.cpfCnpj = docCliNovo;
+                                if (emailCliNovo.isNotEmpty) planoExistente.emailCliente = emailCliNovo;
                                 novaDescricao = CobrancaHelper.injetarPlano(novaDescricao, planoExistente);
                               }
                               final bool ehFaturado = situacaoFaturamento.startsWith('Faturado');
+                              final bool manterFaturada = ehFaturado || situacaoFaturamento.startsWith('A Receber');
+                              final Map<String, dynamic> servicoAtualizadoMap = {
+                                ...servico,
+                                'cliente': nomeCliNovo,
+                                'telefone': foneCliNovo,
+                                'endereco': endMontado.isNotEmpty ? endMontado : (servico['endereco'] ?? ''),
+                                'cpf_cnpj': docCliNovo,
+                                'email': emailCliNovo,
+                              };
                               try {
                                 await _salvarOuAtualizarServicoDeOS(
-                                  servico: servico,
+                                  servico: servicoAtualizadoMap,
                                   novaDescricao: novaDescricao,
                                   totalAtualizado: totalAtualizado,
                                   novoStatusServico: situacaoFaturamento,
-                                  novoStatusOS: ehFaturado ? CicloOSStatus.faturada : CicloOSStatus.aguardandoFaturamento,
+                                  novoStatusOS: manterFaturada ? CicloOSStatus.faturada : CicloOSStatus.aguardandoFaturamento,
+                                  telefoneNovo: foneCliNovo,
                                 );
+
+                                if (atualizarCadastroCliente && nomeCliNovo.isNotEmpty) {
+                                  try {
+                                    final locaisCli = await CacheOffline.carregarClientesLocal();
+                                    final cliExist = locaisCli.where((c) =>
+                                        (idClienteVinculado != null && c.id == idClienteVinculado) ||
+                                        c.nome.trim().toLowerCase() == nomeCliNovo.toLowerCase()).firstOrNull;
+                                    final novoCli = DadosCliente(
+                                      id: cliExist?.id ?? idClienteVinculado ?? DateTime.now().millisecondsSinceEpoch.toString(),
+                                      nome: nomeCliNovo,
+                                      responsavel: cliExist?.responsavel ?? '',
+                                      telefone: foneCliNovo,
+                                      documento: docCliNovo,
+                                      email: emailCliNovo,
+                                      endereco: cliEndC.text.trim(),
+                                      bairro: cliBairroC.text.trim(),
+                                      cidade: cliCidadeC.text.trim(),
+                                      complemento: cliExist?.complementoLimpo ?? '',
+                                      zelador: cliExist?.zelador ?? '',
+                                      zeladorWhatsapp: cliExist?.zeladorWhatsapp ?? '',
+                                      administradora: cliExist?.administradora ?? '',
+                                    );
+                                    locaisCli.removeWhere((c) => c.id == novoCli.id || c.nome.trim().toLowerCase() == nomeCliNovo.toLowerCase());
+                                    locaisCli.add(novoCli);
+                                    locaisCli.sort((a, b) => a.nome.trim().toLowerCase().compareTo(b.nome.trim().toLowerCase()));
+                                    await CacheOffline.salvarClientesLocal(locaisCli);
+                                    final payloadCli = {
+                                      'nome': novoCli.nome,
+                                      'telefone': novoCli.telefone,
+                                      'cpf_cnpj': novoCli.documento,
+                                      'email': novoCli.email,
+                                      'endereco': novoCli.endereco,
+                                      'bairro': novoCli.bairro,
+                                      'cidade': novoCli.cidade,
+                                    };
+                                    if (cliExist?.id != null && !cliExist!.id!.startsWith('17')) {
+                                      await supabase.from('clientes').update(payloadCli).eq('id', cliExist.id!).timeout(const Duration(seconds: 6));
+                                    } else {
+                                      final buscaC = await supabase.from('clientes').select('id').ilike('nome', nomeCliNovo).maybeSingle().timeout(const Duration(seconds: 6));
+                                      if (buscaC != null && buscaC['id'] != null) {
+                                        await supabase.from('clientes').update(payloadCli).eq('id', buscaC['id']).timeout(const Duration(seconds: 6));
+                                      } else {
+                                        await supabase.from('clientes').insert(payloadCli).timeout(const Duration(seconds: 6));
+                                      }
+                                    }
+                                    await _carregarOfflineEOrcamentos();
+                                  } catch (_) {}
+                                }
 
                                 if (ctx.mounted) Navigator.pop(ctx);
                                 if (mounted) {
@@ -1160,6 +1278,131 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 DropdownMenuItem(value: 'Faturado', child: Text('✅ Quitado / Faturado', style: TextStyle(color: corVerdeWhats, fontSize: 13, fontWeight: FontWeight.bold))),
                               ],
                               onChanged: (v) => setM(() => situacaoFaturamento = v ?? 'Emitir NF'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: corCardFundo,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.amberAccent.withOpacity(0.5)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Expanded(
+                                  child: Text('🏢 DADOS DO CLIENTE (O.S. + CADASTRO):', style: TextStyle(color: Colors.amberAccent, fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                ),
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    side: const BorderSide(color: corCianoEletrico),
+                                    foregroundColor: corCianoEletrico,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  ),
+                                  icon: const Icon(Icons.search, size: 14),
+                                  label: const Text('Puxar Cadastrado', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                  onPressed: () async {
+                                    final listaOrdenada = List<DadosCliente>.from(_clientesCadastrados)
+                                      ..sort((a, b) => a.nome.trim().toLowerCase().compareTo(b.nome.trim().toLowerCase()));
+                                    String filtroCli = '';
+                                    final escolhido = await showDialog<DadosCliente>(
+                                      context: ctx,
+                                      builder: (cCtx) => StatefulBuilder(
+                                        builder: (cCtx, setC) {
+                                          final fil = listaOrdenada.where((c) => filtroCli.isEmpty || c.nome.toLowerCase().contains(filtroCli) || c.documento.contains(filtroCli)).toList();
+                                          return AlertDialog(
+                                            backgroundColor: corCardFundo,
+                                            title: const Text('Selecionar Cliente Oficial', style: TextStyle(color: corCianoEletrico, fontSize: 15, fontWeight: FontWeight.bold)),
+                                            content: SizedBox(
+                                              width: double.maxFinite,
+                                              height: 320,
+                                              child: Column(
+                                                children: [
+                                                  TextField(
+                                                    decoration: const InputDecoration(hintText: 'Buscar nome ou CNPJ...', prefixIcon: Icon(Icons.search, size: 18), isDense: true),
+                                                    onChanged: (v) => setC(() => filtroCli = v.toLowerCase()),
+                                                  ),
+                                                  const SizedBox(height: 8),
+                                                  Expanded(
+                                                    child: ListView.builder(
+                                                      itemCount: fil.length,
+                                                      itemBuilder: (_, idxC) {
+                                                        final cl = fil[idxC];
+                                                        return ListTile(
+                                                          dense: true,
+                                                          title: Text(cl.nome, style: const TextStyle(color: corTextoClaro, fontSize: 13, fontWeight: FontWeight.bold)),
+                                                          subtitle: Text('${cl.documento.isNotEmpty ? cl.documento : "Sem CNPJ"} • ${cl.cidade}', style: const TextStyle(color: corCianoSuave, fontSize: 11)),
+                                                          onTap: () => Navigator.pop(cCtx, cl),
+                                                        );
+                                                      },
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            actions: [TextButton(onPressed: () => Navigator.pop(cCtx), child: const Text('Fechar', style: TextStyle(color: Colors.grey)))],
+                                          );
+                                        },
+                                      ),
+                                    );
+                                    if (escolhido != null) {
+                                      setM(() {
+                                        idClienteVinculado = escolhido.id;
+                                        cliNomeC.text = escolhido.nome;
+                                        cliDocC.text = escolhido.documento;
+                                        cliFoneC.text = escolhido.telefone;
+                                        cliEmailC.text = escolhido.email;
+                                        cliEndC.text = escolhido.endereco;
+                                        cliBairroC.text = escolhido.bairro;
+                                        cliCidadeC.text = escolhido.cidade;
+                                      });
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(controller: cliNomeC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Nome / Razão Social do Condomínio *', isDense: true)),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(child: TextField(controller: cliDocC, decoration: const InputDecoration(labelText: 'CPF / CNPJ', isDense: true))),
+                                const SizedBox(width: 8),
+                                Expanded(child: TextField(controller: cliFoneC, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone / WhatsApp', isDense: true))),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(child: TextField(controller: cliEmailC, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail (Cliente / Adm)', isDense: true))),
+                                const SizedBox(width: 8),
+                                Expanded(child: TextField(controller: cliCidadeC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Cidade / UF', isDense: true))),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(flex: 2, child: TextField(controller: cliEndC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Rua, Número e CEP', isDense: true))),
+                                const SizedBox(width: 8),
+                                Expanded(flex: 1, child: TextField(controller: cliBairroC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Bairro', isDense: true))),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            CheckboxListTile(
+                              value: atualizarCadastroCliente,
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              activeColor: corVerdeWhats,
+                              checkColor: Colors.white,
+                              title: const Text('Atualizar também no Cadastro Oficial de Clientes', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                              onChanged: (v) => setM(() => atualizarCadastroCliente = v ?? true),
                             ),
                           ],
                         ),
@@ -2805,7 +3048,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       final c = (s['cliente'] ?? '').toString().toLowerCase();
                       final d = (s['descricao'] ?? '').toString().toLowerCase();
                       final t = (s['tecnico'] ?? '').toString().toLowerCase();
-                      return c.contains(_filtroPesquisa) || d.contains(_filtroPesquisa) || t.contains(_filtroPesquisa);
+                      final docF = _obterCpfCnpjServico(s, CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString())).toLowerCase();
+                      return c.contains(_filtroPesquisa) || d.contains(_filtroPesquisa) || t.contains(_filtroPesquisa) || docF.contains(_filtroPesquisa);
                     }).toList();
 
                     final bool selPendente = _aba == 'Pendente';
@@ -3056,11 +3300,27 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                   ],
                                                 ),
                                               ]),
-                                              if (plano != null && (plano.numeroNota.isNotEmpty || plano.cpfCnpj.isNotEmpty))
-                                                Padding(
+                                              Builder(builder: (_) {
+                                                final docCard = _obterCpfCnpjServico(s, plano);
+                                                return Padding(
                                                   padding: const EdgeInsets.only(top: 3),
                                                   child: Text(
-                                                    "${plano.tipoDoc}${plano.numeroNota.isNotEmpty ? ' Nº ${plano.numeroNota}' : ''} • ${plano.formaPagamento}${plano.cpfCnpj.isNotEmpty ? ' • Doc: ${plano.cpfCnpj}' : ''}",
+                                                    docCard.isNotEmpty
+                                                        ? "📄 CPF/CNPJ: $docCard"
+                                                        : "📄 CPF/CNPJ: Não cadastrado (use Editar p/ vincular)",
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: docCard.isNotEmpty ? Colors.white70 : Colors.amberAccent,
+                                                      fontWeight: FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                );
+                                              }),
+                                              if (plano != null && plano.numeroNota.isNotEmpty)
+                                                Padding(
+                                                  padding: const EdgeInsets.only(top: 2),
+                                                  child: Text(
+                                                    "🧾 ${plano.tipoDoc} Nº ${plano.numeroNota} • ${plano.formaPagamento}",
                                                     style: const TextStyle(fontSize: 11, color: Colors.amberAccent, fontWeight: FontWeight.bold),
                                                   ),
                                                 ),

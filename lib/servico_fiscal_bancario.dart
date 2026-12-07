@@ -496,6 +496,21 @@ class ServicoFiscalBancario {
     }
   }
 
+  static Future<Uint8List?> baixarArquivoNotaas(ConfigFiscalBancaria cfg, String urlAlvo) async {
+    if (urlAlvo.trim().isEmpty || !cfg.temApiFiscal) return null;
+    try {
+      final uri = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAlvo.trim());
+      final headers = kIsWeb
+          ? {'x-api-key': cfg.apiFiscalToken.trim(), 'x-target-url': urlAlvo.trim()}
+          : {'x-api-key': cfg.apiFiscalToken.trim()};
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 20));
+      if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.bodyBytes.length > 50) {
+        return resp.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static Future<RetornoEmissaoOficial> emitirBoletoSicrediOficial({
     required ConfigFiscalBancaria cfg,
     required String clienteNome,

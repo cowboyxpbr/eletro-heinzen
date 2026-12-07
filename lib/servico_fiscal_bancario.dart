@@ -148,6 +148,10 @@ class ServicoFiscalBancario {
     required String discriminacaoServico,
     required double valorTotal,
     required String numeroOS,
+    String? codigoTributacaoPersonalizado,
+    String? itemNbsPersonalizado,
+    double? aliquotaPersonalizada,
+    bool issRetidoPeloTomador = false,
   }) async {
     if (!cfg.temCertificado) {
       return RetornoEmissaoOficial(
@@ -170,6 +174,19 @@ class ServicoFiscalBancario {
     }
 
     try {
+      final codTribFinal = (codigoTributacaoPersonalizado != null && codigoTributacaoPersonalizado.trim().isNotEmpty)
+          ? codigoTributacaoPersonalizado.trim()
+          : cfg.codigoTributacaoNac.trim();
+      final nbsFinal = (itemNbsPersonalizado != null && itemNbsPersonalizado.trim().isNotEmpty)
+          ? itemNbsPersonalizado.trim()
+          : cfg.itemNbs.trim();
+      final aliqFinal = (aliquotaPersonalizada != null && aliquotaPersonalizada > 0)
+          ? aliquotaPersonalizada
+          : cfg.aliquotaIss;
+
+      final double vServ = double.parse(valorTotal.toStringAsFixed(2));
+      final double vIssRetido = issRetidoPeloTomador ? double.parse((vServ * (aliqFinal / 100.0)).toStringAsFixed(2)) : 0.0;
+
       final payload = {
         'ambiente': cfg.ambiente,
         'prestador': {
@@ -184,15 +201,18 @@ class ServicoFiscalBancario {
           'email': clienteEmail.trim(),
         },
         'servico': {
-          'codigo_tributacao_nacional': cfg.codigoTributacaoNac.trim(),
-          'item_nbs': cfg.itemNbs.trim(),
+          'codigo_tributacao_nacional': codTribFinal,
+          'item_nbs': nbsFinal,
           'codigo_indicador_operacao': cfg.codigoIndicadorOperacao.trim(),
           'municipio_prestador': cfg.municipioPrestador.trim(),
-          'aliquota_iss': cfg.aliquotaIss,
-          'aliquota_simples_nacional': cfg.aliquotaIss,
+          'aliquota_iss': aliqFinal,
+          'aliquota_simples_nacional': aliqFinal,
           'tributacao_issqn': '1', // Operação Tributável
-          'iss_retido': false,
-          'valor_servicos': double.parse(valorTotal.toStringAsFixed(2)),
+          'iss_retido': issRetidoPeloTomador,
+          'responsavel_retencao': issRetidoPeloTomador ? '1' : null, // 1 = Tomador (Condomínio)
+          'valor_iss_retido': vIssRetido,
+          'valor_servicos': vServ,
+          'valor_liquido': double.parse((vServ - vIssRetido).toStringAsFixed(2)),
           'discriminacao': discriminacaoServico,
           'numero_ordem_servico_b2b': numeroOS,
           'informacoes_obra': {

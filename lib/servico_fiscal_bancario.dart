@@ -41,7 +41,7 @@ class ConfigFiscalBancaria {
     this.pfxBase64 = '',
     this.pfxSenha = '',
     this.provedorFiscal = 'Notaas',
-    this.apiFiscalUrl = 'https://api.notaas.com.br/api/v1/emitir',
+    this.apiFiscalUrl = 'https://platform.notaas.com.br/api/v1/emitir',
     this.apiFiscalToken = '',
     this.sicrediApiKey = '',
     this.sicrediCodigoAcesso = '',
@@ -93,7 +93,7 @@ class ConfigFiscalBancaria {
         pfxBase64: (m['pfx_base64'] ?? '').toString(),
         pfxSenha: (m['pfx_senha'] ?? '').toString(),
         provedorFiscal: (m['provedor_fiscal'] ?? 'Notaas').toString(),
-        apiFiscalUrl: (m['api_fiscal_url'] ?? 'https://api.notaas.com.br/api/v1/emitir').toString(),
+        apiFiscalUrl: (m['api_fiscal_url'] ?? 'https://platform.notaas.com.br/api/v1/emitir').toString(),
         apiFiscalToken: (m['api_fiscal_token'] ?? '').toString(),
         sicrediApiKey: (m['sicredi_api_key'] ?? '').toString(),
         sicrediCodigoAcesso: (m['sicredi_codigo_acesso'] ?? '').toString(),
@@ -152,11 +152,18 @@ class ServicoFiscalBancario {
     String? itemNbsPersonalizado,
     double? aliquotaPersonalizada,
     bool issRetidoPeloTomador = false,
+    String? clienteLogradouro,
+    String? clienteBairro,
+    String? clienteCidade,
+    String? clienteUf,
+    String? clienteCep,
   }) async {
-    if (!cfg.temCertificado) {
+    final bool ehNotaas = cfg.provedorFiscal.toLowerCase().contains('notaas') || cfg.apiFiscalUrl.toLowerCase().contains('notaas');
+
+    if (!ehNotaas && !cfg.temCertificado) {
       return RetornoEmissaoOficial(
         sucesso: false,
-        mensagem: 'Certificado Digital A1 (.pfx + senha) não carregado. Configure em Config. Fiscal A1 no menu Master.',
+        mensagem: 'Certificado Digital A1 (.pfx + senha) não carregado. Configure em Gestão de Usuários e Cargos.',
       );
     }
     final docTomador = clienteDoc.replaceAll(RegExp(r'[^0-9]'), '');
@@ -169,68 +176,100 @@ class ServicoFiscalBancario {
     if (!cfg.temApiFiscal) {
       return RetornoEmissaoOficial(
         sucesso: false,
-        mensagem: 'Certificado A1 (${cfg.pfxNomeArquivo}) validado localmente em ${cfg.ambiente.toUpperCase()}! Falta apenas preencher o Token da API Fiscal (${cfg.provedorFiscal}) para transmitir ao Emissor Nacional.',
+        mensagem: 'Falta preencher a API Key (x-api-key) da Notaas em Gestão de Usuários e Cargos -> Certificado A1 & API.',
       );
     }
 
     try {
-      final codTribFinal = (codigoTributacaoPersonalizado != null && codigoTributacaoPersonalizado.trim().isNotEmpty)
+      final codTribRaw = (codigoTributacaoPersonalizado != null && codigoTributacaoPersonalizado.trim().isNotEmpty)
           ? codigoTributacaoPersonalizado.trim()
           : cfg.codigoTributacaoNac.trim();
-      final nbsFinal = (itemNbsPersonalizado != null && itemNbsPersonalizado.trim().isNotEmpty)
-          ? itemNbsPersonalizado.trim()
-          : cfg.itemNbs.trim();
+      final codTribNotaas = codTribRaw.replaceAll(RegExp(r'[^0-9]'), '');
+      final nbsFinal = ((itemNbsPersonalizado != null && itemNbsPersonalizado.trim().isNotEmpty)
+              ? itemNbsPersonalizado.trim()
+              : cfg.itemNbs.trim())
+          .replaceAll(RegExp(r'[^0-9]'), '');
       final aliqFinal = (aliquotaPersonalizada != null && aliquotaPersonalizada > 0)
           ? aliquotaPersonalizada
           : cfg.aliquotaIss;
 
       final double vServ = double.parse(valorTotal.toStringAsFixed(2));
-      final double vIssRetido = issRetidoPeloTomador ? double.parse((vServ * (aliqFinal / 100.0)).toStringAsFixed(2)) : 0.0;
+      final agora = DateTime.now();
+      final competenciaMes = '${agora.year.toString().padLeft(4, '0')}-${agora.month.toString().padLeft(2, '0')}';
+      final cepLimpo = (clienteCep ?? '').replaceAll(RegExp(r'[^0-9]'), '');
 
-      final payload = {
-        'ambiente': cfg.ambiente,
-        'prestador': {
-          'cnpj': cfg.cnpjPrestador.replaceAll(RegExp(r'[^0-9]'), ''),
-          'inscricao_municipal': cfg.inscricaoMunicipal.trim(),
-          'certificado_pfx_base64': cfg.pfxBase64,
-          'certificado_senha': cfg.pfxSenha,
-        },
-        'tomador': {
-          'cpf_cnpj': docTomador,
-          'razao_social': clienteNome.trim(),
-          'email': clienteEmail.trim(),
-        },
-        'servico': {
-          'codigo_tributacao_nacional': codTribFinal,
-          'item_nbs': nbsFinal,
-          'codigo_indicador_operacao': cfg.codigoIndicadorOperacao.trim(),
-          'municipio_prestador': cfg.municipioPrestador.trim(),
-          'aliquota_iss': aliqFinal,
-          'aliquota_simples_nacional': aliqFinal,
-          'tributacao_issqn': '1', // Operação Tributável
-          'iss_retido': issRetidoPeloTomador,
-          'responsavel_retencao': issRetidoPeloTomador ? '1' : null, // 1 = Tomador (Condomínio)
-          'valor_iss_retido': vIssRetido,
-          'valor_servicos': vServ,
-          'valor_liquido': double.parse((vServ - vIssRetido).toStringAsFixed(2)),
-          'discriminacao': discriminacaoServico,
-          'numero_ordem_servico_b2b': numeroOS,
-          'informacoes_obra': {
-            'tipo': 'endereco_brasil',
-          },
+      String urlEndpoint = cfg.apiFiscalUrl.trim();
+      if (ehNotaas && (urlEndpoint.isEmpty || urlEndpoint.contains('api.notaas.com.br'))) {
+        urlEndpoint = 'https://platform.notaas.com.br/api/v1/emitir';
+      }
+
+      final Map<String, dynamic> tomadorNotaas = {
+        if (docTomador.length == 14) 'cnpj': docTomador else 'cpf': docTomador,
+        'nome': clienteNome.trim(),
+        if (clienteEmail.trim().isNotEmpty) 'email': clienteEmail.trim(),
+        'endereco': {
+          'logradouro': (clienteLogradouro != null && clienteLogradouro.trim().isNotEmpty) ? clienteLogradouro.trim() : 'Centro',
+          'numero': 'S/N',
+          'bairro': (clienteBairro != null && clienteBairro.trim().isNotEmpty) ? clienteBairro.trim() : 'Centro',
+          'cidade': (clienteCidade != null && clienteCidade.trim().isNotEmpty) ? clienteCidade.trim() : 'Itapema',
+          'uf': (clienteUf != null && clienteUf.trim().isNotEmpty) ? clienteUf.trim().toUpperCase() : 'SC',
+          'cep': cepLimpo.length == 8 ? cepLimpo : '88220000',
         },
       };
 
-      final resp = await http
-          .post(
-            Uri.parse(cfg.apiFiscalUrl.trim()),
-            headers: {
+      final Map<String, dynamic> payload = ehNotaas
+          ? {
+              if (numeroOS.trim().isNotEmpty) 'referencia': numeroOS.trim(),
+              'competencia': competenciaMes,
+              'tomador': tomadorNotaas,
+              'servico': {
+                'codigo': codTribNotaas.isNotEmpty ? codTribNotaas : '070201',
+                'descricao': discriminacaoServico,
+                if (nbsFinal.isNotEmpty) 'nbs': nbsFinal,
+              },
+              'valores': {
+                'total': vServ,
+                'aliquotaIss': aliqFinal,
+                'issRetido': issRetidoPeloTomador,
+              },
+            }
+          : {
+              'ambiente': cfg.ambiente,
+              'prestador': {
+                'cnpj': cfg.cnpjPrestador.replaceAll(RegExp(r'[^0-9]'), ''),
+                'inscricao_municipal': cfg.inscricaoMunicipal.trim(),
+                'certificado_pfx_base64': cfg.pfxBase64,
+                'certificado_senha': cfg.pfxSenha,
+              },
+              'tomador': {
+                'cpf_cnpj': docTomador,
+                'razao_social': clienteNome.trim(),
+                'email': clienteEmail.trim(),
+              },
+              'servico': {
+                'codigo_tributacao_nacional': codTribRaw,
+                'item_nbs': nbsFinal,
+                'aliquota_iss': aliqFinal,
+                'iss_retido': issRetidoPeloTomador,
+                'valor_servicos': vServ,
+                'discriminacao': discriminacaoServico,
+                'numero_ordem_servico_b2b': numeroOS,
+              },
+            };
+
+      final Map<String, String> headers = ehNotaas
+          ? {
+              'Content-Type': 'application/json',
+              'x-api-key': cfg.apiFiscalToken.trim(),
+            }
+          : {
               'Content-Type': 'application/json',
               'Authorization': 'Bearer ${cfg.apiFiscalToken.trim()}',
-            },
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(seconds: 25));
+            };
+
+      final resp = await http
+          .post(Uri.parse(urlEndpoint), headers: headers, body: jsonEncode(payload))
+          .timeout(const Duration(seconds: 30));
 
       Map<String, dynamic> bodyMap = {};
       try {
@@ -239,31 +278,49 @@ class ServicoFiscalBancario {
       } catch (_) {}
 
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        final numNota = (bodyMap['numero'] ?? bodyMap['numero_nfse'] ?? bodyMap['id'] ?? '').toString();
+        final dynamic dataObj = bodyMap['data'] is Map ? bodyMap['data'] : (bodyMap['invoice'] is Map ? bodyMap['invoice'] : bodyMap);
+        final String idNota = (dataObj['id'] ?? bodyMap['id'] ?? '').toString();
+        String numNota = (dataObj['numero'] ?? dataObj['numeroNota'] ?? dataObj['numero_nfse'] ?? bodyMap['numero'] ?? '').toString();
+        final String statusNota = (dataObj['status'] ?? bodyMap['status'] ?? 'emitida').toString();
+
         Uint8List? pdfBytes;
-        final pdfB64 = (bodyMap['pdf_base64'] ?? bodyMap['danfse_base64'] ?? '').toString();
+        final pdfB64 = (dataObj['pdf_base64'] ?? dataObj['danfse_base64'] ?? '').toString();
         if (pdfB64.isNotEmpty) {
+          try { pdfBytes = base64Decode(pdfB64); } catch (_) {}
+        }
+
+        // Na Notaas, busca o PDF oficial (DANFSe v2.0) pelo link retornado ou /api/v1/invoices/{id}/pdf
+        if (pdfBytes == null && ehNotaas && idNota.isNotEmpty) {
           try {
-            pdfBytes = base64Decode(pdfB64);
+            await Future.delayed(const Duration(seconds: 2));
+            final pdfUrlDirect = (dataObj['pdfUrl'] ?? dataObj['danfseUrl'] ?? dataObj['danfe_url'] ?? '').toString();
+            final uriPdf = Uri.parse(pdfUrlDirect.isNotEmpty ? pdfUrlDirect : 'https://platform.notaas.com.br/api/v1/invoices/$idNota/pdf');
+            final rPdf = await http.get(uriPdf, headers: {'x-api-key': cfg.apiFiscalToken.trim()}).timeout(const Duration(seconds: 20));
+            if (rPdf.statusCode == 200 && rPdf.bodyBytes.length > 500) {
+              pdfBytes = rPdf.bodyBytes;
+            }
           } catch (_) {}
         }
+
+        if (numNota.isEmpty && idNota.isNotEmpty) numNota = idNota;
+
         return RetornoEmissaoOficial(
           sucesso: true,
           numeroDocumento: numNota,
           pdfBytes: pdfBytes,
-          mensagem: 'NFS-e Nacional autorizada com sucesso (HTTP ${resp.statusCode})!',
+          mensagem: 'NFS-e enviada com sucesso na Notaas! Status: $statusNota${numNota.isNotEmpty ? ' • Ref/Nº: $numNota' : ''}',
         );
       } else {
-        final erroApi = (bodyMap['mensagem'] ?? bodyMap['message'] ?? bodyMap['error'] ?? resp.body).toString();
+        final erroApi = (bodyMap['error'] ?? bodyMap['message'] ?? bodyMap['mensagem'] ?? resp.body).toString();
         return RetornoEmissaoOficial(
           sucesso: false,
-          mensagem: 'Retorno API Fiscal (HTTP ${resp.statusCode}): $erroApi',
+          mensagem: 'Retorno API Notaas (HTTP ${resp.statusCode}): $erroApi',
         );
       }
     } catch (e) {
       return RetornoEmissaoOficial(
         sucesso: false,
-        mensagem: 'Falha de comunicação com API Fiscal: $e',
+        mensagem: 'Falha de comunicação com API Notaas: $e',
       );
     }
   }
@@ -276,6 +333,9 @@ class ServicoFiscalBancario {
     required double valor,
     required String vencimentoIso, // yyyy-MM-dd
     required String seuNumero,
+    String? clienteCidade,
+    String? clienteUf,
+    String? clienteCep,
   }) async {
     if (!cfg.temSicredi) {
       return RetornoEmissaoOficial(
@@ -330,9 +390,11 @@ class ServicoFiscalBancario {
           'documento': docLimpo,
           'nome': clienteNome.length > 40 ? clienteNome.substring(0, 40) : clienteNome,
           'endereco': clienteEndereco.isNotEmpty ? clienteEndereco : 'Centro',
-          'cidade': 'Porto Belo',
-          'uf': 'SC',
-          'cep': '88210000',
+          'cidade': (clienteCidade != null && clienteCidade.trim().isNotEmpty) ? clienteCidade.trim() : 'Porto Belo',
+          'uf': (clienteUf != null && clienteUf.trim().isNotEmpty) ? clienteUf.trim().toUpperCase() : 'SC',
+          'cep': (clienteCep != null && clienteCep.replaceAll(RegExp(r'[^0-9]'), '').length == 8)
+              ? clienteCep.replaceAll(RegExp(r'[^0-9]'), '')
+              : '88210000',
         },
       };
 

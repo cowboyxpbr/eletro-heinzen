@@ -1,3 +1,4 @@
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -51,6 +52,39 @@ const Color corRoxoNotas = Color(0xFF9D4EDD);
 // ============================================================================
 // MODELOS DE DADOS DO SISTEMA
 // ============================================================================
+
+// ============================================================================
+// CRIPTOGRAFIA IRREVERSIVEL DE SENHAS (SHA-256 + SALT DINAMICO + PEPPER)
+// ============================================================================
+class CriptografiaHelper {
+  static const String _pepper = 'eletro_heinzen_seguranca_master_2026';
+
+  static String hashSenha(String senha, {String? salt}) {
+    final sLimpa = senha.trim();
+    if (sLimpa.isEmpty) return '';
+    final sSalt = salt ?? DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    final bytes = utf8.encode('$sSalt::$sLimpa::$_pepper');
+    final digest = sha256.convert(bytes).toString();
+    return 'sha256:$sSalt:$digest';
+  }
+
+  static bool verificarSenha(String senhaDigitada, String senhaArmazenada) {
+    final sDig = senhaDigitada.trim();
+    final sArm = senhaArmazenada.trim();
+    if (sDig.isEmpty || sArm.isEmpty) return false;
+
+    if (sArm.startsWith('sha256:')) {
+      final partes = sArm.split(':');
+      if (partes.length == 3) {
+        final salt = partes[1];
+        final hashEsperado = hashSenha(sDig, salt: salt);
+        return hashEsperado == sArm;
+      }
+    }
+    // Compatibilidade retroativa com senhas legadas que ainda estavam em texto puro
+    return sDig == sArm;
+  }
+}
 
 class UsuarioApp {
   static final RegExp _regPerm = RegExp(r'\[PERM\](.*?)\[/PERM\]', dotAll: true);

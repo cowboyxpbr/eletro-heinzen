@@ -301,7 +301,7 @@ class _TelaConfigFiscalA1State extends State<TelaConfigFiscalA1> {
                                   if (v == null) return;
                                   setState(() {
                                     _cfg.provedorFiscal = v;
-                                    if (v == 'Notaas') _apiUrlC.text = 'https://api.notaas.com.br/api/v1/emitir';
+                                    if (v == 'Notaas') _apiUrlC.text = 'https://platform.notaas.com.br/api/v1/emitir';
                                     if (v == 'Focus NFe') _apiUrlC.text = 'https://homologacao.focusnfe.com.br/v2/nfse';
                                   });
                                 },

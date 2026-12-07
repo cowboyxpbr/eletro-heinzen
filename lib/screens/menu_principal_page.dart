@@ -742,7 +742,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
               child: const Text('Gravar 2ª Senha e Entrar'),
               onPressed: () async {
                 if (sC.text.trim().isEmpty || rC.text.trim().isEmpty || pC.text.trim().isEmpty) return;
-                await CacheOffline.salvarSegurancaGestao(sC.text.trim(), pC.text.trim(), rC.text.trim());
+                await CacheOffline.salvarSegurancaGestao(CriptografiaHelper.hashSenha(sC.text.trim()), pC.text.trim(), CriptografiaHelper.hashSenha(rC.text.trim().toLowerCase()));
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaGestaoUsuarios()));
               },
@@ -796,7 +796,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
                 child: Text(!modoRecuperacao ? 'Acessar' : 'Salvar Nova 2ª Senha'),
                 onPressed: () async {
                   if (!modoRecuperacao) {
-                    if (sC.text.trim() == seguranca['senha']) {
+                    if (CriptografiaHelper.verificarSenha(sC.text.trim(), seguranca['senha'] ?? '')) {
                       Navigator.pop(ctx);
                       Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaGestaoUsuarios()));
                     } else {
@@ -806,13 +806,13 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
                     final resp = respostaC.text.trim().toLowerCase();
                     final salva = (seguranca['resposta'] ?? '').toString().toLowerCase();
 
-                    if (resp != salva) {
+                    if (!CriptografiaHelper.verificarSenha(resp, salva)) {
                       ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.redAccent, content: Text('❌ Resposta secreta incorreta!')));
                       return;
                     }
 
                     if (novaSenhaC.text.trim().isEmpty) return;
-                    await CacheOffline.salvarSegurancaGestao(novaSenhaC.text.trim(), seguranca['pergunta'] ?? '', resp);
+                    await CacheOffline.salvarSegurancaGestao(CriptografiaHelper.hashSenha(novaSenhaC.text.trim()), seguranca['pergunta'] ?? '', CriptografiaHelper.hashSenha(resp));
                     if (ctx.mounted) Navigator.pop(ctx);
                     if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaGestaoUsuarios()));
                   }

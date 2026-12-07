@@ -134,7 +134,13 @@ class _TelaLoginState extends State<TelaLogin> {
         if (res.isNotEmpty) {
           final dados = res.first;
           final senhaBanco = (dados['senha'] ?? '').toString().trim();
-          if (senhaBanco == pass) {
+          if (CriptografiaHelper.verificarSenha(pass, senhaBanco)) {
+            // Se a senha no banco ainda era texto puro antigo, atualiza para hash criptografico na hora!
+            if (!senhaBanco.startsWith('sha256:')) {
+              final novoHash = CriptografiaHelper.hashSenha(pass);
+              dados['senha'] = novoHash;
+              supabase.from('usuarios').update({'senha': novoHash}).eq('id', dados['id']).then((_) {});
+            }
             autenticado = UsuarioApp.fromMap(dados);
             await CacheOffline.salvarUsuarioLocal(autenticado);
           } else {
@@ -155,7 +161,7 @@ class _TelaLoginState extends State<TelaLogin> {
       for (var u in locais) {
         final uCadastrado = u.usuario.trim().toLowerCase().replaceAll('@', '');
         if (uCadastrado == userLimpo) {
-          if (u.senha.trim() == pass) {
+          if (CriptografiaHelper.verificarSenha(pass, u.senha)) {
             autenticado = u;
           } else {
             if (!mounted) return;
@@ -286,7 +292,7 @@ class _TelaLoginState extends State<TelaLogin> {
                     return;
                   }
 
-                  userEncontrado!.senha = novaSenhaC.text.trim();
+                  userEncontrado!.senha = CriptografiaHelper.hashSenha(novaSenhaC.text.trim());
                   await CacheOffline.salvarUsuarioLocal(userEncontrado!);
 
                   try {

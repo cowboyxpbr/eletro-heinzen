@@ -1427,7 +1427,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                 u.nome = novoNome;
                 u.usuario = novoUser;
                 u.telefone = novoFone;
-                u.senha = novaSenha;
+                u.senha = (novaSenha.startsWith('sha256:') || novaSenha == u.senha) ? u.senha : CriptografiaHelper.hashSenha(novaSenha);
                 u.cargo = cargoSel;
                 u.podeVerValores = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeValoresSel : false);
                 u.podeEmitirNfBoleto = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeNfBoletoSel : false);
@@ -1617,7 +1617,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                   nome: nomeLimpo,
                   usuario: userLimpo,
                   telefone: foneC.text.trim(),
-                  senha: passLimpo,
+                  senha: CriptografiaHelper.hashSenha(passLimpo),
                   cargo: cargoSel,
                   primeiroAcesso: false,
                   podeVerValores: cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeValoresNovo : false),

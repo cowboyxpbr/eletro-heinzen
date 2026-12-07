@@ -1443,16 +1443,16 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         decoration: BoxDecoration(
                           color: const Color(0xFF0E1A2B),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: cfgFiscal.temCertificado ? corVerdeWhats.withOpacity(0.6) : Colors.amberAccent.withOpacity(0.6)),
+                          border: Border.all(color: (cfgFiscal.temCertificado || cfgFiscal.temApiFiscal) ? corVerdeWhats.withOpacity(0.6) : Colors.amberAccent.withOpacity(0.6)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              cfgFiscal.temCertificado
-                                  ? '🔐 A1: ${cfgFiscal.pfxNomeArquivo} [${cfgFiscal.ambiente.toUpperCase()}]'
+                              (cfgFiscal.temCertificado || cfgFiscal.temApiFiscal)
+                                  ? '🔐 ${cfgFiscal.provedorFiscal} Ativo [${cfgFiscal.ambiente.toUpperCase()}]'
                                   : '⚠️ Certificado A1 não carregado (configure em Gestão de Usuários e Cargos)',
-                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: cfgFiscal.temCertificado ? corVerdeWhats : Colors.amberAccent),
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: (cfgFiscal.temCertificado || cfgFiscal.temApiFiscal) ? corVerdeWhats : Colors.amberAccent),
                             ),
                             const SizedBox(height: 6),
                             // CAIXA DE FACIL ACESSO: RETENCAO DE ISSQN PELO CONDOMINIO
@@ -1530,6 +1530,30 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                           parcelas: previewParcelas,
                                         );
                                         final aliqInformada = double.tryParse(aliqIssManualC.text.replaceAll(',', '.')) ?? cfgFiscal.aliquotaIss;
+                                        String logN = (servico['endereco'] ?? '').toString();
+                                        String baiN = 'Centro';
+                                        String cidN = 'Itapema';
+                                        String ufN = 'SC';
+                                        String cepN = '88220000';
+                                        try {
+                                          final cNome = (servico['cliente'] ?? '').toString().trim().toLowerCase();
+                                          final locsN = await CacheOffline.carregarClientesLocal();
+                                          final hN = locsN.where((c) => c.nome.trim().toLowerCase() == cNome).firstOrNull;
+                                          if (hN != null) {
+                                            if (hN.endereco.trim().isNotEmpty) logN = hN.endereco.trim();
+                                            if (hN.bairro.trim().isNotEmpty) baiN = hN.bairro.trim();
+                                            if (hN.cidade.contains('/')) {
+                                              final sp = hN.cidade.split('/');
+                                              cidN = sp[0].trim();
+                                              ufN = sp[1].trim();
+                                            } else if (hN.cidade.trim().isNotEmpty) {
+                                              cidN = hN.cidade.trim();
+                                            }
+                                            final mCep = RegExp(r'\b\d{5}-?\d{3}\b').firstMatch('${hN.endereco} ${hN.complemento}');
+                                            if (mCep != null) cepN = mCep.group(0)!.replaceAll('-', '');
+                                          }
+                                        } catch (_) {}
+
                                         final ret = await ServicoFiscalBancario.emitirNFSeNacionalOficial(
                                           cfg: cfgFiscal,
                                           clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
@@ -1542,6 +1566,11 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                           itemNbsPersonalizado: itemNbsManualC.text.trim(),
                                           aliquotaPersonalizada: aliqInformada,
                                           issRetidoPeloTomador: reterIssqn,
+                                          clienteLogradouro: logN,
+                                          clienteBairro: baiN,
+                                          clienteCidade: cidN,
+                                          clienteUf: ufN,
+                                          clienteCep: cepN,
                                         );
                                         setM(() => transmitindoNF = false);
                                         if (ret.sucesso) {
@@ -1767,11 +1796,36 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                     for (final p in previewParcelas) {
                                       DateTime dtVenc = primeiroVencBoleto;
                                       try { dtVenc = fmtData.parseStrict(p.vencimento); } catch (_) {}
+                                      String cidFinal = 'Porto Belo';
+                                      String ufFinal = 'SC';
+                                      String cepFinal = '88210000';
+                                      try {
+                                        final cliNomeS = (servico['cliente'] ?? '').toString().trim().toLowerCase();
+                                        final locaisS = await CacheOffline.carregarClientesLocal();
+                                        final hS = locaisS.where((c) => c.nome.trim().toLowerCase() == cliNomeS).firstOrNull;
+                                        if (hS != null) {
+                                          if (hS.cidade.contains('/')) {
+                                            final sp = hS.cidade.split('/');
+                                            cidFinal = sp[0].trim();
+                                            ufFinal = sp[1].trim();
+                                          } else if (hS.cidade.trim().isNotEmpty) {
+                                            cidFinal = hS.cidade.trim();
+                                          }
+                                          final matchCep = RegExp(r'\b\d{5}-?\d{3}\b').firstMatch('${hS.endereco} ${hS.complemento}');
+                                          if (matchCep != null) {
+                                            cepFinal = matchCep.group(0)!.replaceAll('-', '');
+                                          }
+                                        }
+                                      } catch (_) {}
+
                                       final retB = await ServicoFiscalBancario.emitirBoletoSicrediOficial(
                                         cfg: cfgFiscal,
                                         clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
                                         clienteDoc: cpfCtrl.text.trim(),
                                         clienteEndereco: (servico['endereco'] ?? '').toString(),
+                                        clienteCidade: cidFinal,
+                                        clienteUf: ufFinal,
+                                        clienteCep: cepFinal,
                                         valor: p.valor,
                                         vencimentoIso: fmtIso.format(dtVenc),
                                         seuNumero: '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}',

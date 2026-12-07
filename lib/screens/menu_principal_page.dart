@@ -1,3 +1,4 @@
+import 'config_fiscal_page.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../servico_push.dart';
@@ -74,7 +75,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
 
   void _iniciarRelogioAlarmesNotas() {
     _timerAlarmeGlobal?.cancel();
-    _timerAlarmeGlobal = Timer.periodic(const Duration(seconds: 15), (_) async {
+    _timerAlarmeGlobal = Timer.periodic(const Duration(seconds: 5), (_) async {
       if (!mounted) return;
       try {
         final notas = await CacheOffline.carregarNotasLocal(usuarioKey: widget.usuarioLogado.usuario);
@@ -91,13 +92,14 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
           final dtAlarme = DateFormat('dd/MM/yyyy HH:mm').parse(parte);
           final diffSeg = agora.difference(dtAlarme).inSeconds;
 
-          if (diffSeg >= 0 && diffSeg <= 900) {
+          if (diffSeg >= -5 && diffSeg <= 3600) {
             _alarmesJaTocados.add(chaveUnica);
             HapticFeedback.heavyImpact();
             SystemSound.play(SystemSoundType.alert);
             if (!mounted) return;
             showDialog(
               context: context,
+              useRootNavigator: true,
               barrierDismissible: false,
               builder: (ctx) => AlertDialog(
                 backgroundColor: corCardFundo,
@@ -1096,7 +1098,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                             tooltip: 'Sincronizar Dados',
                             onPressed: _sincronizar,
                           ),
-                          if (isMaster) ...[
+                          if (isMaster || (isSenior && widget.usuarioLogado.podeGerirUsuarios)) ...[
                             const SizedBox(width: 4),
                             IconButton(
                               iconSize: 26,
@@ -1104,7 +1106,22 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                               constraints: const BoxConstraints(),
                               icon: const Icon(Icons.admin_panel_settings_rounded, color: Colors.blueAccent),
                               tooltip: 'Cadastro de Funcionários & Senhas',
-                              onPressed: _abrirGestaoComSegundaSenha,
+                              onPressed: isMaster
+                                  ? _abrirGestaoComSegundaSenha
+                                  : () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaGestaoUsuarios())),
+                            ),
+                          ],
+                          if (isSenior && widget.usuarioLogado.podeConfigurarCertificadoApi) ...[
+                            const SizedBox(width: 4),
+                            IconButton(
+                              iconSize: 26,
+                              padding: const EdgeInsets.all(6),
+                              constraints: const BoxConstraints(),
+                              icon: const Icon(Icons.verified_user_rounded, color: Colors.amberAccent),
+                              tooltip: 'Certificado Digital A1 & API Sicredi',
+                              onPressed: () {
+                                Navigator.push(context, MaterialPageRoute(builder: (_) => const TelaConfigFiscalA1()));
+                              },
                             ),
                           ],
                         ],

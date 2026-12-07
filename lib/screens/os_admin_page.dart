@@ -31,6 +31,36 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
   List<UsuarioApp> get _tecnicosDeCampo =>
       _tecnicos.where((u) => !u.isMaster && u.usuario.trim().toLowerCase() != 'admin').toList();
 
+  String _formatarLaudoNumerado(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '';
+    String limpo = raw
+        .replaceAll(RegExp(r'\[ORC_CLOUD\].*?\[/ORC_CLOUD\]', dotAll: true), '')
+        .replaceAll(RegExp(r'\[FIN_JSON\].*?\[/FIN_JSON\]', dotAll: true), '')
+        .trim();
+    if (limpo.isEmpty) return '';
+
+    limpo = limpo.replaceAllMapped(
+      RegExp(r'(?<!^)\s*(?=\[[A-ZÀ-Ú0-9\s\./#_-]{3,}\]\s*:?)'),
+      (m) => '\n',
+    );
+
+    final partesBrutas = limpo.split(RegExp(r'\r?\n|\s+\|\s+'));
+    final List<String> itens = [];
+    for (final p in partesBrutas) {
+      final s = p.trim().replaceFirst(RegExp(r'^[•\-\*]\s*'), '').trim();
+      if (s.isNotEmpty && !itens.contains(s)) {
+        itens.add(s);
+      }
+    }
+    if (itens.isEmpty) return limpo;
+    final sb = StringBuffer();
+    for (int i = 0; i < itens.length; i++) {
+      if (i > 0) sb.writeln();
+      sb.write('${i + 1}. ${itens[i]}');
+    }
+    return sb.toString();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1149,7 +1179,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(8), border: Border.all(color: corVerdeWhats.withOpacity(0.5))),
-                    child: Text(os.observacaoTecnico!, style: const TextStyle(fontSize: 12, color: corVerdeWhats)),
+                    child: Text(_formatarLaudoNumerado(os.observacaoTecnico), style: const TextStyle(fontSize: 12, height: 1.45, color: corVerdeWhats)),
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -2238,7 +2268,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                                               width: double.infinity,
                                               padding: const EdgeInsets.all(6),
                                               decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(6)),
-                                              child: Text("Laudo: ${os.observacaoTecnico}", maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: corVerdeWhats)),
+                                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text("Laudos / Devolutivas:", style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: corVerdeWhats)), const SizedBox(height: 3), Text(_formatarLaudoNumerado(os.observacaoTecnico), style: const TextStyle(fontSize: 11, height: 1.38, color: corVerdeWhats))]),
                                             ),
                                           ],
                                           const Divider(height: 12),

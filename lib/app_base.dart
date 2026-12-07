@@ -1,3 +1,4 @@
+import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'dart:typed_data';
@@ -53,6 +54,7 @@ const Color corRoxoNotas = Color(0xFF9D4EDD);
 
 class UsuarioApp {
   static final RegExp _regPerm = RegExp(r'\[PERM\](.*?)\[/PERM\]', dotAll: true);
+  static final RegExp _regSegMaster = RegExp(r'\[SEG_MASTER\](.*?)\[/SEG_MASTER\]', dotAll: true);
 
   String? id;
   String nome;
@@ -67,6 +69,7 @@ class UsuarioApp {
   bool podeVerValores;
   bool podeEmitirNfBoleto;
   bool podeConfigurarCertificadoApi;
+  bool podeGerirUsuarios;
 
   UsuarioApp({
     this.id,
@@ -82,6 +85,7 @@ class UsuarioApp {
     this.podeVerValores = false,
     this.podeEmitirNfBoleto = false,
     this.podeConfigurarCertificadoApi = false,
+    this.podeGerirUsuarios = false,
   });
 
   bool get isMaster => cargo.toLowerCase() == 'master';
@@ -91,13 +95,13 @@ class UsuarioApp {
 
   // Governança Estrita: Master tem tudo liberado; Sênior só tem se o Master marcou o Switch; Técnico nunca tem
   bool get temAcessoValores => isMaster || (isSenior && podeVerValores);
-  bool get temAcessoNfBoleto => isMaster || (isSenior && podeEmitirNfBoleto);
+  bool get temAcessoNfBoleto => isMaster || (isSenior && (podeEmitirNfBoleto || podeConfigurarCertificadoApi));
 
-  String get perguntaSecretaLimpa => perguntaSecreta.replaceAll(_regPerm, '').trim();
+  String get perguntaSecretaLimpa => perguntaSecreta.replaceAll(_regPerm, '').replaceAll(_regSegMaster, '').trim();
 
   String get perguntaSecretaComPermissoes {
     final limpa = perguntaSecretaLimpa;
-    final bool salvarSenior = isSenior && (podeVerValores || podeEmitirNfBoleto);
+    final bool salvarSenior = isSenior && (podeVerValores || podeEmitirNfBoleto || podeConfigurarCertificadoApi || podeGerirUsuarios);
     final bool salvarMaster = isMaster && podeConfigurarCertificadoApi;
     if (!salvarSenior && !salvarMaster) {
       return limpa;
@@ -106,6 +110,7 @@ class UsuarioApp {
       'val': podeVerValores,
       'nfb': podeEmitirNfBoleto,
       'cert': podeConfigurarCertificadoApi,
+      'usr': podeGerirUsuarios,
     });
     return limpa.isEmpty ? '[PERM]$permJson[/PERM]' : '$limpa\n[PERM]$permJson[/PERM]';
   }
@@ -120,6 +125,7 @@ class UsuarioApp {
       'pode_ver_valores': podeVerValores,
       'pode_emitir_nf_boleto': podeEmitirNfBoleto,
       'pode_configurar_certificado_api': podeConfigurarCertificadoApi,
+      'pode_gerir_usuarios': podeGerirUsuarios,
     };
 
     if (id != null && id!.isNotEmpty) dados['id'] = id;
@@ -144,6 +150,7 @@ class UsuarioApp {
     m.remove('pode_ver_valores');
     m.remove('pode_emitir_nf_boleto');
     m.remove('pode_configurar_certificado_api');
+    m.remove('pode_gerir_usuarios');
     m.remove('id');
     m['pergunta_secreta'] = perguntaSecretaComPermissoes;
     return m;
@@ -154,6 +161,7 @@ class UsuarioApp {
     bool val = m['pode_ver_valores'] == true;
     bool nfb = m['pode_emitir_nf_boleto'] == true;
     bool cert = m['pode_configurar_certificado_api'] == true;
+    bool usr = m['pode_gerir_usuarios'] == true;
 
     final match = _regPerm.firstMatch(pBruta);
     if (match != null) {
@@ -163,6 +171,7 @@ class UsuarioApp {
           if (!val) val = dec['val'] == true;
           if (!nfb) nfb = dec['nfb'] == true;
           if (!cert) cert = dec['cert'] == true;
+          if (!usr) usr = dec['usr'] == true;
         }
       } catch (_) {}
     }
@@ -176,11 +185,12 @@ class UsuarioApp {
       telefone: m['telefone']?.toString(),
       foto: m['foto']?.toString(),
       primeiroAcesso: m['primeiro_acesso'] == true,
-      perguntaSecreta: pBruta.replaceAll(_regPerm, '').trim(),
+      perguntaSecreta: pBruta.replaceAll(_regPerm, '').replaceAll(_regSegMaster, '').trim(),
       respostaSecreta: (m['resposta_secreta'] ?? '').toString().toLowerCase().trim(),
       podeVerValores: val,
       podeEmitirNfBoleto: nfb,
       podeConfigurarCertificadoApi: cert,
+      podeGerirUsuarios: usr,
     );
   }
 }
@@ -684,22 +694,71 @@ class CacheOffline {
     return sucessos;
   }
 
+  static final RegExp _regSegMasterCloud = RegExp(r'\[SEG_MASTER\](.*?)\[/SEG_MASTER\]', dotAll: true);
+
   static Future<Map<String, String>?> obterSegurancaGestao() async {
     final prefs = await SharedPreferences.getInstance();
+    Map<String, String>? localMap;
     final str = prefs.getString(_kSeguranca);
-    if (str == null || str.isEmpty) return null;
-    try {
-      final Map dec = jsonDecode(str);
-      return Map<String, String>.from(dec);
-    } catch (_) {
-      return null;
+    if (str != null && str.isNotEmpty) {
+      try {
+        localMap = Map<String, String>.from(jsonDecode(str) as Map);
+      } catch (_) {}
     }
+
+    try {
+      final res = await supabase
+          .from('usuarios')
+          .select('id, cargo, pergunta_secreta')
+          .ilike('cargo', 'master')
+          .order('id', ascending: true)
+          .timeout(const Duration(seconds: 5));
+      for (final row in (res as List)) {
+        final pBruta = (row['pergunta_secreta'] ?? '').toString();
+        final match = _regSegMasterCloud.firstMatch(pBruta);
+        if (match != null) {
+          final dec = jsonDecode(match.group(1)!.trim());
+          if (dec is Map) {
+            final nuvemMap = Map<String, String>.from(dec);
+            await prefs.setString(_kSeguranca, jsonEncode(nuvemMap));
+            return nuvemMap;
+          }
+        }
+      }
+      // Se nao existe na nuvem ainda mas ja existe no aparelho, sobe para igualar Web e App
+      if (localMap != null && (localMap['senha'] ?? '').isNotEmpty) {
+        await salvarSegurancaGestao(
+          localMap['senha'] ?? '',
+          localMap['pergunta'] ?? '',
+          localMap['resposta'] ?? '',
+        );
+      }
+    } catch (_) {}
+
+    return localMap;
   }
 
   static Future<void> salvarSegurancaGestao(String senha, String pergunta, String resposta) async {
     final prefs = await SharedPreferences.getInstance();
     final m = {'senha': senha, 'pergunta': pergunta, 'resposta': resposta.toLowerCase().trim()};
-    await prefs.setString(_kSeguranca, jsonEncode(m));
+    final jsonSeg = jsonEncode(m);
+    await prefs.setString(_kSeguranca, jsonSeg);
+
+    try {
+      final res = await supabase
+          .from('usuarios')
+          .select('id, pergunta_secreta')
+          .ilike('cargo', 'master')
+          .order('id', ascending: true)
+          .limit(1)
+          .timeout(const Duration(seconds: 6));
+      if ((res as List).isNotEmpty) {
+        final row = res.first;
+        final pAntiga = (row['pergunta_secreta'] ?? '').toString().replaceAll(_regSegMasterCloud, '').trim();
+        final pNova = pAntiga.isEmpty ? '[SEG_MASTER]$jsonSeg[/SEG_MASTER]' : '$pAntiga\n[SEG_MASTER]$jsonSeg[/SEG_MASTER]';
+        await supabase.from('usuarios').update({'pergunta_secreta': pNova}).eq('id', row['id']).timeout(const Duration(seconds: 6));
+      }
+    } catch (_) {}
   }
 
   static Future<List<RelatorioCondominioModel>> carregarRelatoriosCondominioLocal() async {
@@ -770,7 +829,7 @@ class ServicoNotificacaoOneSignal {
   static const String _appId = '5174ec50-0787-4708-ae16-f2674e42c657';
   static const String _restApiKey = 'os_v2_app_' 'kf2oyuahq5dqrlqw6jtu4qwgk44mtrv2ig7un455doathr7hjnanoi252xqbima6yizfjqk42n5l4xgxstodhcuinhk2afecpbrpmma';
 
-    static Future<void> _dispararREST({
+  static Future<void> _dispararREST({
     required List<String> logins,
     required String titulo,
     required String mensagem,
@@ -778,52 +837,79 @@ class ServicoNotificacaoOneSignal {
     String? sendAfterUtc,
   }) async {
     final Set<String> destinosSet = {};
+    bool enviarParaTodos = false;
     for (var l in logins) {
-      final limpo = l.trim().replaceAll('@', '');
-      if (limpo.isNotEmpty) {
-        destinosSet.add(limpo.toLowerCase());
+      final limpo = l.trim().replaceAll('@', '').toLowerCase();
+      if (limpo.isEmpty) continue;
+      if (limpo == 'geral' || limpo == 'todos' || limpo == 'equipe' || limpo == 'all') {
+        enviarParaTodos = true;
+      } else {
         destinosSet.add(limpo);
       }
     }
     final destinos = destinosSet.toList();
-    if (destinos.isEmpty) return;
+    if (!enviarParaTodos && destinos.isEmpty) return;
+
+    final headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Authorization': 'Key $_restApiKey',
+    };
+
+    final Map<String, dynamic> basePayload = {
+      'app_id': _appId,
+      'target_channel': 'push',
+      'headings': {'pt': titulo, 'en': titulo},
+      'contents': {'pt': mensagem, 'en': mensagem},
+      'small_icon': 'ic_launcher',
+      'large_icon': 'ic_launcher',
+      'android_accent_color': 'FF00D4FF',
+      'priority': 10,
+      'android_visibility': 1,
+      'android_sound': 'default',
+      'ios_sound': 'default',
+      'ios_badgeType': 'Increase',
+      'ios_badgeCount': 1,
+      if (sendAfterUtc != null) 'send_after': sendAfterUtc,
+      if (dados != null) 'data': dados,
+    };
 
     try {
-      final client = HttpClient();
-      final request = await client.postUrl(Uri.parse('https://api.onesignal.com/notifications'));
-      request.headers.set('Content-Type', 'application/json; charset=utf-8');
-      request.headers.set('Authorization', 'Key $_restApiKey');
+      if (enviarParaTodos) {
+        final payloadTodos = {
+          ...basePayload,
+          'included_segments': ['Total Subscriptions'],
+        };
+        await http.post(Uri.parse('https://api.onesignal.com/notifications'), headers: headers, body: jsonEncode(payloadTodos)).timeout(const Duration(seconds: 10));
+        return;
+      }
 
-      final payload = {
-        'app_id': _appId,
-        'target_channel': 'push',
-        'include_aliases': {'external_id': destinos},
-                        'headings': {'pt': titulo, 'en': titulo},
-        'contents': {'pt': mensagem, 'en': mensagem},
-        'small_icon': 'ic_launcher',
-        'large_icon': 'ic_launcher',
-        'android_accent_color': 'FF00D4FF',
-        'priority': 10,
-        'android_visibility': 1,
-        'android_sound': 'default',
-        'ios_sound': 'default',
-        'ios_badgeType': 'Increase',
-        'ios_badgeCount': 1,
-        if (sendAfterUtc != null) 'send_after': sendAfterUtc,
-        if (dados != null) 'data': dados,
+      // 1. Dispara via Tags ("usuario" ou "nome") que nunca sofrem bloqueio de external_id no OneSignal v5
+      final List<Map<String, dynamic>> filters = [];
+      for (final d in destinos) {
+        if (filters.isNotEmpty) filters.add({'operator': 'OR'});
+        filters.add({'field': 'tag', 'key': 'usuario', 'relation': '=', 'value': d});
+        filters.add({'operator': 'OR'});
+        filters.add({'field': 'tag', 'key': 'nome', 'relation': '=', 'value': d});
+      }
+      final payloadTag = {
+        ...basePayload,
+        'filters': filters,
       };
+      final respTag = await http.post(Uri.parse('https://api.onesignal.com/notifications'), headers: headers, body: jsonEncode(payloadTag)).timeout(const Duration(seconds: 10));
 
-      request.add(utf8.encode(jsonEncode(payload)));
-      final response = await request.close();
-      final responseBody = await response.transform(utf8.decoder).join();
-      debugPrint("🔔 Push OneSignal (${response.statusCode}): $responseBody");
-      client.close();
+      // 2. Se o filtro por tag nao encontrou inscricao ativa, dispara tambem por external_id como fallback
+      if (respTag.body.contains('"id":""') || respTag.body.contains('not subscribed')) {
+        final payloadAlias = {
+          ...basePayload,
+          'include_aliases': {'external_id': destinos},
+        };
+        await http.post(Uri.parse('https://api.onesignal.com/notifications'), headers: headers, body: jsonEncode(payloadAlias)).timeout(const Duration(seconds: 10));
+      }
     } catch (e) {
-      debugPrint("❌ Erro ao enviar notificação OneSignal: $e");
+      debugPrint('❌ Erro OneSignal REST: $e');
     }
   }
 
-  // 1. NOTIFICAÇÃO DE CHAT COM MÚLTIPLOS ALIASES
   static Future<void> enviarNotificacaoChat({
     required String destinatarioLogin,
     required String remetenteNome,
@@ -837,7 +923,6 @@ class ServicoNotificacaoOneSignal {
     );
   }
 
-  // 2. NOTIFICAÇÃO DE O.S. DE OFICINA (BANCADA)
   static Future<void> enviarNotificacaoOficina({
     required String tecnicoLogin,
     required String numeroOS,
@@ -860,7 +945,6 @@ class ServicoNotificacaoOneSignal {
     String emoji = '📋';
     final catLimpa = categoria.trim();
     final catLower = catLimpa.toLowerCase();
-
     if (catLower.contains('emerg')) {
       emoji = '🚨';
     } else if (catLower.contains('urg')) {
@@ -868,23 +952,14 @@ class ServicoNotificacaoOneSignal {
     } else if (catLower.contains('plant')) {
       emoji = '🌙';
     }
-
-    final titulo = '$emoji O.S. Recebida ($numeroOS) • ${catLimpa.toUpperCase()}';
-    final mensagem = 'Cliente: $cliente\nPrioridade: $catLimpa. Toque para abrir os detalhes.';
-
     await _dispararREST(
       logins: [tecnicoLogin],
-      titulo: titulo,
-      mensagem: mensagem,
-      dados: {
-        'tipo': 'ordem_servico',
-        'os_id': numeroOS,
-        'categoria': catLimpa,
-      },
+      titulo: '$emoji O.S. Recebida ($numeroOS) • ${catLimpa.toUpperCase()}',
+      mensagem: 'Cliente: $cliente\nPrioridade: $catLimpa. Toque para abrir os detalhes.',
+      dados: {'tipo': 'ordem_servico', 'os_id': numeroOS, 'categoria': catLimpa},
     );
   }
 
-  // 3. DEVOLUTIVA DE O.S. FINALIZADA: AVISO "O.S. LIBERADA PARA FATURAMENTO"
   static Future<void> enviarNotificacaoDevolutivaOS({
     required String numeroOS,
     required String cliente,
@@ -895,29 +970,22 @@ class ServicoNotificacaoOneSignal {
           .from('usuarios')
           .select('usuario, cargo')
           .or('cargo.ilike.master,cargo.ilike.senior,usuario.ilike.admin');
-
       final List<String> gestores = [];
       for (var u in res) {
         final login = (u['usuario'] ?? '').toString().trim().toLowerCase().replaceAll('@', '');
         if (login.isNotEmpty) gestores.add(login);
       }
-
       if (gestores.isNotEmpty) {
         await _dispararREST(
           logins: gestores,
           titulo: '💰 O.S. Liberada para Faturamento ($numeroOS)',
           mensagem: '$tecnicoNome finalizou a O.S. de $cliente. Pronta para precificação e faturamento!',
-          dados: {
-            'tipo': 'devolutiva_os',
-            'os_id': numeroOS,
-            'status_tela': 'O.S. liberada para faturamento',
-          },
+          dados: {'tipo': 'devolutiva_os', 'os_id': numeroOS, 'status_tela': 'O.S. liberada para faturamento'},
         );
       }
     } catch (_) {}
   }
 
-  // 4. DISPARO GERAL DE PUSH
   static Future<void> enviarPush({
     required String destinatarioLogin,
     required String titulo,
@@ -932,7 +1000,7 @@ class ServicoNotificacaoOneSignal {
     );
   }
 
-    static Future<void> agendarAlarmeNotaPush({
+  static Future<void> agendarAlarmeNotaPush({
     required String tituloNota,
     required String conteudoNota,
     required DateTime dataAlarmeLocal,
@@ -940,7 +1008,11 @@ class ServicoNotificacaoOneSignal {
     try {
       final sessao = await CacheOffline.obterSessaoAtiva();
       if (sessao == null) return;
-      final utcStr = dataAlarmeLocal.toUtc().toIso8601String();
+      final agora = DateTime.now();
+      // Se o alarme for para mais de 10 segundos no futuro, agenda com send_after; se for imediato, dispara agora
+      final String? utcStr = dataAlarmeLocal.isAfter(agora.add(const Duration(seconds: 10)))
+          ? dataAlarmeLocal.toUtc().toIso8601String()
+          : null;
       await _dispararREST(
         logins: [sessao.usuario, sessao.nome],
         titulo: '⏰ ALARME: $tituloNota',
@@ -951,13 +1023,6 @@ class ServicoNotificacaoOneSignal {
     } catch (_) {}
   }
 }
-
-// ============================================================================
-// WIDGETS VISUAIS GLOBAIScalho.png
-// ============================================================================
-
-
-
 
 typedef BannerOSPrime = BannerEletroHeinzen;
 
@@ -2275,3 +2340,4 @@ class PdfEngine {
     }
   }
 }
+

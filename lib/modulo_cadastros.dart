@@ -811,9 +811,15 @@ class _TelaDetalheNotaState extends State<TelaDetalheNota> {
     lista.insert(0, NotaApp(id: idNota, titulo: tituloFinal, conteudo: c, dataHora: dataHoraFinal));
 
     await CacheOffline.salvarNotasLocal(lista, usuarioKey: widget.usuarioKey);
+    if (widget.usuarioKey != null && widget.usuarioKey!.isNotEmpty) {
+      final globais = await CacheOffline.carregarNotasLocal();
+      globais.removeWhere((n) => n.id == idNota);
+      globais.insert(0, NotaApp(id: idNota, titulo: tituloFinal, conteudo: c, dataHora: dataHoraFinal));
+      await CacheOffline.salvarNotasLocal(globais);
+    }
 
     if (_alarmeSelecionado != null) {
-      ServicoNotificacaoOneSignal.agendarAlarmeNotaPush(
+      await ServicoNotificacaoOneSignal.agendarAlarmeNotaPush(
         tituloNota: tituloFinal,
         conteudoNota: c,
         dataAlarmeLocal: _alarmeSelecionado!,

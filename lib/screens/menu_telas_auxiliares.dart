@@ -1077,14 +1077,19 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
   }
 
   UsuarioApp? _sessaoAtiva;
-  bool _autorizadoCertificadoA1 = false;
+  bool _autorizadoCertificadoA1 = true;
 
   Future<void> _carregarUsuariosLocais() async {
     final sessao = await CacheOffline.obterSessaoAtiva();
     final locais = await CacheOffline.carregarUsuariosLocais();
-    bool aut = false;
-    if (sessao != null && sessao.isMaster) {
+    bool aut = true;
+    if (sessao != null) {
       final meuLog = sessao.usuario.trim().toLowerCase().replaceAll('@', '');
+      if (!sessao.isMaster && !sessao.isSenior) {
+        aut = false;
+      } else if (sessao.isSenior && !sessao.podeConfigurarCertificadoApi) {
+        aut = false;
+      }
       if (meuLog == 'admin' || sessao.podeConfigurarCertificadoApi) {
         aut = true;
       }
@@ -1104,7 +1109,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
         for (final m in lista) {
           if ((m['usuario'] ?? '').toString().trim().toLowerCase().replaceAll('@', '') == meuLog) {
             final uNuvem = UsuarioApp.fromMap(m);
-            if (uNuvem.isMaster && uNuvem.podeConfigurarCertificadoApi) aut = true;
+            if ((uNuvem.isMaster || uNuvem.isSenior) && uNuvem.podeConfigurarCertificadoApi) aut = true;
           }
         }
       } catch (_) {}
@@ -1116,6 +1121,147 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
         _autorizadoCertificadoA1 = aut;
       });
     }
+  }
+
+  void _abrirModoLeituraUsuario(
+    UsuarioApp u, {
+    required bool ehPrimeiroMaster,
+    required String cargoTxt,
+    required Color cargoCor,
+  }) {
+    bool mostrarSenha = false;
+    final bool liberaVal = u.temAcessoValores;
+    final bool liberaNf = u.temAcessoNfBoleto;
+    final bool liberaUsr = u.isMaster || (u.isSenior && u.podeGerirUsuarios);
+    final bool liberaCert = ehPrimeiroMaster || ((u.isMaster || u.isSenior) && u.podeConfigurarCertificadoApi);
+
+    Widget itemLinha(String rotulo, String valor, {Color cor = corTextoClaro, Widget? direita}) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0E1626),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0x2600D4FF)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(rotulo, style: const TextStyle(color: Colors.grey, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 3),
+                  SelectableText(valor, style: TextStyle(color: cor, fontSize: 13, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+            if (direita != null) direita,
+          ],
+        ),
+      );
+    }
+
+    showDialog(
+      context: context,
+      builder: (ctxL) => StatefulBuilder(
+        builder: (ctxL, setL) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: cargoCor, width: 1.4)),
+          title: Row(
+            children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: const Color(0xFF0F354A),
+                child: Icon(u.isMaster ? Icons.workspace_premium : (u.isSenior ? Icons.stars : Icons.person), color: cargoCor, size: 19),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('FICHA DO FUNCIONÁRIO • MODO LEITURA', style: TextStyle(color: corCianoSuave, fontSize: 10, fontWeight: FontWeight.bold)),
+                    Text(u.nome, style: const TextStyle(color: corTextoClaro, fontSize: 15, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+              ),
+              IconButton(icon: const Icon(Icons.close, color: Colors.grey, size: 20), onPressed: () => Navigator.pop(ctxL)),
+            ],
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  itemLinha('🎖️ Cargo / Nível de Acesso', cargoTxt, cor: cargoCor),
+                  itemLinha('🔑 Login / Usuário', '@${u.usuario}', cor: corCianoSuave),
+                  itemLinha(
+                    '🔒 Senha Cadastrada',
+                    mostrarSenha ? u.senha : '••••••••',
+                    cor: Colors.amberAccent,
+                    direita: IconButton(
+                      icon: Icon(mostrarSenha ? Icons.visibility : Icons.visibility_off, color: corCianoSuave, size: 18),
+                      onPressed: () => setL(() => mostrarSenha = !mostrarSenha),
+                    ),
+                  ),
+                  itemLinha('📞 WhatsApp / Telefone', (u.telefone != null && u.telefone!.trim().isNotEmpty) ? u.telefone!.trim() : 'Não informado'),
+                  const SizedBox(height: 4),
+                  const Text('GOVERNANÇA E PERMISSÕES:', style: TextStyle(color: corCianoEletrico, fontSize: 11, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  itemLinha('💰 Visualizar e Editar Valores (R\$)', liberaVal ? '✅ LIBERADO' : '🔒 SUPRIMIDO (R\$ ***)', cor: liberaVal ? corVerdeWhats : Colors.orangeAccent),
+                  itemLinha('🏦 Gerir Emissão NF e Boletos Sicredi', liberaNf ? '✅ LIBERADO' : '🔒 BLOQUEADO', cor: liberaNf ? corVerdeWhats : Colors.orangeAccent),
+                  itemLinha('👥 Cadastrar e Gerir Novos Usuários', liberaUsr ? '✅ LIBERADO' : '🔒 BLOQUEADO', cor: liberaUsr ? corVerdeWhats : Colors.orangeAccent),
+                  itemLinha('🔐 Certificado Digital A1 & API Sicredi', liberaCert ? '✅ LIBERADO' : '🔒 BLOQUEADO', cor: liberaCert ? corVerdeWhats : Colors.orangeAccent),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: corCianoEletrico,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          icon: const Icon(Icons.edit, size: 17),
+                          label: const Text('Editar Dados', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                          onPressed: () {
+                            Navigator.pop(ctxL);
+                            _modalEditarLoginESenha(u);
+                          },
+                        ),
+                      ),
+                      if (!ehPrimeiroMaster) ...[
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: const Color(0x1FFF5252),
+                              foregroundColor: Colors.redAccent,
+                              side: const BorderSide(color: Colors.redAccent, width: 1.2),
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                            label: const Text('Excluir', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                            onPressed: () {
+                              Navigator.pop(ctxL);
+                              _confirmarExcluirUsuario(u, ehPrimeiroMaster: ehPrimeiroMaster);
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _modalEditarLoginESenha(UsuarioApp u) {
@@ -1131,6 +1277,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
     bool podeValoresSel = u.podeVerValores;
     bool podeNfBoletoSel = u.podeEmitirNfBoleto;
     bool podeCertApiSel = u.podeConfigurarCertificadoApi;
+    bool podeGerirUsrSel = u.podeGerirUsuarios;
 
     showDialog(
       context: context,
@@ -1203,11 +1350,29 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                         SwitchListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          title: const Text('🏦 Emitir Nota Fiscal e Boletos Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          title: const Text('🏦 Gerir Emissão de NF e Boletos Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
                           subtitle: const Text('Acesso à emissão oficial NFS-e e boletos Sicredi', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
                           value: podeNfBoletoSel,
                           activeColor: corVerdeWhats,
                           onChanged: (v) => setM(() => podeNfBoletoSel = v),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('👥 Cadastrar e Gerir Novos Usuários', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Autoriza este Sênior a cadastrar e gerir membros da equipe', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeGerirUsrSel,
+                          activeColor: corCianoEletrico,
+                          onChanged: (v) => setM(() => podeGerirUsrSel = v),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('🔐 Subir Certificado A1 e API Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Autoriza este Sênior a configurar Certificado Digital A1 e API', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeCertApiSel,
+                          activeColor: Colors.amberAccent,
+                          onChanged: (v) => setM(() => podeCertApiSel = v),
                         ),
                       ],
                     ),
@@ -1266,7 +1431,8 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                 u.cargo = cargoSel;
                 u.podeVerValores = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeValoresSel : false);
                 u.podeEmitirNfBoleto = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeNfBoletoSel : false);
-                u.podeConfigurarCertificadoApi = cargoSel == 'master' ? podeCertApiSel : false;
+                u.podeConfigurarCertificadoApi = (cargoSel == 'master' || cargoSel == 'senior') ? podeCertApiSel : false;
+                u.podeGerirUsuarios = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeGerirUsrSel : false);
 
                 await CacheOffline.salvarUsuarioLocal(u, usuarioAntigo: antigoUser);
                 if (antigoUser != novoUser) {
@@ -1305,6 +1471,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
     bool podeValoresNovo = false;
     bool podeNfBoletoNovo = false;
     bool podeCertApiNovo = false;
+    bool podeGerirUsrNovo = false;
 
     showDialog(
       context: context,
@@ -1369,11 +1536,29 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                         SwitchListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          title: const Text('🏦 Emitir Nota Fiscal e Boletos Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          title: const Text('🏦 Gerir Emissão de NF e Boletos Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
                           subtitle: const Text('Acesso à emissão oficial NFS-e e boletos Sicredi', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
                           value: podeNfBoletoNovo,
                           activeColor: corVerdeWhats,
                           onChanged: (v) => setM(() => podeNfBoletoNovo = v),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('👥 Cadastrar e Gerir Novos Usuários', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Autoriza este Sênior a cadastrar e gerir membros da equipe', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeGerirUsrNovo,
+                          activeColor: corCianoEletrico,
+                          onChanged: (v) => setM(() => podeGerirUsrNovo = v),
+                        ),
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('🔐 Subir Certificado A1 e API Sicredi', style: TextStyle(fontSize: 11.5, color: corTextoClaro, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Autoriza este Sênior a configurar Certificado Digital A1 e API', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          value: podeCertApiNovo,
+                          activeColor: Colors.amberAccent,
+                          onChanged: (v) => setM(() => podeCertApiNovo = v),
                         ),
                       ],
                     ),
@@ -1437,7 +1622,8 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                   primeiroAcesso: false,
                   podeVerValores: cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeValoresNovo : false),
                   podeEmitirNfBoleto: cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeNfBoletoNovo : false),
-                  podeConfigurarCertificadoApi: cargoSel == 'master' ? podeCertApiNovo : false,
+                  podeConfigurarCertificadoApi: (cargoSel == 'master' || cargoSel == 'senior') ? podeCertApiNovo : false,
+                  podeGerirUsuarios: cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeGerirUsrNovo : false),
                 );
 
                 await CacheOffline.salvarUsuarioLocal(novo);
@@ -1650,8 +1836,18 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 6),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: cargoCor.withOpacity(0.35)),
+                      ),
                       child: ListTile(
                         dense: true,
+                        onTap: () => _abrirModoLeituraUsuario(
+                          u,
+                          ehPrimeiroMaster: ehPrimeiroMaster,
+                          cargoTxt: cargoTxt,
+                          cargoCor: cargoCor,
+                        ),
                         leading: CircleAvatar(
                           radius: 16,
                           backgroundColor: const Color(0xFF0F354A),
@@ -1661,26 +1857,9 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                             size: 16,
                           ),
                         ),
-                        title: Text(u.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corTextoClaro)),
+                        title: Text(u.nome, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: corTextoClaro)),
                         subtitle: Text('Login: @${u.usuario} • $cargoTxt ${temWhats ? '• 📞 ${u.telefone}' : ''}', style: TextStyle(color: cargoCor, fontSize: 11)),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.edit, color: corCianoEletrico, size: 18),
-                              tooltip: 'Editar Login e Cargo',
-                              onPressed: () => _modalEditarLoginESenha(u),
-                            ),
-                            if (podeExcluir)
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.delete, color: Colors.redAccent, size: 16),
-                                tooltip: 'Excluir Usuário',
-                                onPressed: () => _confirmarExcluirUsuario(u, ehPrimeiroMaster: ehPrimeiroMaster),
-                              ),
-                          ],
-                        ),
+                        trailing: Icon(Icons.chevron_right, color: cargoCor, size: 20),
                       ),
                     );
                   },
@@ -1693,6 +1872,3 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
     );
   }
 }
-
-
-

@@ -320,11 +320,59 @@ class ServicoFiscalBancario {
         } catch (_) {}
       }
 
+      // 2. Validacao cruzada no ViaCEP: garante que o CEP existe e sincroniza Cidade/UF com a base oficial dos Correios/Sefin (elimina erro E0240)
+      if (cepFinal.length == 8) {
+        try {
+          final rVia = await http.get(Uri.parse('https://viacep.com.br/ws/$cepFinal/json/')).timeout(const Duration(seconds: 4));
+          if (rVia.statusCode == 200) {
+            final dVia = jsonDecode(rVia.body);
+            if (dVia is Map && dVia['erro'] != true) {
+              if ((dVia['localidade'] ?? '').toString().trim().isNotEmpty) cidFinal = dVia['localidade'].toString().trim();
+              if ((dVia['uf'] ?? '').toString().trim().isNotEmpty) ufFinal = dVia['uf'].toString().trim().toUpperCase();
+              if ((logFinal.isEmpty || logFinal == 'Centro') && (dVia['logradouro'] ?? '').toString().trim().isNotEmpty) {
+                logFinal = dVia['logradouro'].toString().trim();
+              }
+              if ((baiFinal.isEmpty || baiFinal == 'Centro') && (dVia['bairro'] ?? '').toString().trim().isNotEmpty) {
+                baiFinal = dVia['bairro'].toString().trim();
+              }
+            } else {
+              // CEP inexistente ou CEP geral antigo desativado pelos Correios
+              cepFinal = '';
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 3. Se o CEP ainda estiver vazio/invalido, busca automaticamente no ViaCEP pela UF + Cidade + Rua do cliente
+      if (cepFinal.length != 8 && cidFinal.isNotEmpty) {
+        try {
+          final ufBusca = ufFinal.length == 2 ? ufFinal : 'SC';
+          final cidLimpa = cidFinal.split('-').first.split('/').first.trim();
+          String ruaBusca = logFinal.split(',').first.replaceAll(RegExp(r'\b\d+\b'), '').trim();
+          if (ruaBusca.length < 3) ruaBusca = 'Avenida';
+          final urlBusca = Uri.parse('https://viacep.com.br/ws/$ufBusca/${Uri.encodeComponent(cidLimpa)}/${Uri.encodeComponent(ruaBusca)}/json/');
+          final rBusca = await http.get(urlBusca).timeout(const Duration(seconds: 5));
+          if (rBusca.statusCode == 200) {
+            final listaVia = jsonDecode(rBusca.body);
+            if (listaVia is List && listaVia.isNotEmpty && listaVia.first is Map) {
+              final item = listaVia.first as Map;
+              final cAchado = (item['cep'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+              if (cAchado.length == 8) {
+                cepFinal = cAchado;
+                if ((item['localidade'] ?? '').toString().trim().isNotEmpty) cidFinal = item['localidade'].toString().trim();
+                if ((item['uf'] ?? '').toString().trim().isNotEmpty) ufFinal = item['uf'].toString().trim().toUpperCase();
+                if (baiFinal.isEmpty && (item['bairro'] ?? '').toString().trim().isNotEmpty) baiFinal = item['bairro'].toString().trim();
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
       if (logFinal.isEmpty) logFinal = 'Centro';
       if (baiFinal.isEmpty) baiFinal = 'Centro';
-      if (cidFinal.isEmpty) cidFinal = 'Itapema';
+      if (cidFinal.isEmpty) cidFinal = 'Porto Belo';
       if (ufFinal.isEmpty) ufFinal = 'SC';
-      if (cepFinal.length != 8) cepFinal = '88220000';
+      if (cepFinal.length != 8) cepFinal = '88210000';
 
       String urlEndpoint = cfg.apiFiscalUrl.trim();
       if (ehNotaas && (urlEndpoint.isEmpty || urlEndpoint.contains('api.notaas.com.br'))) {

@@ -256,6 +256,7 @@ class DadosCliente {
   String administradora;
   String administradoraWhatsapp;
   String administradoraEmail;
+  String cep;
 
   DadosCliente({
     this.id,
@@ -273,13 +274,14 @@ class DadosCliente {
     this.administradora = '',
     this.administradoraWhatsapp = '',
     this.administradoraEmail = '',
+    this.cep = '',
   });
 
   String get complementoLimpo => complemento.replaceAll(_regCadExtra, '').trim();
 
   String get complementoComExtras {
     final base = complementoLimpo;
-    if (zelador.trim().isEmpty && zeladorWhatsapp.trim().isEmpty && administradora.trim().isEmpty && administradoraWhatsapp.trim().isEmpty && administradoraEmail.trim().isEmpty) {
+    if (zelador.trim().isEmpty && zeladorWhatsapp.trim().isEmpty && administradora.trim().isEmpty && administradoraWhatsapp.trim().isEmpty && administradoraEmail.trim().isEmpty && cep.trim().isEmpty) {
       return base;
     }
     final extra = jsonEncode({
@@ -288,6 +290,7 @@ class DadosCliente {
       'adm': administradora.trim(),
       'admw': administradoraWhatsapp.trim(),
       'adme': administradoraEmail.trim(),
+      'cep': cep.trim(),
     });
     return base.isEmpty ? '[CAD_EXTRA]$extra[/CAD_EXTRA]' : '$base\n[CAD_EXTRA]$extra[/CAD_EXTRA]';
   }
@@ -320,6 +323,7 @@ class DadosCliente {
     String adm = (m['administradora'] ?? '').toString();
     String admw = (m['administradora_whatsapp'] ?? '').toString();
     String adme = (m['administradora_email'] ?? '').toString();
+    String cepVal = (m['cep'] ?? '').toString();
 
     final match = _regCadExtra.firstMatch(compBruto);
     if (match != null) {
@@ -331,6 +335,7 @@ class DadosCliente {
           if (adm.isEmpty) adm = (dec['adm'] ?? '').toString();
           if (admw.isEmpty) admw = (dec['admw'] ?? '').toString();
           if (adme.isEmpty) adme = (dec['adme'] ?? '').toString();
+          if (cepVal.isEmpty) cepVal = (dec['cep'] ?? '').toString();
         }
       } catch (_) {}
     }
@@ -351,6 +356,7 @@ class DadosCliente {
       administradora: adm,
       administradoraWhatsapp: admw,
       administradoraEmail: adme,
+      cep: cepVal.isNotEmpty ? cepVal : (RegExp(r'\b\d{5}-?\d{3}\b').firstMatch('${m['endereco'] ?? ''} $compBruto')?.group(0) ?? ''),
     );
   }
 }

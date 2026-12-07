@@ -1986,6 +1986,254 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     );
   }
 
+  Future<void> _abrirEdicaoRapidaClienteNoFaturamento({
+    required Map<String, dynamic> servico,
+    required String cpfAtual,
+    required String foneAtual,
+    required String emailAtual,
+    required String cepAtual,
+    required String endAtual,
+    required String bairroAtual,
+    required String cidadeAtual,
+    required void Function(DadosCliente cliSalvo) onSalvo,
+  }) async {
+    final cliExist = _buscarClienteDoServico(servico);
+    final nomeC = TextEditingController(text: cliExist?.nome ?? (servico['cliente'] ?? '').toString());
+    final respC = TextEditingController(text: cliExist?.responsavel ?? '');
+    final foneC = TextEditingController(text: foneAtual.isNotEmpty ? foneAtual : (cliExist?.telefone ?? ''));
+    final docC = TextEditingController(text: cpfAtual.isNotEmpty ? cpfAtual : (cliExist?.documento ?? ''));
+    final emailC = TextEditingController(text: emailAtual.isNotEmpty ? emailAtual : (cliExist?.email ?? ''));
+    final cepC = TextEditingController(text: cepAtual.isNotEmpty ? cepAtual : (cliExist?.cep ?? ''));
+    final endC = TextEditingController(text: endAtual.isNotEmpty ? endAtual : (cliExist?.endereco ?? (servico['endereco'] ?? '').toString()));
+    final baiC = TextEditingController(text: bairroAtual.isNotEmpty ? bairroAtual : (cliExist?.bairro ?? ''));
+    final cidC = TextEditingController(text: cidadeAtual.isNotEmpty ? cidadeAtual : (cliExist?.cidade ?? ''));
+    final compC = TextEditingController(text: cliExist?.complementoLimpo ?? '');
+    final admC = TextEditingController(text: cliExist?.administradora ?? '');
+    final admwC = TextEditingController(text: cliExist?.administradoraWhatsapp ?? '');
+    final admeC = TextEditingController(text: cliExist?.administradoraEmail ?? '');
+    bool salvandoCli = false;
+    bool buscandoDoc = false;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (eCtx) => StatefulBuilder(
+        builder: (eCtx, setE) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corCianoEletrico, width: 1.5)),
+          title: Row(
+            children: [
+              const Icon(Icons.edit_note_rounded, color: corCianoEletrico, size: 22),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('Editar Cadastro do Cliente', style: TextStyle(color: corCianoEletrico, fontSize: 15, fontWeight: FontWeight.bold))),
+              IconButton(icon: const Icon(Icons.close, color: Colors.grey, size: 18), onPressed: () => Navigator.pop(eCtx)),
+            ],
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: nomeC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Nome do Condomínio / Cliente *', isDense: true)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: docC,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'CPF ou CNPJ *', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.amberAccent), foregroundColor: Colors.amberAccent, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
+                        icon: buscandoDoc
+                            ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.amberAccent))
+                            : const Icon(Icons.travel_explore, size: 15),
+                        label: const Text('Puxar CNPJ', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                        onPressed: buscandoDoc
+                            ? null
+                            : () async {
+                                final dLimpo = docC.text.replaceAll(RegExp(r'[^0-9]'), '');
+                                if (dLimpo.length != 14) {
+                                  ScaffoldMessenger.of(eCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Digite os 14 dígitos do CNPJ para buscar na Receita!')));
+                                  return;
+                                }
+                                setE(() => buscandoDoc = true);
+                                try {
+                                  final r = await http.get(Uri.parse('https://brasilapi.com.br/api/cnpj/v1/$dLimpo')).timeout(const Duration(seconds: 6));
+                                  if (r.statusCode == 200) {
+                                    final rec = jsonDecode(r.body);
+                                    if (rec is Map) {
+                                      setE(() {
+                                        final cepR = (rec['cep'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+                                        if (cepR.length == 8) cepC.text = cepR;
+                                        final logR = (rec['logradouro'] ?? '').toString().trim();
+                                        final numR = (rec['numero'] ?? '').toString().trim();
+                                        if (logR.isNotEmpty) endC.text = numR.isNotEmpty ? '$logR, $numR' : logR;
+                                        if ((rec['bairro'] ?? '').toString().trim().isNotEmpty) baiC.text = rec['bairro'].toString().trim();
+                                        if ((rec['municipio'] ?? '').toString().trim().isNotEmpty) {
+                                          final ufR = (rec['uf'] ?? 'SC').toString().trim();
+                                          cidC.text = '${rec['municipio'].toString().trim()} - $ufR';
+                                        }
+                                      });
+                                    }
+                                  }
+                                } catch (_) {}
+                                setE(() => buscandoDoc = false);
+                              },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: cepC,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'CEP (8 díg - Auto) *', isDense: true),
+                          onChanged: (v) async {
+                            final cLimpo = v.replaceAll(RegExp(r'[^0-9]'), '');
+                            if (cLimpo.length == 8) {
+                              try {
+                                final rVia = await http.get(Uri.parse('https://viacep.com.br/ws/$cLimpo/json/')).timeout(const Duration(seconds: 4));
+                                if (rVia.statusCode == 200) {
+                                  final dVia = jsonDecode(rVia.body);
+                                  if (dVia is Map && dVia['erro'] != true) {
+                                    setE(() {
+                                      if ((dVia['logradouro'] ?? '').toString().isNotEmpty) endC.text = dVia['logradouro'].toString();
+                                      if ((dVia['bairro'] ?? '').toString().isNotEmpty) baiC.text = dVia['bairro'].toString();
+                                      if ((dVia['localidade'] ?? '').toString().isNotEmpty) {
+                                        final ufV = (dVia['uf'] ?? 'SC').toString().trim();
+                                        cidC.text = '${dVia['localidade']} - $ufV';
+                                      }
+                                    });
+                                  }
+                                }
+                              } catch (_) {}
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: TextField(controller: endC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Rua e Número *', isDense: true)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: baiC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Bairro *', isDense: true))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: cidC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Cidade - UF *', isDense: true))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: foneC, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'WhatsApp Síndico / Cliente', isDense: true))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: emailC, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail Cliente', isDense: true))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(controller: admC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Administradora', isDense: true)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: admwC, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'WhatsApp Administradora', isDense: true))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: admeC, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail Administradora', isDense: true))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: salvandoCli ? null : () => Navigator.pop(eCtx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+              icon: salvandoCli
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.save_rounded, size: 16),
+              label: const Text('Salvar Cliente', style: TextStyle(fontWeight: FontWeight.bold)),
+              onPressed: salvandoCli
+                  ? null
+                  : () async {
+                      final nomeLimpo = nomeC.text.trim();
+                      if (nomeLimpo.isEmpty) return;
+                      setE(() => salvandoCli = true);
+                      final idFinal = cliExist?.id ?? DateTime.now().millisecondsSinceEpoch.toString();
+                      final novoCli = DadosCliente(
+                        id: idFinal,
+                        nome: nomeLimpo,
+                        responsavel: respC.text.trim(),
+                        telefone: foneC.text.trim(),
+                        zelador: cliExist?.zelador ?? '',
+                        zeladorWhatsapp: cliExist?.zeladorWhatsapp ?? '',
+                        administradora: admC.text.trim(),
+                        administradoraWhatsapp: admwC.text.trim(),
+                        administradoraEmail: admeC.text.trim(),
+                        documento: docC.text.trim(),
+                        email: emailC.text.trim(),
+                        endereco: endC.text.trim(),
+                        bairro: baiC.text.trim(),
+                        cidade: cidC.text.trim(),
+                        cep: cepC.text.trim(),
+                        complemento: compC.text.trim(),
+                      );
+
+                      final locais = await CacheOffline.carregarClientesLocal();
+                      locais.removeWhere((item) => (item.id != null && item.id == idFinal) || item.nome.trim().toLowerCase() == nomeLimpo.toLowerCase());
+                      locais.add(novoCli);
+                      locais.sort((a, b) => a.nome.trim().toLowerCase().compareTo(b.nome.trim().toLowerCase()));
+                      await CacheOffline.salvarClientesLocal(locais);
+                      if (mounted) setState(() => _clientesCadastrados = List.from(locais));
+
+                      try {
+                        final payload = {
+                          'nome': novoCli.nome,
+                          'responsavel': novoCli.responsavel,
+                          'telefone': novoCli.telefone,
+                          'cpf_cnpj': novoCli.documento,
+                          'email': novoCli.email,
+                          'endereco': novoCli.endereco,
+                          'bairro': novoCli.bairro,
+                          'cidade': novoCli.cidade,
+                          'complemento': novoCli.complementoComExtras,
+                        };
+                        if (cliExist?.id != null && !cliExist!.id!.startsWith('17')) {
+                          await supabase.from('clientes').update(payload).eq('id', cliExist.id!).timeout(const Duration(seconds: 6));
+                        } else {
+                          final bDb = await supabase.from('clientes').select('id').ilike('nome', nomeLimpo).maybeSingle().timeout(const Duration(seconds: 6));
+                          if (bDb != null && bDb['id'] != null) {
+                            await supabase.from('clientes').update(payload).eq('id', bDb['id']).timeout(const Duration(seconds: 6));
+                          } else {
+                            await supabase.from('clientes').insert(payload).timeout(const Duration(seconds: 6));
+                          }
+                        }
+                      } catch (_) {}
+
+                      servico['cliente'] = novoCli.nome;
+                      servico['telefone'] = novoCli.telefone;
+                      servico['endereco'] = novoCli.endereco;
+                      onSalvo(novoCli);
+                      if (eCtx.mounted) Navigator.pop(eCtx);
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _modalFaturarComCobranca(Map<String, dynamic> servico) async {
     final num qtdChk = servico['quantidade'] is num ? servico['quantidade'] : 1;
     final num valChk = servico['valor_unitario'] is num ? servico['valor_unitario'] : 0;
@@ -2040,10 +2288,15 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     DateTime vencAVista = hoje.add(const Duration(days: 7));
     DateTime primeiroVencBoleto = hoje.add(const Duration(days: 30));
 
+    final cliCadInit = _buscarClienteDoServico(servico);
     final notaCtrl = TextEditingController();
-    final cpfCtrl = TextEditingController(text: cpfInicial);
-    final emailCtrl = TextEditingController(text: emailInicial);
-    final foneCtrl = TextEditingController(text: (servico['telefone'] ?? '').toString());
+    final cpfCtrl = TextEditingController(text: cpfInicial.isNotEmpty ? cpfInicial : (cliCadInit?.documento ?? ''));
+    final emailCtrl = TextEditingController(text: emailInicial.isNotEmpty ? emailInicial : ((cliCadInit?.administradoraEmail ?? '').isNotEmpty ? cliCadInit!.administradoraEmail : (cliCadInit?.email ?? '')));
+    final foneCtrl = TextEditingController(text: (servico['telefone'] ?? '').toString().isNotEmpty ? (servico['telefone'] ?? '').toString() : (cliCadInit?.telefone ?? ''));
+    final cepTomadorCtrl = TextEditingController(text: cliCadInit?.cep ?? '');
+    final endTomadorCtrl = TextEditingController(text: (cliCadInit?.endereco ?? '').isNotEmpty ? cliCadInit!.endereco : (servico['endereco'] ?? '').toString());
+    final baiTomadorCtrl = TextEditingController(text: cliCadInit?.bairro ?? 'Centro');
+    final cidTomadorCtrl = TextEditingController(text: (cliCadInit?.cidade ?? '').isNotEmpty ? cliCadInit!.cidade : 'Porto Belo - SC');
     final valorTotalCtrl = TextEditingController(text: totalOriginal.toStringAsFixed(2));
     final entradaCtrl = TextEditingController(text: '0.00');
     final qtdParcelasCtrl = TextEditingController(text: '2');
@@ -2123,7 +2376,48 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text("Cliente: ${servico['cliente'] ?? ''}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: corCianoSuave)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text("Cliente: ${servico['cliente'] ?? ''}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: corCianoSuave)),
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: corCianoEletrico),
+                            foregroundColor: corCianoEletrico,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          ),
+                          icon: const Icon(Icons.edit_note_rounded, size: 16),
+                          label: const Text('Editar Cliente', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          onPressed: () => _abrirEdicaoRapidaClienteNoFaturamento(
+                            servico: servico,
+                            cpfAtual: cpfCtrl.text.trim(),
+                            foneAtual: foneCtrl.text.trim(),
+                            emailAtual: emailCtrl.text.trim(),
+                            cepAtual: cepTomadorCtrl.text.trim(),
+                            endAtual: endTomadorCtrl.text.trim(),
+                            bairroAtual: baiTomadorCtrl.text.trim(),
+                            cidadeAtual: cidTomadorCtrl.text.trim(),
+                            onSalvo: (cliSalvo) {
+                              setM(() {
+                                if (cliSalvo.documento.isNotEmpty) cpfCtrl.text = cliSalvo.documento;
+                                if (cliSalvo.telefone.isNotEmpty) foneCtrl.text = cliSalvo.telefone;
+                                if (cliSalvo.administradoraEmail.isNotEmpty) {
+                                  emailCtrl.text = cliSalvo.administradoraEmail;
+                                } else if (cliSalvo.email.isNotEmpty) {
+                                  emailCtrl.text = cliSalvo.email;
+                                }
+                                if (cliSalvo.cep.isNotEmpty) cepTomadorCtrl.text = cliSalvo.cep;
+                                if (cliSalvo.endereco.isNotEmpty) endTomadorCtrl.text = cliSalvo.endereco;
+                                if (cliSalvo.bairro.isNotEmpty) baiTomadorCtrl.text = cliSalvo.bairro;
+                                if (cliSalvo.cidade.isNotEmpty) cidTomadorCtrl.text = cliSalvo.cidade;
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -2147,6 +2441,48 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               isDense: true,
                             ),
                             onChanged: (_) => setM(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: cepTomadorCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'CEP do Cliente (8 díg) *', isDense: true),
+                            onChanged: (v) async {
+                              final cLimpo = v.replaceAll(RegExp(r'[^0-9]'), '');
+                              if (cLimpo.length == 8) {
+                                try {
+                                  final rVia = await http.get(Uri.parse('https://viacep.com.br/ws/$cLimpo/json/')).timeout(const Duration(seconds: 4));
+                                  if (rVia.statusCode == 200) {
+                                    final dVia = jsonDecode(rVia.body);
+                                    if (dVia is Map && dVia['erro'] != true) {
+                                      setM(() {
+                                        if ((dVia['logradouro'] ?? '').toString().isNotEmpty) endTomadorCtrl.text = dVia['logradouro'].toString();
+                                        if ((dVia['bairro'] ?? '').toString().isNotEmpty) baiTomadorCtrl.text = dVia['bairro'].toString();
+                                        if ((dVia['localidade'] ?? '').toString().isNotEmpty) {
+                                          final ufV = (dVia['uf'] ?? 'SC').toString().trim();
+                                          cidTomadorCtrl.text = '${dVia['localidade']} - $ufV';
+                                        }
+                                      });
+                                    }
+                                  }
+                                } catch (_) {}
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: cidTomadorCtrl,
+                            decoration: const InputDecoration(labelText: 'Cidade - UF do Cliente *', isDense: true),
                           ),
                         ),
                       ],

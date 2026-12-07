@@ -1,3 +1,4 @@
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -217,6 +218,7 @@ class _TelaClientesState extends State<TelaClientes> {
                       : null,
                 ),
                 _linhaDetalheLeitura('📧 E-mail da Administradora', c.administradoraEmail, corValor: Colors.lightBlueAccent),
+                _linhaDetalheLeitura('📮 CEP', c.cep),
                 _linhaDetalheLeitura('✉️ E-mail', c.email),
                 _linhaDetalheLeitura('📍 Endereço Completo', c.enderecoCompleto),
                 const SizedBox(height: 10),
@@ -281,6 +283,7 @@ class _TelaClientesState extends State<TelaClientes> {
     final e = TextEditingController(text: ed?.endereco ?? '');
     final b = TextEditingController(text: ed?.bairro ?? '');
     final c = TextEditingController(text: ed?.cidade ?? '');
+    final cepC = TextEditingController(text: ed?.cep ?? '');
     final comp = TextEditingController(text: ed?.complementoLimpo ?? '');
     bool salvandoInterno = false;
 
@@ -340,7 +343,44 @@ class _TelaClientesState extends State<TelaClientes> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  TextField(controller: e, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Rua e Número', isDense: true)),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: cepC,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'CEP (Busca Auto)', isDense: true),
+                          onChanged: (v) async {
+                            final cLimpo = v.replaceAll(RegExp(r'[^0-9]'), '');
+                            if (cLimpo.length == 8) {
+                              try {
+                                final rVia = await http.get(Uri.parse('https://viacep.com.br/ws/$cLimpo/json/')).timeout(const Duration(seconds: 4));
+                                if (rVia.statusCode == 200) {
+                                  final dVia = jsonDecode(rVia.body);
+                                  if (dVia is Map && dVia['erro'] != true) {
+                                    setM(() {
+                                      if ((dVia['logradouro'] ?? '').toString().isNotEmpty && e.text.trim().isEmpty) e.text = dVia['logradouro'].toString();
+                                      if ((dVia['bairro'] ?? '').toString().isNotEmpty) b.text = dVia['bairro'].toString();
+                                      if ((dVia['localidade'] ?? '').toString().isNotEmpty) {
+                                        final ufV = (dVia['uf'] ?? '').toString().trim();
+                                        c.text = ufV.isNotEmpty ? '${dVia['localidade']} - $ufV' : dVia['localidade'].toString();
+                                      }
+                                    });
+                                  }
+                                }
+                              } catch (_) {}
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: TextField(controller: e, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Rua e Número', isDense: true)),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -384,6 +424,7 @@ class _TelaClientesState extends State<TelaClientes> {
                         endereco: e.text.trim(),
                         bairro: b.text.trim(),
                         cidade: c.text.trim(),
+                        cep: cepC.text.trim(),
                         complemento: comp.text.trim(),
                       );
 

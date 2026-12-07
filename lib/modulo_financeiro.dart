@@ -160,7 +160,7 @@ class CobrancaHelper {
     required int intervaloDias,
   }) {
     final int qtd = qtdParcelas < 1 ? 1 : qtdParcelas;
-    final int intervalo = intervaloDias < 1 ? 1 : (intervaloDias > 30 ? 30 : intervaloDias);
+    final int intervalo = intervaloDias < 1 ? 1 : (intervaloDias > 90 ? 90 : intervaloDias);
     final fmt = DateFormat('dd/MM/yyyy');
 
     final double baseCentavos = ((valorAParcelar * 100) / qtd).floorToDouble() / 100.0;
@@ -1037,8 +1037,11 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final double valorTotalOriginal = (qtdOrig * unitOrig).toDouble();
     final String numOSOriginal = _extrairNumeroOS(servico);
     final List<ItemServico> itens = _converterDescricaoEmItens(descBruta, valorTotalOriginal);
-    String situacaoFaturamento = (servico['status'] ?? 'Emitir NF').toString().trim();
-    if (situacaoFaturamento != 'Emitir NF' &&
+    final String statusAtualBruto = (servico['status'] ?? 'Emitir NF').toString().trim();
+    final bool estavaEmReceber = statusAtualBruto.startsWith('A Receber');
+    String situacaoFaturamento = statusAtualBruto;
+    if (!estavaEmReceber &&
+        situacaoFaturamento != 'Emitir NF' &&
         situacaoFaturamento != 'Emitir Recibo' &&
         situacaoFaturamento != 'Aguardando Parcela' &&
         !situacaoFaturamento.startsWith('Faturado')) {
@@ -1091,6 +1094,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               var novaDescricao = _formatarItensEmDescricao(itens);
                               if (numOSOriginal.isNotEmpty && !novaDescricao.contains(numOSOriginal)) { novaDescricao = '[OS #$numOSOriginal] $novaDescricao'; }
                               if (planoExistente != null) {
+                                if ((planoExistente.valorTotal - totalAtualizado).abs() > 0.01 && totalAtualizado > 0) {
+                                  planoExistente.valorTotal = totalAtualizado;
+                                }
                                 novaDescricao = CobrancaHelper.injetarPlano(novaDescricao, planoExistente);
                               }
                               final bool ehFaturado = situacaoFaturamento.startsWith('Faturado');
@@ -1145,8 +1151,10 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
-                              items: const [
-                                DropdownMenuItem(value: 'Emitir NF', child: Text('📄 Emitir NF (Nota Fiscal)', style: TextStyle(color: Colors.amberAccent, fontSize: 13, fontWeight: FontWeight.bold))),
+                              items: [
+                                if (estavaEmReceber)
+                                  DropdownMenuItem(value: statusAtualBruto, child: Text('📆 Manter em A Receber ($statusAtualBruto)', style: const TextStyle(color: Colors.orangeAccent, fontSize: 13, fontWeight: FontWeight.bold))),
+                                const DropdownMenuItem(value: 'Emitir NF', child: Text('📄 Emitir NF (Nota Fiscal)', style: TextStyle(color: Colors.amberAccent, fontSize: 13, fontWeight: FontWeight.bold))),
                                 DropdownMenuItem(value: 'Emitir Recibo', child: Text('🧾 Emitir Recibo de Pagamento', style: TextStyle(color: corCianoEletrico, fontSize: 13, fontWeight: FontWeight.bold))),
                                 DropdownMenuItem(value: 'Aguardando Parcela', child: Text('⏳ Aguardando Parcela / Pagamento', style: TextStyle(color: Colors.orangeAccent, fontSize: 13, fontWeight: FontWeight.bold))),
                                 DropdownMenuItem(value: 'Faturado', child: Text('✅ Quitado / Faturado', style: TextStyle(color: corVerdeWhats, fontSize: 13, fontWeight: FontWeight.bold))),
@@ -1337,7 +1345,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           final double vAParcelar = (vTotal - vEntrada) > 0 ? (vTotal - vEntrada) : 0.0;
           final int qtdP = int.tryParse(qtdParcelasCtrl.text.trim()) ?? 2;
           final int intervaloP = int.tryParse(intervaloDiasCtrl.text.trim()) ?? 30;
-          final bool intervaloValido = intervaloP >= 1 && intervaloP <= 30;
+          final bool intervaloValido = intervaloP >= 1 && intervaloP <= 90;
 
           final List<ParcelaCobranca> previewParcelas = (formaPagamento == 'Boleto Parcelado' && vAParcelar > 0 && qtdP >= 1 && intervaloValido)
               ? CobrancaHelper.gerarParcelas(
@@ -1685,7 +1693,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 5,
-                        children: [7, 15, 21, 28, 30].map((d) => ChoiceChip(
+                        children: [15, 28, 30, 45, 60].map((d) => ChoiceChip(
                           label: Text('${d}d', style: const TextStyle(fontSize: 10)),
                           selected: intervaloP == d,
                           selectedColor: Colors.orangeAccent,
@@ -1828,7 +1836,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         }
                         if (formaPagamento == 'Boleto Parcelado' && (!intervaloValido || qtdP < 1 || vAParcelar <= 0)) {
                           ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(backgroundColor: Colors.redAccent, content: Text('⚠️ Confira valor, quantidade de parcelas e intervalo (máx 30 dias)!')),
+                            const SnackBar(backgroundColor: Colors.redAccent, content: Text('⚠️ Confira valor, quantidade de parcelas e intervalo de dias!')),
                           );
                           return;
                         }
@@ -2210,6 +2218,75 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         ],
       ),
     );
+  }
+
+  Future<void> _reverterReceberParaAFaturar(Map<String, dynamic> servico) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: corCardFundo,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Colors.amberAccent)),
+        title: const Row(
+          children: [
+            Icon(Icons.undo_rounded, color: Colors.amberAccent, size: 22),
+            SizedBox(width: 8),
+            Expanded(child: Text('Reverter para A Faturar?', style: TextStyle(color: Colors.amberAccent, fontSize: 16, fontWeight: FontWeight.bold))),
+          ],
+        ),
+        content: Text(
+          'Deseja cancelar o parcelamento / faturamento de "${servico['cliente']}" e retornar este item para a lista A FATURAR?',
+          style: const TextStyle(color: corTextoClaro, fontSize: 13),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.amberAccent, foregroundColor: Colors.black),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sim, Reverter'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true) return;
+
+    try {
+      final descLimpa = CobrancaHelper.descricaoLimpa((servico['descricao'] ?? '').toString());
+      final numOS = _extrairNumeroOS(servico);
+      final bool isOS = servico['id'].toString().startsWith('os_');
+
+      if (isOS) {
+        await ServicoOS.atualizarCicloOS(
+          id: servico['id_os_origem'] ?? servico['id'].toString().replaceFirst('os_', ''),
+          numeroOS: numOS,
+          novoStatus: CicloOSStatus.aguardandoFaturamento,
+          visualizadoPeloTecnico: false,
+        );
+      } else {
+        final dynamic idReal = int.tryParse(servico['id'].toString()) ?? servico['id'];
+        await supabase.from('servicos').update({
+          'status': 'Pendente',
+          'descricao': descLimpa,
+          'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
+        }).eq('id', idReal).timeout(const Duration(seconds: 15));
+      }
+
+      await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarServico(
+        id: servico['id'],
+        numeroOS: numOS,
+        dados: {'status': 'Pendente', 'descricao': descLimpa},
+      );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          backgroundColor: Colors.amber,
+          content: Text('↩️ Parcelamento cancelado e item retornado para A Faturar!'),
+          duration: Duration(seconds: 2),
+        ));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao reverter: $e')));
+    }
   }
 
   Future<void> _alternarStatusFaturado(Map<String, dynamic> servico) async {
@@ -3028,7 +3105,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                 scrollDirection: Axis.horizontal,
                                                 child: Row(
                                                   children: [
-                                                    if (!fat && !emReceber) ...[
+                                                    if (!fat) ...[
                                                       if (podeVerValores) OutlinedButton.icon(
                                                         style: OutlinedButton.styleFrom(
                                                           side: const BorderSide(color: Colors.amberAccent, width: 1),
@@ -3042,6 +3119,21 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                         onPressed: () => _modalGerenciarItensDoServico(s),
                                                       ),
                                                       const SizedBox(width: 4),
+                                                      if (emReceber) ...[
+                                                        OutlinedButton.icon(
+                                                          style: OutlinedButton.styleFrom(
+                                                            side: const BorderSide(color: Colors.amberAccent, width: 1),
+                                                            foregroundColor: Colors.amberAccent,
+                                                            visualDensity: VisualDensity.compact,
+                                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                          ),
+                                                          icon: const Icon(Icons.undo, size: 13),
+                                                          label: const Text('Reverter', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                                                          onPressed: () => _reverterReceberParaAFaturar(s),
+                                                        ),
+                                                        const SizedBox(width: 4),
+                                                      ],
                                                       OutlinedButton.icon(
                                                         style: OutlinedButton.styleFrom(
                                                           side: const BorderSide(color: Colors.orangeAccent, width: 1),

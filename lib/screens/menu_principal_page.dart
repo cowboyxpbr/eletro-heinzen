@@ -69,6 +69,15 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
     _verificarAtualizacaoApp();
   }
 
+  Future<void> _verificarAtualizacaoApp() async {
+    try {
+      final info = await ServicoAtualizadorApp.verificarAtualizacao();
+      if (mounted && info.temAtualizacao) {
+        setState(() => _infoAtualizacao = info);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _renovarPushOneSignal() async {
     try {
       final uLimpo = widget.usuarioLogado.usuario.trim().toLowerCase().replaceAll('@', '');

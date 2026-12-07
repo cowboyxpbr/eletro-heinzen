@@ -36,11 +36,14 @@ class ServicoAtualizadorApp {
     }
 
     try {
-      final uri = Uri.parse('https://api.github.com/repos/cowboyxpbr/eletro-heinzen/releases/latest');
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final uri = Uri.parse('https://api.github.com/repos/cowboyxpbr/eletro-heinzen/releases/latest?t=$ts');
       final resp = await http.get(uri, headers: {
         'Accept': 'application/vnd.github.v3+json',
         'User-Agent': 'EletroHeinzen-App',
-      }).timeout(const Duration(seconds: 5));
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+      }).timeout(const Duration(seconds: 6));
 
       if (resp.statusCode == 200) {
         final Map<String, dynamic> data = jsonDecode(resp.body);

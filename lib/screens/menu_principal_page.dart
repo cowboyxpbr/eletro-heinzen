@@ -48,7 +48,7 @@ class TelaMenuPrincipal extends StatefulWidget {
   State<TelaMenuPrincipal> createState() => _TelaMenuPrincipalState();
 }
 
-class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
+class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindingObserver {
   int _pendentesOffline = 0;
   InfoAtualizacaoApp? _infoAtualizacao;
   final Stream<List<Map<String, dynamic>>> _streamOSMenu = ServicoLicencaBugs.streamTabelaSegura('ordens_servico');
@@ -56,6 +56,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
   int _ultimoQtdFaturar = 0;
   StreamSubscription? _vigilanteSessaoSub;
   Timer? _timerAlarmeGlobal;
+  Timer? _timerCheckAtualizacao;
   final Set<String> _alarmesJaTocados = {};
 
   @override
@@ -67,6 +68,16 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
     _renovarPushOneSignal();
     _iniciarRelogioAlarmesNotas();
     _verificarAtualizacaoApp();
+    WidgetsBinding.instance.addObserver(this);
+    _timerCheckAtualizacao = Timer.periodic(const Duration(seconds: 60), (_) => _verificarAtualizacaoApp());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _verificarAtualizacaoApp();
+      _sincronizar();
+    }
   }
 
   Future<void> _verificarAtualizacaoApp() async {
@@ -87,6 +98,8 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
 
   void _iniciarRelogioAlarmesNotas() {
     _timerAlarmeGlobal?.cancel();
+    _timerCheckAtualizacao?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _timerAlarmeGlobal = Timer.periodic(const Duration(seconds: 5), (_) async {
       if (!mounted) return;
       try {
@@ -172,29 +185,36 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
   void dispose() {
     _vigilanteSessaoSub?.cancel();
     _timerAlarmeGlobal?.cancel();
+    _timerCheckAtualizacao?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   void _iniciarVigilanteSessao() {
-    if (widget.usuarioLogado.usuario.trim().toLowerCase() == 'admin') return;
-
     try {
       _vigilanteSessaoSub = ServicoLicencaBugs.streamTabelaSegura('usuarios').listen((lista) async {
         if (lista.isEmpty) return;
 
-        final meuLogin = widget.usuarioLogado.usuario.trim().toLowerCase();
+        final meuLogin = widget.usuarioLogado.usuario.trim().toLowerCase().replaceAll('@', '');
         final meuUsuarioBanco = lista.where((u) {
-          final uNome = (u['usuario'] ?? '').toString().trim().toLowerCase();
+          final uNome = (u['usuario'] ?? '').toString().trim().toLowerCase().replaceAll('@', '');
           return uNome == meuLogin;
         }).firstOrNull;
 
+        // Se for o login master admin fixo e nao existir linha no banco, nao desloga
+        if (meuUsuarioBanco == null && meuLogin == 'admin') return;
+
         final bool foiExcluido = meuUsuarioBanco == null;
+        final String senhaBanco = (meuUsuarioBanco?['senha'] ?? '').toString().trim();
         final bool senhaAlterada = meuUsuarioBanco != null &&
-            meuUsuarioBanco['senha'].toString().trim() != widget.usuarioLogado.senha.trim();
+            senhaBanco.isNotEmpty &&
+            senhaBanco != widget.usuarioLogado.senha.trim();
 
         if (foiExcluido || senhaAlterada) {
           _vigilanteSessaoSub?.cancel();
           _timerAlarmeGlobal?.cancel();
+    _timerCheckAtualizacao?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
           await CacheOffline.excluirUsuarioLocal(widget.usuarioLogado.usuario);
           await CacheOffline.encerrarSessao();
 
@@ -211,10 +231,46 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                 content: Text(
                   foiExcluido
                       ? '🚫 Seu acesso foi revogado pelo Administrador.'
-                      : '⚠️ Sua senha foi alterada pelo Administrador. Faça login novamente.',
+                      : '🔒 Sua senha foi alterada pelo Administrador. Faça login com a nova senha.',
                 ),
               ),
             );
+          }
+          return;
+        }
+
+        // ============================================================
+        // ⚡ SINCRONIZAÇÃO AO VIVO DE PERMISSÕES E CARGO (WEB <-> APP)
+        // ============================================================
+        if (meuUsuarioBanco != null) {
+          final uAtualizado = UsuarioApp.fromMap(meuUsuarioBanco);
+          bool alterouPermissao = false;
+
+          if (widget.usuarioLogado.cargo != uAtualizado.cargo) {
+            widget.usuarioLogado.cargo = uAtualizado.cargo;
+            alterouPermissao = true;
+          }
+          if (widget.usuarioLogado.podeVerValores != uAtualizado.podeVerValores) {
+            widget.usuarioLogado.podeVerValores = uAtualizado.podeVerValores;
+            alterouPermissao = true;
+          }
+          if (widget.usuarioLogado.podeEmitirNfBoleto != uAtualizado.podeEmitirNfBoleto) {
+            widget.usuarioLogado.podeEmitirNfBoleto = uAtualizado.podeEmitirNfBoleto;
+            alterouPermissao = true;
+          }
+          if (widget.usuarioLogado.podeConfigurarCertificadoApi != uAtualizado.podeConfigurarCertificadoApi) {
+            widget.usuarioLogado.podeConfigurarCertificadoApi = uAtualizado.podeConfigurarCertificadoApi;
+            alterouPermissao = true;
+          }
+          if (widget.usuarioLogado.podeGerirUsuarios != uAtualizado.podeGerirUsuarios) {
+            widget.usuarioLogado.podeGerirUsuarios = uAtualizado.podeGerirUsuarios;
+            alterouPermissao = true;
+          }
+
+          if (alterouPermissao) {
+            await CacheOffline.salvarSessao(widget.usuarioLogado, true);
+            await CacheOffline.salvarUsuarioLocal(widget.usuarioLogado);
+            if (mounted) setState(() {});
           }
         }
       });
@@ -803,6 +859,8 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
         try {
           _vigilanteSessaoSub?.cancel();
           _timerAlarmeGlobal?.cancel();
+    _timerCheckAtualizacao?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
         } catch (_) {}
         await CacheOffline.encerrarSessao();
         if (mounted) {

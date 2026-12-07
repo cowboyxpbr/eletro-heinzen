@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Baixar o código do repositório
@@ -96,8 +98,8 @@ jobs:
         run: |
           echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
 
-          # Permissoes de notificacao do Android
-          sed -i '/<application/i \    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.VIBRATE"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>' android/app/src/main/AndroidManifest.xml
+          # Permissoes de notificacao e de instalacao de atualizacao do Android
+          sed -i '/<application/i \    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.VIBRATE"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>' android/app/src/main/AndroidManifest.xml
 
           if [ -f "android/settings.gradle.kts" ]; then
             sed -i '/repositories {/a \        maven("https://maven-central.storage-download.googleapis.com/maven2/")' android/settings.gradle.kts
@@ -120,10 +122,10 @@ jobs:
         run: |
           dart run flutter_launcher_icons
 
-      - name: 5. Compilar e Assinar APK Oficial (Sem Conflito)
+      - name: 5. Compilar e Assinar APK Oficial
         run: |
           mkdir -p apks_prontos
-          flutter build apk --release --build-number=100${{ github.run_number }}
+          flutter build apk --release --build-number=100${{ github.run_number }} --dart-define=APP_BUILD_NUMBER=${{ github.run_number }}
           APK_BASE="build/app/outputs/flutter-apk/app-release.apk"
           APKSIGNER=$(find $ANDROID_SDK_ROOT/build-tools -name apksigner | sort -V | tail -n 1)
           $APKSIGNER sign --ks chave_assinatura.keystore --ks-pass "pass:android" --ks-key-alias "androiddebugkey" --key-pass "pass:android" --out apks_prontos/Eletro-Heinzen-v${{ github.run_number }}.apk "$APK_BASE"
@@ -132,14 +134,26 @@ jobs:
         run: |
           flutter build web --release
 
-      - name: 7. Disponibilizar APK Oficial para Download
+      - name: 7. Disponibilizar APK nos Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: app-eletro-heinzen-v${{ github.run_number }}
           path: apks_prontos/*.apk
 
-      - name: 8. Disponibilizar Painel Web para Escritório
+      - name: 8. Disponibilizar Painel Web nos Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: painel-web-eletro-heinzen-v${{ github.run_number }}
           path: build/web
+
+      - name: 9. Publicar Release Oficial no GitHub (Link Direto p/ Celular)
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/heads/main')
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Eletro Heinzen v${{ github.run_number }}
+          files: apks_prontos/*.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

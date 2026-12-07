@@ -1,3 +1,4 @@
+import '../servico_atualizador.dart';
 import 'config_fiscal_page.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -49,6 +50,7 @@ class TelaMenuPrincipal extends StatefulWidget {
 
 class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
   int _pendentesOffline = 0;
+  InfoAtualizacaoApp? _infoAtualizacao;
   final Stream<List<Map<String, dynamic>>> _streamOSMenu = ServicoLicencaBugs.streamTabelaSegura('ordens_servico');
   final Stream<List<Map<String, dynamic>>> _streamServicosMenu = ServicoLicencaBugs.streamTabelaSegura('servicos');
   int _ultimoQtdFaturar = 0;
@@ -64,6 +66,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
     _verificarLicenca();
     _renovarPushOneSignal();
     _iniciarRelogioAlarmesNotas();
+    _verificarAtualizacaoApp();
   }
 
   Future<void> _renovarPushOneSignal() async {
@@ -1127,6 +1130,39 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> {
                         ],
                       ),
                     ),
+                    if (_infoAtualizacao != null && _infoAtualizacao!.temAtualizacao)
+                      Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0x3300D4FF),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: corCianoEletrico, width: 1.4),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.system_update_rounded, color: corCianoEletrico, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Nova versão oficial disponível (${_infoAtualizacao!.nomeVersao})!',
+                                style: const TextStyle(color: corCianoSuave, fontSize: 11.5, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: corVerdeWhats,
+                                foregroundColor: Colors.white,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              ),
+                              icon: const Icon(Icons.download_rounded, size: 14),
+                              label: const Text('ATUALIZAR', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                              onPressed: () => ServicoAtualizadorApp.exibirModalAtualizacao(context, _infoAtualizacao!),
+                            ),
+                          ],
+                        ),
+                      ),
                     if (_pendentesOffline > 0)
                       Container(
                         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),

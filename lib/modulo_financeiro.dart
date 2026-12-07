@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'servico_fiscal_bancario.dart';
 import 'servico_arquivo.dart';
 import 'package:flutter/foundation.dart';
@@ -70,6 +71,9 @@ class PlanoCobranca {
   double valorEntrada;
   String cpfCnpj;
   String emailCliente;
+  String notaIdApi;
+  String notaPdfUrl;
+  String notaXmlUrl;
   List<ParcelaCobranca> parcelas;
 
   PlanoCobranca({
@@ -80,6 +84,9 @@ class PlanoCobranca {
     this.valorEntrada = 0.0,
     this.cpfCnpj = '',
     this.emailCliente = '',
+    this.notaIdApi = '',
+    this.notaPdfUrl = '',
+    this.notaXmlUrl = '',
     required this.parcelas,
   });
 
@@ -96,6 +103,9 @@ class PlanoCobranca {
         'valor_entrada': valorEntrada,
         'cpf_cnpj': cpfCnpj,
         'email_cliente': emailCliente,
+        'nota_id_api': notaIdApi,
+        'nota_pdf_url': notaPdfUrl,
+        'nota_xml_url': notaXmlUrl,
         'parcelas': parcelas.map((p) => p.toMap()).toList(),
       };
 
@@ -107,6 +117,9 @@ class PlanoCobranca {
         valorEntrada: (m['valor_entrada'] is num) ? (m['valor_entrada'] as num).toDouble() : 0.0,
         cpfCnpj: (m['cpf_cnpj'] ?? '').toString(),
         emailCliente: (m['email_cliente'] ?? '').toString(),
+        notaIdApi: (m['nota_id_api'] ?? '').toString(),
+        notaPdfUrl: (m['nota_pdf_url'] ?? '').toString(),
+        notaXmlUrl: (m['nota_xml_url'] ?? '').toString(),
         parcelas: (m['parcelas'] is List)
             ? (m['parcelas'] as List).map((e) => ParcelaCobranca.fromMap(Map<String, dynamic>.from(e))).toList()
             : [],
@@ -225,7 +238,11 @@ class CobrancaHelper {
   }) {
     final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
     final descBruta = descricaoLimpa((servico['descricao'] ?? '').toString());
-    final itensFormatados = descBruta.replaceAll(' | ', '; ');
+    final descSemTags = descBruta
+        .replaceAll(RegExp(r'\[(?:RUA EXECUTADO|OFICINA|BANCADA|Obs\.|DEVOLVIDO|ORÇAMENTO|ORCAMENTO|RETORNO)[^\]]*\]:?\s*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .trim();
+    final itensFormatados = descSemTags.replaceAll(' | ', '; ');
 
     final sb = StringBuffer();
     sb.writeln('SERVICOS PRESTADOS: $itensFormatados.');
@@ -392,6 +409,256 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         await launchUrl(url);
       }
     } catch (_) {}
+  }
+
+  Future<void> _abrirCentralEnvioDownloadNFSe({
+    required Map<String, dynamic> servico,
+    required String numeroNota,
+    required String pdfUrl,
+    required String xmlUrl,
+    Uint8List? pdfBytesCache,
+    Uint8List? xmlBytesCache,
+    PlanoCobranca? plano,
+  }) async {
+    final cliCad = _buscarClienteDoServico(servico);
+    final String cliNome = (servico['cliente'] ?? 'Cliente').toString().trim();
+    final String numOS = _extrairNumeroOS(servico);
+    final String emailAdm = (cliCad?.administradoraEmail ?? '').trim();
+    final String emailCli = (cliCad?.email ?? '').trim().isNotEmpty
+        ? cliCad!.email.trim()
+        : (plano?.emailCliente ?? servico['email'] ?? '').toString().trim();
+    final String whatsAdm = (cliCad?.administradoraWhatsapp ?? '').trim();
+    final String whatsCli = (cliCad?.telefone ?? '').trim().isNotEmpty
+        ? cliCad!.telefone.trim()
+        : (servico['telefone'] ?? '').toString().trim();
+
+    final emailCtrl = TextEditingController(text: emailAdm.isNotEmpty ? emailAdm : emailCli);
+    final whatsCtrl = TextEditingController(text: whatsAdm.isNotEmpty ? whatsAdm : whatsCli);
+
+    Uint8List? pdfEmMem = pdfBytesCache;
+    Uint8List? xmlEmMem = xmlBytesCache;
+    bool carregandoArq = false;
+
+    Future<Uint8List?> obterPdf() async {
+      if (pdfEmMem != null && pdfEmMem!.isNotEmpty) return pdfEmMem;
+      if (pdfUrl.trim().isEmpty) return null;
+      final cfg = await ServicoFiscalBancario.carregarConfig();
+      pdfEmMem = await ServicoFiscalBancario.baixarArquivoNotaas(cfg, pdfUrl);
+      return pdfEmMem;
+    }
+
+    Future<Uint8List?> obterXml() async {
+      if (xmlEmMem != null && xmlEmMem!.isNotEmpty) return xmlEmMem;
+      if (xmlUrl.trim().isEmpty) return null;
+      final cfg = await ServicoFiscalBancario.carregarConfig();
+      xmlEmMem = await ServicoFiscalBancario.baixarArquivoNotaas(cfg, xmlUrl);
+      return xmlEmMem;
+    }
+
+    final nomeBase = CobrancaHelper.sanitizarNomeArquivo(cliNome);
+    final nfLimpa = CobrancaHelper.sanitizarNomeArquivo(numeroNota.isNotEmpty ? numeroNota : 'NF');
+    final osLimpa = numOS.isNotEmpty ? '_${CobrancaHelper.sanitizarNomeArquivo(numOS)}' : '';
+    final nomeArqPdf = 'DANFSE_NF_${nfLimpa}_${nomeBase}$osLimpa.pdf';
+    final nomeArqXml = 'XML_NF_${nfLimpa}_${nomeBase}$osLimpa.xml';
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setN) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corVerdeWhats, width: 1.5)),
+          title: Row(
+            children: [
+              const Icon(Icons.verified_rounded, color: corVerdeWhats, size: 22),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Central da NFS-e Nº $numeroNota', style: const TextStyle(color: corVerdeWhats, fontSize: 15, fontWeight: FontWeight.bold))),
+              IconButton(icon: const Icon(Icons.close, color: Colors.grey, size: 18), onPressed: () => Navigator.pop(dCtx)),
+            ],
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Condomínio: $cliNome', style: const TextStyle(color: corTextoClaro, fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  if (numOS.isNotEmpty) Text('Referência: #$numOS', style: const TextStyle(color: Colors.orangeAccent, fontSize: 11.5, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  if (carregandoArq)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: LinearProgressIndicator(color: corCianoEletrico),
+                    ),
+                  // BOTOES DE DOWNLOAD (PDF DANFSe E XML)
+                  const Text('1. BAIXAR ARQUIVOS OFICIAIS DO GOVERNO:', style: TextStyle(color: corCianoEletrico, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.amberAccent), foregroundColor: Colors.amberAccent, padding: const EdgeInsets.symmetric(vertical: 10)),
+                          icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                          label: const Text('DANFSe (PDF)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          onPressed: carregandoArq ? null : () async {
+                            setN(() => carregandoArq = true);
+                            final b = await obterPdf();
+                            setN(() => carregandoArq = false);
+                            if (b != null && b.isNotEmpty) {
+                              await ServicoArquivoUniversal.compartilharOuBaixarPdf(b, nomeArqPdf, 'DANFSe NFS-e Nº $numeroNota - $cliNome');
+                            } else if (dCtx.mounted) {
+                              ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ PDF ainda em processamento ou indisponível.')));
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(side: const BorderSide(color: corCianoEletrico), foregroundColor: corCianoEletrico, padding: const EdgeInsets.symmetric(vertical: 10)),
+                          icon: const Icon(Icons.code_rounded, size: 17),
+                          label: const Text('XML Oficial', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          onPressed: carregandoArq ? null : () async {
+                            setN(() => carregandoArq = true);
+                            final x = await obterXml();
+                            setN(() => carregandoArq = false);
+                            if (x != null && x.isNotEmpty) {
+                              await ServicoArquivoUniversal.compartilharOuBaixarArquivo(x, nomeArqXml, 'application/xml', 'XML NFS-e Nº $numeroNota - $cliNome');
+                            } else if (dCtx.mounted) {
+                              ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ XML indisponível para esta nota.')));
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // ENVIO POR WHATSAPP
+                  const Text('2. ENVIAR PARA WHATSAPP (ADM / SÍNDICO):', style: TextStyle(color: corVerdeWhats, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                  if (whatsAdm.isNotEmpty || whatsCli.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        if (whatsAdm.isNotEmpty)
+                          ActionChip(
+                            label: Text('🏢 Adm: $whatsAdm', style: const TextStyle(fontSize: 10)),
+                            onPressed: () => setN(() => whatsCtrl.text = whatsAdm),
+                          ),
+                        if (whatsCli.isNotEmpty)
+                          ActionChip(
+                            label: Text('👔 Síndico: $whatsCli', style: const TextStyle(fontSize: 10)),
+                            onPressed: () => setN(() => whatsCtrl.text = whatsCli),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: whatsCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'WhatsApp Destino', isDense: true))),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+                        icon: const Icon(Icons.chat, size: 16),
+                        label: const Text('Enviar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                        onPressed: carregandoArq ? null : () async {
+                          final textoZap = 'Olá! Segue a Nota Fiscal de Serviço (NFS-e Nº $numeroNota) da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' ($numOS)' : ''}.';
+                          if (kIsWeb) {
+                            setN(() => carregandoArq = true);
+                            final b = await obterPdf();
+                            setN(() => carregandoArq = false);
+                            if (b != null && b.isNotEmpty) {
+                              await ServicoArquivoUniversal.compartilharOuBaixarPdf(b, nomeArqPdf, textoZap);
+                            }
+                            final dig = whatsCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+                            if (dig.isNotEmpty) {
+                              final fone = dig.startsWith('55') ? dig : '55$dig';
+                              await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
+                            }
+                          } else {
+                            setN(() => carregandoArq = true);
+                            final b = await obterPdf();
+                            setN(() => carregandoArq = false);
+                            if (b != null && b.isNotEmpty) {
+                              await ServicoArquivoUniversal.compartilharOuBaixarPdf(b, nomeArqPdf, textoZap);
+                            } else {
+                              final dig = whatsCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+                              if (dig.isNotEmpty) {
+                                final fone = dig.startsWith('55') ? dig : '55$dig';
+                                await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
+                              }
+                            }
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // ENVIO POR E-MAIL
+                  const Text('3. ENVIAR POR E-MAIL (ADM / CLIENTE):', style: TextStyle(color: Colors.lightBlueAccent, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                  if (emailAdm.isNotEmpty || emailCli.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        if (emailAdm.isNotEmpty)
+                          ActionChip(
+                            label: Text('🏢 Adm: $emailAdm', style: const TextStyle(fontSize: 10)),
+                            onPressed: () => setN(() => emailCtrl.text = emailAdm),
+                          ),
+                        if (emailCli.isNotEmpty)
+                          ActionChip(
+                            label: Text('✉️ Cliente: $emailCli', style: const TextStyle(fontSize: 10)),
+                            onPressed: () => setN(() => emailCtrl.text = emailCli),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail Destino', isDense: true))),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black),
+                        icon: const Icon(Icons.email_outlined, size: 16),
+                        label: const Text('Enviar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                        onPressed: carregandoArq ? null : () async {
+                          final assunto = 'Nota Fiscal NFS-e Nº $numeroNota - $cliNome - Eletro Heinzen';
+                          final corpo = 'Prezados,\n\nSegue a Nota Fiscal de Serviço Eletrônica (NFS-e Nº $numeroNota) referente aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. $numOS)' : ''}.\n\nAtenciosamente,\nEletro Heinzen';
+                          setN(() => carregandoArq = true);
+                          final b = await obterPdf();
+                          final x = await obterXml();
+                          setN(() => carregandoArq = false);
+
+                          if (!kIsWeb && (b != null || x != null)) {
+                            final List<Map<String, dynamic>> anexos = [];
+                            if (b != null) anexos.add({'bytes': b, 'nome': nomeArqPdf, 'mime': 'application/pdf'});
+                            if (x != null) anexos.add({'bytes': x, 'nome': nomeArqXml, 'mime': 'application/xml'});
+                            await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
+                          } else {
+                            if (b != null) await ServicoArquivoUniversal.compartilharOuBaixarPdf(b, nomeArqPdf, corpo);
+                            if (x != null) await ServicoArquivoUniversal.compartilharOuBaixarArquivo(x, nomeArqXml, 'application/xml', corpo);
+                            final uriMail = Uri(
+                              scheme: 'mailto',
+                              path: emailCtrl.text.trim(),
+                              queryParameters: {'subject': assunto, 'body': corpo},
+                            );
+                            await launchUrl(uriMail, mode: LaunchMode.externalApplication);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
@@ -688,6 +955,22 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           onPressed: () {
                             Navigator.pop(ctx);
                             _modalEnviarParaGerirCiclo(s);
+                          },
+                        ),
+                      if (plano != null && (plano.notaPdfUrl.isNotEmpty || plano.notaXmlUrl.isNotEmpty))
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+                          icon: const Icon(Icons.cloud_download_rounded, size: 16),
+                          label: const Text('DANFSe / XML / Enviar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _abrirCentralEnvioDownloadNFSe(
+                              servico: s,
+                              numeroNota: plano.numeroNota,
+                              pdfUrl: plano.notaPdfUrl,
+                              xmlUrl: plano.notaXmlUrl,
+                              plano: plano,
+                            );
                           },
                         ),
                       OutlinedButton.icon(
@@ -1569,6 +1852,11 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final qtdParcelasCtrl = TextEditingController(text: '2');
     final intervaloDiasCtrl = TextEditingController(text: '30');
     final Map<int, String> linhasSicrediGeradas = {};
+    String notaIdApiRet = '';
+    String notaPdfUrlRet = '';
+    String notaXmlUrlRet = '';
+    Uint8List? pdfBytesRet;
+    Uint8List? xmlBytesRet;
     bool salvando = false;
     bool transmitindoNF = false;
     bool transmitindoSicredi = false;
@@ -1817,18 +2105,24 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                         );
                                         setM(() => transmitindoNF = false);
                                         if (ret.sucesso) {
-                                          if (ret.numeroDocumento.isNotEmpty) notaCtrl.text = ret.numeroDocumento;
-                                          if (ret.pdfBytes != null && ret.pdfBytes!.isNotEmpty) {
-                                            final nomePdf = CobrancaHelper.montarNomeArquivoAutomatico(
-                                              prefixo: 'NFSE',
-                                              clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
-                                              numeroNota: ret.numeroDocumento,
-                                              numeroOS: numOS,
-                                            );
-                                            await ServicoArquivoUniversal.compartilharOuBaixarPdf(ret.pdfBytes!, nomePdf, 'NFS-e Oficial Nº ${ret.numeroDocumento}');
-                                          }
+                                          setM(() {
+                                            if (ret.numeroDocumento.isNotEmpty) notaCtrl.text = ret.numeroDocumento;
+                                            notaIdApiRet = ret.invoiceId;
+                                            notaPdfUrlRet = ret.pdfUrl;
+                                            notaXmlUrlRet = ret.xmlUrl;
+                                            pdfBytesRet = ret.pdfBytes;
+                                            xmlBytesRet = ret.xmlBytes;
+                                          });
                                           if (ctx.mounted) {
                                             ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(backgroundColor: corVerdeWhats, content: Text('✅ ${ret.mensagem}')));
+                                            _abrirCentralEnvioDownloadNFSe(
+                                              servico: servico,
+                                              numeroNota: ret.numeroDocumento,
+                                              pdfUrl: ret.pdfUrl,
+                                              xmlUrl: ret.xmlUrl,
+                                              pdfBytesCache: ret.pdfBytes,
+                                              xmlBytesCache: ret.xmlBytes,
+                                            );
                                           }
                                         } else {
                                           if (ctx.mounted) {
@@ -1847,6 +2141,25 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                    ],
+                    if (notaPdfUrlRet.isNotEmpty || notaXmlUrlRet.isNotEmpty || pdfBytesRet != null) ...[
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(side: const BorderSide(color: corVerdeWhats), foregroundColor: corVerdeWhats, visualDensity: VisualDensity.compact),
+                          icon: const Icon(Icons.share_rounded, size: 15),
+                          label: Text('📤 Enviar / Baixar DANFSe & XML (NF ${notaCtrl.text})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          onPressed: () => _abrirCentralEnvioDownloadNFSe(
+                            servico: servico,
+                            numeroNota: notaCtrl.text.trim(),
+                            pdfUrl: notaPdfUrlRet,
+                            xmlUrl: notaXmlUrlRet,
+                            pdfBytesCache: pdfBytesRet,
+                            xmlBytesCache: xmlBytesRet,
+                          ),
                         ),
                       ),
                     ],
@@ -2153,6 +2466,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 valorEntrada: vTotal,
                                 cpfCnpj: cpfCtrl.text.trim(),
                                 emailCliente: emailCtrl.text.trim(),
+                                notaIdApi: notaIdApiRet,
+                                notaPdfUrl: notaPdfUrlRet,
+                                notaXmlUrl: notaXmlUrlRet,
                                 parcelas: [
                                   ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(hoje), paga: true, dataBaixa: fmtData.format(hoje), obsBaixa: 'Recebido na emissão'),
                                 ],
@@ -2167,6 +2483,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 valorEntrada: 0.0,
                                 cpfCnpj: cpfCtrl.text.trim(),
                                 emailCliente: emailCtrl.text.trim(),
+                                notaIdApi: notaIdApiRet,
+                                notaPdfUrl: notaPdfUrlRet,
+                                notaXmlUrl: notaXmlUrlRet,
                                 parcelas: [ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(vencAVista))],
                               );
                               novoStatusSrv = 'A Receber (À Vista)';
@@ -2180,6 +2499,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               valorEntrada: vEntrada,
                               cpfCnpj: cpfCtrl.text.trim(),
                               emailCliente: emailCtrl.text.trim(),
+                              notaIdApi: notaIdApiRet,
+                              notaPdfUrl: notaPdfUrlRet,
+                              notaXmlUrl: notaXmlUrlRet,
                               parcelas: previewParcelas,
                             );
                             novoStatusSrv = 'A Receber (0/${previewParcelas.length})';
@@ -3459,6 +3781,27 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                         icon: const Icon(Icons.alt_route_rounded, size: 13),
                                                         label: const Text('Enviar', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                                                         onPressed: () => _modalEnviarParaGerirCiclo(s),
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                    ],
+                                                    if (plano != null && (plano.notaPdfUrl.isNotEmpty || plano.notaXmlUrl.isNotEmpty)) ...[
+                                                      OutlinedButton.icon(
+                                                        style: OutlinedButton.styleFrom(
+                                                          side: const BorderSide(color: corVerdeWhats, width: 1),
+                                                          foregroundColor: corVerdeWhats,
+                                                          visualDensity: VisualDensity.compact,
+                                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                        ),
+                                                        icon: const Icon(Icons.file_present_rounded, size: 14),
+                                                        label: const Text('NF/XML', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                                        onPressed: () => _abrirCentralEnvioDownloadNFSe(
+                                                          servico: s,
+                                                          numeroNota: plano.numeroNota,
+                                                          pdfUrl: plano.notaPdfUrl,
+                                                          xmlUrl: plano.notaXmlUrl,
+                                                          plano: plano,
+                                                        ),
                                                       ),
                                                       const SizedBox(width: 4),
                                                     ],

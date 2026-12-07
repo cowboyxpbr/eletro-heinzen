@@ -254,6 +254,8 @@ class DadosCliente {
   String zelador;
   String zeladorWhatsapp;
   String administradora;
+  String administradoraWhatsapp;
+  String administradoraEmail;
 
   DadosCliente({
     this.id,
@@ -269,19 +271,23 @@ class DadosCliente {
     this.zelador = '',
     this.zeladorWhatsapp = '',
     this.administradora = '',
+    this.administradoraWhatsapp = '',
+    this.administradoraEmail = '',
   });
 
   String get complementoLimpo => complemento.replaceAll(_regCadExtra, '').trim();
 
   String get complementoComExtras {
     final base = complementoLimpo;
-    if (zelador.trim().isEmpty && zeladorWhatsapp.trim().isEmpty && administradora.trim().isEmpty) {
+    if (zelador.trim().isEmpty && zeladorWhatsapp.trim().isEmpty && administradora.trim().isEmpty && administradoraWhatsapp.trim().isEmpty && administradoraEmail.trim().isEmpty) {
       return base;
     }
     final extra = jsonEncode({
       'z': zelador.trim(),
       'zw': zeladorWhatsapp.trim(),
       'adm': administradora.trim(),
+      'admw': administradoraWhatsapp.trim(),
+      'adme': administradoraEmail.trim(),
     });
     return base.isEmpty ? '[CAD_EXTRA]$extra[/CAD_EXTRA]' : '$base\n[CAD_EXTRA]$extra[/CAD_EXTRA]';
   }
@@ -312,6 +318,8 @@ class DadosCliente {
     String z = (m['zelador'] ?? '').toString();
     String zw = (m['zelador_whatsapp'] ?? '').toString();
     String adm = (m['administradora'] ?? '').toString();
+    String admw = (m['administradora_whatsapp'] ?? '').toString();
+    String adme = (m['administradora_email'] ?? '').toString();
 
     final match = _regCadExtra.firstMatch(compBruto);
     if (match != null) {
@@ -321,6 +329,8 @@ class DadosCliente {
           if (z.isEmpty) z = (dec['z'] ?? '').toString();
           if (zw.isEmpty) zw = (dec['zw'] ?? '').toString();
           if (adm.isEmpty) adm = (dec['adm'] ?? '').toString();
+          if (admw.isEmpty) admw = (dec['admw'] ?? '').toString();
+          if (adme.isEmpty) adme = (dec['adme'] ?? '').toString();
         }
       } catch (_) {}
     }
@@ -339,6 +349,8 @@ class DadosCliente {
       zelador: z,
       zeladorWhatsapp: zw,
       administradora: adm,
+      administradoraWhatsapp: admw,
+      administradoraEmail: adme,
     );
   }
 }

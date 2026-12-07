@@ -110,17 +110,25 @@ class RetornoEmissaoOficial {
   final bool sucesso;
   final String mensagem;
   final String numeroDocumento;
+  final String invoiceId;
+  final String pdfUrl;
+  final String xmlUrl;
   final String codigoBarrasOuLinha;
   final String qrCodePix;
   final Uint8List? pdfBytes;
+  final Uint8List? xmlBytes;
 
   RetornoEmissaoOficial({
     required this.sucesso,
     required this.mensagem,
     this.numeroDocumento = '',
+    this.invoiceId = '',
+    this.pdfUrl = '',
+    this.xmlUrl = '',
     this.codigoBarrasOuLinha = '',
     this.qrCodePix = '',
     this.pdfBytes,
+    this.xmlBytes,
   });
 }
 
@@ -276,7 +284,40 @@ class ServicoFiscalBancario {
       final double vServ = double.parse(valorTotal.toStringAsFixed(2));
       final agora = DateTime.now();
       final competenciaMes = '${agora.year.toString().padLeft(4, '0')}-${agora.month.toString().padLeft(2, '0')}';
-      final cepLimpo = (clienteCep ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+
+      String nomeTomFinal = clienteNome.trim();
+      String logFinal = (clienteLogradouro ?? '').trim();
+      String numEndFinal = 'S/N';
+      String baiFinal = (clienteBairro ?? '').trim();
+      String cidFinal = (clienteCidade ?? '').trim();
+      String ufFinal = (clienteUf ?? '').trim().toUpperCase();
+      String cepFinal = (clienteCep ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+
+      // Se for CNPJ e estiver faltando CEP valido no app, consulta a Receita Federal (BrasilAPI) para evitar erro E0240!
+      if (docTomador.length == 14 && (cepFinal.length != 8 || cepFinal == '88220000' || cepFinal == '88210000')) {
+        try {
+          final rCnpj = await http.get(Uri.parse('https://brasilapi.com.br/api/cnpj/v1/$docTomador')).timeout(const Duration(seconds: 6));
+          if (rCnpj.statusCode == 200) {
+            final rec = jsonDecode(rCnpj.body);
+            if (rec is Map) {
+              final cepRec = (rec['cep'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+              if (cepRec.length == 8) cepFinal = cepRec;
+              if ((rec['razao_social'] ?? '').toString().trim().isNotEmpty) nomeTomFinal = rec['razao_social'].toString().trim();
+              if ((rec['logradouro'] ?? '').toString().trim().isNotEmpty) logFinal = rec['logradouro'].toString().trim();
+              if ((rec['numero'] ?? '').toString().trim().isNotEmpty) numEndFinal = rec['numero'].toString().trim();
+              if ((rec['bairro'] ?? '').toString().trim().isNotEmpty) baiFinal = rec['bairro'].toString().trim();
+              if ((rec['municipio'] ?? '').toString().trim().isNotEmpty) cidFinal = rec['municipio'].toString().trim();
+              if ((rec['uf'] ?? '').toString().trim().isNotEmpty) ufFinal = rec['uf'].toString().trim().toUpperCase();
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (logFinal.isEmpty) logFinal = 'Centro';
+      if (baiFinal.isEmpty) baiFinal = 'Centro';
+      if (cidFinal.isEmpty) cidFinal = 'Itapema';
+      if (ufFinal.isEmpty) ufFinal = 'SC';
+      if (cepFinal.length != 8) cepFinal = '88220000';
 
       String urlEndpoint = cfg.apiFiscalUrl.trim();
       if (ehNotaas && (urlEndpoint.isEmpty || urlEndpoint.contains('api.notaas.com.br'))) {
@@ -285,15 +326,15 @@ class ServicoFiscalBancario {
 
       final Map<String, dynamic> tomadorNotaas = {
         if (docTomador.length == 14) 'cnpj': docTomador else 'cpf': docTomador,
-        'nome': clienteNome.trim(),
+        'nome': nomeTomFinal,
         if (clienteEmail.trim().isNotEmpty) 'email': clienteEmail.trim(),
         'endereco': {
-          'logradouro': (clienteLogradouro != null && clienteLogradouro.trim().isNotEmpty) ? clienteLogradouro.trim() : 'Centro',
-          'numero': 'S/N',
-          'bairro': (clienteBairro != null && clienteBairro.trim().isNotEmpty) ? clienteBairro.trim() : 'Centro',
-          'cidade': (clienteCidade != null && clienteCidade.trim().isNotEmpty) ? clienteCidade.trim() : 'Itapema',
-          'uf': (clienteUf != null && clienteUf.trim().isNotEmpty) ? clienteUf.trim().toUpperCase() : 'SC',
-          'cep': cepLimpo.length == 8 ? cepLimpo : '88220000',
+          'logradouro': logFinal,
+          'numero': numEndFinal,
+          'bairro': baiFinal,
+          'cidade': cidFinal,
+          'uf': ufFinal,
+          'cep': cepFinal,
         },
       };
 
@@ -323,7 +364,7 @@ class ServicoFiscalBancario {
               },
               'tomador': {
                 'cpf_cnpj': docTomador,
-                'razao_social': clienteNome.trim(),
+                'razao_social': nomeTomFinal,
                 'email': clienteEmail.trim(),
               },
               'servico': {
@@ -338,19 +379,11 @@ class ServicoFiscalBancario {
             };
 
       final Map<String, String> headers = ehNotaas
-          ? {
-              'Content-Type': 'application/json',
-              'x-api-key': cfg.apiFiscalToken.trim(),
-            }
-          : {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer ${cfg.apiFiscalToken.trim()}',
-            };
+          ? {'Content-Type': 'application/json', 'x-api-key': cfg.apiFiscalToken.trim()}
+          : {'Content-Type': 'application/json', 'Authorization': 'Bearer ${cfg.apiFiscalToken.trim()}'};
 
       final Uri uriPost = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlEndpoint);
-      final Map<String, String> headersPost = kIsWeb
-          ? {...headers, 'x-target-url': urlEndpoint}
-          : headers;
+      final Map<String, String> headersPost = kIsWeb ? {...headers, 'x-target-url': urlEndpoint} : headers;
 
       final resp = await http
           .post(uriPost, headers: headersPost, body: jsonEncode(payload))
@@ -363,10 +396,53 @@ class ServicoFiscalBancario {
       } catch (_) {}
 
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        final dynamic dataObj = bodyMap['data'] is Map ? bodyMap['data'] : (bodyMap['invoice'] is Map ? bodyMap['invoice'] : bodyMap);
-        final String idNota = (dataObj['id'] ?? bodyMap['id'] ?? '').toString();
+        dynamic dataObj = bodyMap['data'] is Map ? bodyMap['data'] : (bodyMap['invoice'] is Map ? bodyMap['invoice'] : bodyMap);
+        final String idNota = (dataObj['invoiceId'] ?? dataObj['id'] ?? bodyMap['invoiceId'] ?? bodyMap['id'] ?? '').toString();
         String numNota = (dataObj['numero'] ?? dataObj['numeroNota'] ?? dataObj['numero_nfse'] ?? bodyMap['numero'] ?? '').toString();
-        final String statusNota = (dataObj['status'] ?? bodyMap['status'] ?? 'emitida').toString();
+        String statusNota = (dataObj['status'] ?? bodyMap['status'] ?? 'queued').toString().toLowerCase();
+        String pdfUrlDirect = (dataObj['pdfUrl'] ?? dataObj['danfseUrl'] ?? dataObj['danfe_url'] ?? '').toString();
+        String xmlUrlDirect = (dataObj['xmlUrl'] ?? dataObj['xml_url'] ?? '').toString();
+
+        // Faz polling em /api/v1/invoices/{invoiceId}/status ate o governo autorizar (issued) ou rejeitar (error)
+        if (ehNotaas && idNota.isNotEmpty && (statusNota == 'queued' || statusNota == 'processing' || statusNota == 'pending' || statusNota == 'validated')) {
+          final String urlStatus = 'https://platform.notaas.com.br/api/v1/invoices/$idNota/status';
+          final Uri uriSt = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlStatus);
+          final Map<String, String> headersSt = kIsWeb
+              ? {'x-api-key': cfg.apiFiscalToken.trim(), 'x-target-url': urlStatus}
+              : {'x-api-key': cfg.apiFiscalToken.trim()};
+
+          for (int tent = 0; tent < 10; tent++) {
+            await Future.delayed(const Duration(milliseconds: 2500));
+            try {
+              final rSt = await http.get(uriSt, headers: headersSt).timeout(const Duration(seconds: 12));
+              if (rSt.statusCode >= 200 && rSt.statusCode < 300) {
+                final stDec = jsonDecode(rSt.body);
+                if (stDec is Map) {
+                  final stObj = stDec['data'] is Map ? stDec['data'] : stDec;
+                  statusNota = (stObj['status'] ?? statusNota).toString().toLowerCase();
+                  final nTmp = (stObj['numero'] ?? stObj['numeroNota'] ?? stObj['nfseNumero'] ?? '').toString();
+                  if (nTmp.isNotEmpty) numNota = nTmp;
+                  final pTmp = (stObj['pdfUrl'] ?? stObj['danfseUrl'] ?? stObj['danfe_url'] ?? '').toString();
+                  if (pTmp.isNotEmpty) pdfUrlDirect = pTmp;
+                  final xTmp = (stObj['xmlUrl'] ?? stObj['xml_url'] ?? '').toString();
+                  if (xTmp.isNotEmpty) xmlUrlDirect = xTmp;
+
+                  if (statusNota == 'error' || statusNota == 'rejected' || statusNota == 'erro' || statusNota == 'rejeitada') {
+                    final codErr = (stObj['errorCode'] ?? stObj['cod_rejeicao'] ?? stObj['code'] ?? '').toString();
+                    final msgErr = (stObj['errorMessage'] ?? stObj['msg_rejeicao'] ?? stObj['message'] ?? stObj['error'] ?? rSt.body).toString();
+                    return RetornoEmissaoOficial(
+                      sucesso: false,
+                      mensagem: 'Rejeição Sefin/Notaas${codErr.isNotEmpty ? ' [$codErr]' : ''}: $msgErr',
+                    );
+                  }
+                  if (statusNota == 'issued' || statusNota == 'authorized' || statusNota == 'emitida') {
+                    break;
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+        }
 
         Uint8List? pdfBytes;
         final pdfB64 = (dataObj['pdf_base64'] ?? dataObj['danfse_base64'] ?? '').toString();
@@ -374,21 +450,21 @@ class ServicoFiscalBancario {
           try { pdfBytes = base64Decode(pdfB64); } catch (_) {}
         }
 
-        // Na Notaas, busca o PDF oficial (DANFSe v2.0) pelo link retornado ou /api/v1/invoices/{id}/pdf
-        if (pdfBytes == null && ehNotaas && idNota.isNotEmpty) {
-          try {
-            await Future.delayed(const Duration(seconds: 2));
-            final pdfUrlDirect = (dataObj['pdfUrl'] ?? dataObj['danfseUrl'] ?? dataObj['danfe_url'] ?? '').toString();
-            final urlPdfAlvo = pdfUrlDirect.isNotEmpty ? pdfUrlDirect : 'https://platform.notaas.com.br/api/v1/invoices/$idNota/pdf';
-            final uriPdf = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlPdfAlvo);
-            final headersPdf = kIsWeb
-                ? {'x-api-key': cfg.apiFiscalToken.trim(), 'x-target-url': urlPdfAlvo}
-                : {'x-api-key': cfg.apiFiscalToken.trim()};
-            final rPdf = await http.get(uriPdf, headers: headersPdf).timeout(const Duration(seconds: 20));
-            if (rPdf.statusCode == 200 && rPdf.bodyBytes.length > 500) {
-              pdfBytes = rPdf.bodyBytes;
-            }
-          } catch (_) {}
+        final String urlPdfFinal = pdfUrlDirect.isNotEmpty
+            ? pdfUrlDirect
+            : (ehNotaas && idNota.isNotEmpty ? 'https://platform.notaas.com.br/api/v1/invoices/$idNota/pdf' : '');
+        final String urlXmlFinal = xmlUrlDirect.isNotEmpty
+            ? xmlUrlDirect
+            : (ehNotaas && idNota.isNotEmpty ? 'https://platform.notaas.com.br/api/v1/invoices/$idNota/xml' : '');
+
+        Uint8List? xmlBytes;
+        if (ehNotaas && idNota.isNotEmpty && (statusNota == 'issued' || statusNota == 'authorized' || statusNota == 'emitida')) {
+          if (pdfBytes == null && urlPdfFinal.isNotEmpty) {
+            pdfBytes = await baixarArquivoNotaas(cfg, urlPdfFinal);
+          }
+          if (urlXmlFinal.isNotEmpty) {
+            xmlBytes = await baixarArquivoNotaas(cfg, urlXmlFinal);
+          }
         }
 
         if (numNota.isEmpty && idNota.isNotEmpty) numNota = idNota;
@@ -396,8 +472,14 @@ class ServicoFiscalBancario {
         return RetornoEmissaoOficial(
           sucesso: true,
           numeroDocumento: numNota,
+          invoiceId: idNota,
+          pdfUrl: urlPdfFinal,
+          xmlUrl: urlXmlFinal,
           pdfBytes: pdfBytes,
-          mensagem: 'NFS-e enviada com sucesso na Notaas! Status: $statusNota${numNota.isNotEmpty ? ' • Ref/Nº: $numNota' : ''}',
+          xmlBytes: xmlBytes,
+          mensagem: (statusNota == 'issued' || statusNota == 'authorized' || statusNota == 'emitida')
+              ? 'NFS-e Oficial Autorizada! Nº $numNota'
+              : 'Nota em processamento ($statusNota • ID: $idNota). Confira no painel Notaas.',
         );
       } else {
         final erroApi = (bodyMap['error'] ?? bodyMap['message'] ?? bodyMap['mensagem'] ?? resp.body).toString();

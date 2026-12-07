@@ -5,18 +5,56 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 class ServicoArquivoUniversal {
-  static Future<void> compartilharOuBaixarPdf(Uint8List bytes, String nomeArquivo, String texto) async {
+  static Future<void> compartilharOuBaixarArquivo(
+    Uint8List bytes,
+    String nomeArquivo,
+    String mimeType,
+    String texto,
+  ) async {
+    final nomeLimpo = nomeArquivo.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     try {
-      final nomeLimpo = nomeArquivo.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-      final nomeFinal = nomeLimpo.toLowerCase().endsWith('.pdf') ? nomeLimpo : '$nomeLimpo.pdf';
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/$nomeFinal');
+      final file = File('${dir.path}/$nomeLimpo');
       await file.writeAsBytes(bytes);
-      await Share.shareXFiles([XFile(file.path)], text: texto);
+      await Share.shareXFiles([XFile(file.path, mimeType: mimeType)], text: texto);
     } catch (_) {
-      final xfile = XFile.fromData(bytes, name: nomeArquivo, mimeType: 'application/pdf');
+      final xfile = XFile.fromData(bytes, name: nomeLimpo, mimeType: mimeType);
       await Share.shareXFiles([xfile], text: texto);
     }
+  }
+
+  static Future<void> compartilharVariosArquivos(
+    List<Map<String, dynamic>> arquivos,
+    String texto, {
+    String? assunto,
+  }) async {
+    final List<XFile> xfiles = [];
+    try {
+      final dir = await getTemporaryDirectory();
+      for (final a in arquivos) {
+        final nomeLimpo = (a['nome'] as String).replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        final bytes = a['bytes'] as Uint8List;
+        final mime = (a['mime'] ?? 'application/octet-stream').toString();
+        final file = File('${dir.path}/$nomeLimpo');
+        await file.writeAsBytes(bytes);
+        xfiles.add(XFile(file.path, mimeType: mime));
+      }
+      if (xfiles.isNotEmpty) {
+        await Share.shareXFiles(xfiles, text: texto, subject: assunto);
+      }
+    } catch (_) {
+      for (final a in arquivos) {
+        xfiles.add(XFile.fromData(a['bytes'] as Uint8List, name: a['nome'] as String, mimeType: (a['mime'] ?? 'application/octet-stream').toString()));
+      }
+      if (xfiles.isNotEmpty) {
+        await Share.shareXFiles(xfiles, text: texto, subject: assunto);
+      }
+    }
+  }
+
+  static Future<void> compartilharOuBaixarPdf(Uint8List bytes, String nomeArquivo, String texto) async {
+    final nomeFinal = nomeArquivo.toLowerCase().endsWith('.pdf') ? nomeArquivo : '$nomeArquivo.pdf';
+    await compartilharOuBaixarArquivo(bytes, nomeFinal, 'application/pdf', texto);
   }
 
   static Future<Map<String, dynamic>?> selecionarCertificadoPfx() async {

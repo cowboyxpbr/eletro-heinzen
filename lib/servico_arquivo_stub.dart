@@ -5,20 +5,44 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 class ServicoArquivoUniversal {
-  static Future<void> compartilharOuBaixarPdf(Uint8List bytes, String nomeArquivo, String texto) async {
+  static Future<void> compartilharOuBaixarArquivo(
+    Uint8List bytes,
+    String nomeArquivo,
+    String mimeType,
+    String texto,
+  ) async {
     try {
       final nomeLimpo = nomeArquivo.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-      final nomeFinal = nomeLimpo.toLowerCase().endsWith('.pdf') ? nomeLimpo : '$nomeLimpo.pdf';
-      final blob = html.Blob([bytes], 'application/pdf');
+      final blob = html.Blob([bytes], mimeType);
       final url = html.Url.createObjectUrlFromBlob(blob);
       final anchor = html.AnchorElement(href: url)
-        ..setAttribute('download', nomeFinal)
+        ..setAttribute('download', nomeLimpo)
         ..style.display = 'none';
       html.document.body?.children.add(anchor);
       anchor.click();
       html.document.body?.children.remove(anchor);
       Future.delayed(const Duration(seconds: 2), () => html.Url.revokeObjectUrl(url));
     } catch (_) {}
+  }
+
+  static Future<void> compartilharVariosArquivos(
+    List<Map<String, dynamic>> arquivos,
+    String texto, {
+    String? assunto,
+  }) async {
+    for (final a in arquivos) {
+      await compartilharOuBaixarArquivo(
+        a['bytes'] as Uint8List,
+        a['nome'] as String,
+        (a['mime'] ?? 'application/octet-stream').toString(),
+        texto,
+      );
+    }
+  }
+
+  static Future<void> compartilharOuBaixarPdf(Uint8List bytes, String nomeArquivo, String texto) async {
+    final nomeFinal = nomeArquivo.toLowerCase().endsWith('.pdf') ? nomeArquivo : '$nomeArquivo.pdf';
+    await compartilharOuBaixarArquivo(bytes, nomeFinal, 'application/pdf', texto);
   }
 
   static Future<Map<String, dynamic>?> selecionarCertificadoPfx() async {

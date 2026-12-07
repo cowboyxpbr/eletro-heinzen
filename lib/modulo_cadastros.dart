@@ -202,7 +202,21 @@ class _TelaClientesState extends State<TelaClientes> {
                         )
                       : null,
                 ),
-                _linhaDetalheLeitura('🏢 Administradora', c.administradora, corValor: Colors.lightBlueAccent),
+                                _linhaDetalheLeitura(
+                  '🏢 Administradora',
+                  c.administradora.trim().isNotEmpty
+                      ? (c.administradoraWhatsapp.trim().isNotEmpty ? '${c.administradora} • ${c.administradoraWhatsapp}' : c.administradora)
+                      : c.administradoraWhatsapp,
+                  corValor: Colors.lightBlueAccent,
+                  acaoDireita: c.administradoraWhatsapp.trim().isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.chat, color: Colors.greenAccent, size: 20),
+                          tooltip: 'Chamar Administradora no WhatsApp',
+                          onPressed: () => _abrirWhatsCliente(c.administradoraWhatsapp, c.administradora.isNotEmpty ? c.administradora : 'Administradora'),
+                        )
+                      : null,
+                ),
+                _linhaDetalheLeitura('📧 E-mail da Administradora', c.administradoraEmail, corValor: Colors.lightBlueAccent),
                 _linhaDetalheLeitura('✉️ E-mail', c.email),
                 _linhaDetalheLeitura('📍 Endereço Completo', c.enderecoCompleto),
                 const SizedBox(height: 10),
@@ -260,6 +274,8 @@ class _TelaClientesState extends State<TelaClientes> {
     final z = TextEditingController(text: ed?.zelador ?? '');
     final zw = TextEditingController(text: ed?.zeladorWhatsapp ?? '');
     final adm = TextEditingController(text: ed?.administradora ?? '');
+    final admw = TextEditingController(text: ed?.administradoraWhatsapp ?? '');
+    final adme = TextEditingController(text: ed?.administradoraEmail ?? '');
     final d = TextEditingController(text: ed?.documento ?? '');
     final m = TextEditingController(text: ed?.email ?? '');
     final e = TextEditingController(text: ed?.endereco ?? '');
@@ -310,6 +326,14 @@ class _TelaClientesState extends State<TelaClientes> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
+                      Expanded(child: TextField(controller: admw, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'WhatsApp Administradora', isDense: true))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: adme, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail Administradora', isDense: true))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
                       Expanded(child: TextField(controller: d, decoration: const InputDecoration(labelText: 'CPF ou CNPJ', isDense: true))),
                       const SizedBox(width: 8),
                       Expanded(child: TextField(controller: m, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail', isDense: true))),
@@ -353,6 +377,8 @@ class _TelaClientesState extends State<TelaClientes> {
                         zelador: z.text.trim(),
                         zeladorWhatsapp: zw.text.trim(),
                         administradora: adm.text.trim(),
+                        administradoraWhatsapp: admw.text.trim(),
+                        administradoraEmail: adme.text.trim(),
                         documento: d.text.trim(),
                         email: m.text.trim(),
                         endereco: e.text.trim(),

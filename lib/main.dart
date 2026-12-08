@@ -122,36 +122,38 @@ class _TelaLoginState extends State<TelaLogin> {
       );
     }
 
-    // 2. Busca no Supabase
+    // 2. Busca no Supabase (Consulta Direta e Imune a Erros de Filtro)
     if (autenticado == null) {
       try {
-        final res = await supabase
-            .from('usuarios')
-            .select()
-            .or('usuario.ilike.$userLimpo,usuario.ilike.@$userLimpo')
-            .timeout(const Duration(seconds: 8));
-
-        if (res.isNotEmpty) {
-          final dados = Map<String, dynamic>.from(res.first);
-          final senhaBanco = (dados['senha'] ?? '').toString().trim();
-          if (CriptografiaHelper.verificarSenha(pass, senhaBanco)) {
-            if (!senhaBanco.startsWith('sha256:')) {
-              final novoHash = CriptografiaHelper.hashSenha(pass);
-              dados['senha'] = novoHash;
-              supabase.from('usuarios').update({'senha': novoHash}).eq('id', dados['id']).then((_) {});
+        final res = await supabase.from('usuarios').select().timeout(const Duration(seconds: 10));
+        
+        for (final row in res) {
+          final uBanco = (row['usuario'] ?? '').toString().trim().toLowerCase().replaceAll('@', '');
+          if (uBanco == userLimpo) {
+            final senhaBanco = (row['senha'] ?? '').toString().trim();
+            if (CriptografiaHelper.verificarSenha(pass, senhaBanco)) {
+              final dados = Map<String, dynamic>.from(row);
+              if (!senhaBanco.startsWith('sha256:')) {
+                final novoHash = CriptografiaHelper.hashSenha(pass);
+                dados['senha'] = novoHash;
+                supabase.from('usuarios').update({'senha': novoHash}).eq('id', row['id']).then((_) {});
+              }
+              autenticado = UsuarioApp.fromMap(dados);
+              await CacheOffline.salvarUsuarioLocal(autenticado);
+              break;
+            } else {
+              if (!mounted) return;
+              setState(() => _carregando = false);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(backgroundColor: Colors.redAccent, content: Text('❌ Senha incorreta!')),
+              );
+              return;
             }
-            autenticado = UsuarioApp.fromMap(dados);
-            await CacheOffline.salvarUsuarioLocal(autenticado);
-          } else {
-            if (!mounted) return;
-            setState(() => _carregando = false);
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(backgroundColor: Colors.redAccent, content: Text('❌ Senha incorreta!')),
-            );
-            return;
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('Erro conexao Supabase: $e');
+      }
     }
 
     // 3. Busca no Cache Local

@@ -320,7 +320,8 @@ class ServicoFiscalBancario {
         } catch (_) {}
       }
 
-      // 2. Validacao cruzada no ViaCEP: garante que o CEP existe e sincroniza Cidade/UF com a base oficial dos Correios/Sefin (elimina erro E0240)
+      String ibgeTomador = '';
+      // 2. Validacao cruzada no ViaCEP: garante que o CEP existe e sincroniza Cidade/UF/IBGE com a base oficial dos Correios/Sefin (elimina E0240 e E0380)
       if (cepFinal.length == 8) {
         try {
           final rVia = await http.get(Uri.parse('https://viacep.com.br/ws/$cepFinal/json/')).timeout(const Duration(seconds: 4));
@@ -329,6 +330,8 @@ class ServicoFiscalBancario {
             if (dVia is Map && dVia['erro'] != true) {
               if ((dVia['localidade'] ?? '').toString().trim().isNotEmpty) cidFinal = dVia['localidade'].toString().trim();
               if ((dVia['uf'] ?? '').toString().trim().isNotEmpty) ufFinal = dVia['uf'].toString().trim().toUpperCase();
+              final ibgeV = (dVia['ibge'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+              if (ibgeV.length == 7) ibgeTomador = ibgeV;
               if ((logFinal.isEmpty || logFinal == 'Centro') && (dVia['logradouro'] ?? '').toString().trim().isNotEmpty) {
                 logFinal = dVia['logradouro'].toString().trim();
               }
@@ -359,6 +362,8 @@ class ServicoFiscalBancario {
               final cAchado = (item['cep'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
               if (cAchado.length == 8) {
                 cepFinal = cAchado;
+                final ibgeB = (item['ibge'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+                if (ibgeB.length == 7) ibgeTomador = ibgeB;
                 if ((item['localidade'] ?? '').toString().trim().isNotEmpty) cidFinal = item['localidade'].toString().trim();
                 if ((item['uf'] ?? '').toString().trim().isNotEmpty) ufFinal = item['uf'].toString().trim().toUpperCase();
                 if (baiFinal.isEmpty && (item['bairro'] ?? '').toString().trim().isNotEmpty) baiFinal = item['bairro'].toString().trim();
@@ -393,6 +398,40 @@ class ServicoFiscalBancario {
         },
       };
 
+      String ibgeLocalPrestacao = ibgeTomador;
+      String cepObraEnvio = (obraEnderecoDiferente && obraCep != null && obraCep.replaceAll(RegExp(r'[^0-9]'), '').length == 8)
+          ? obraCep.replaceAll(RegExp(r'[^0-9]'), '')
+          : cepFinal;
+      String cidObraEnvio = (obraEnderecoDiferente && obraCidade != null && obraCidade.trim().isNotEmpty) ? obraCidade.trim() : cidFinal;
+      String ufObraEnvio = (obraEnderecoDiferente && obraUf != null && obraUf.trim().isNotEmpty) ? obraUf.trim().toUpperCase() : ufFinal;
+
+      if (obraEnderecoDiferente && cepObraEnvio.length == 8) {
+        try {
+          final rViaObra = await http.get(Uri.parse('https://viacep.com.br/ws/$cepObraEnvio/json/')).timeout(const Duration(seconds: 4));
+          if (rViaObra.statusCode == 200) {
+            final dObra = jsonDecode(rViaObra.body);
+            if (dObra is Map && dObra['erro'] != true) {
+              final ibgeO = (dObra['ibge'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+              if (ibgeO.length == 7) ibgeLocalPrestacao = ibgeO;
+              if ((dObra['localidade'] ?? '').toString().trim().isNotEmpty) cidObraEnvio = dObra['localidade'].toString().trim();
+              if ((dObra['uf'] ?? '').toString().trim().isNotEmpty) ufObraEnvio = dObra['uf'].toString().trim().toUpperCase();
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (ibgeLocalPrestacao.length != 7) {
+        final cNorm = cidObraEnvio.toLowerCase();
+        if (cNorm.contains('itapema')) ibgeLocalPrestacao = '4208302';
+        else if (cNorm.contains('porto belo')) ibgeLocalPrestacao = '4213500';
+        else if (cNorm.contains('bombinhas')) ibgeLocalPrestacao = '4202453';
+        else if (cNorm.contains('balne')) ibgeLocalPrestacao = '4202008';
+        else if (cNorm.contains('cambori')) ibgeLocalPrestacao = '4203204';
+        else if (cNorm.contains('tijucas')) ibgeLocalPrestacao = '4218004';
+        else if (cNorm.contains('itaja')) ibgeLocalPrestacao = '4208203';
+        else if (cNorm.contains('florian')) ibgeLocalPrestacao = '4205407';
+      }
+
       final Map<String, dynamic> payload = ehNotaas
           ? {
               if (numeroOS.trim().isNotEmpty) 'referencia': numeroOS.trim(),
@@ -402,6 +441,7 @@ class ServicoFiscalBancario {
                 'codigo': codTribNotaas.isNotEmpty ? codTribNotaas : '070201',
                 'descricao': discriminacaoServico,
                 if (nbsFinal.isNotEmpty) 'nbs': nbsFinal,
+                if (ibgeLocalPrestacao.length == 7) 'localPrestacao': ibgeLocalPrestacao,
                 if (const ['070201','070202','070401','070501','070502','070601','070602','070701','070801','071701','071901','141403','141404'].contains(codTribNotaas.isNotEmpty ? codTribNotaas : '070201'))
                   'obra': {
                     'endereco': obraEnderecoDiferente
@@ -409,11 +449,9 @@ class ServicoFiscalBancario {
                             'logradouro': (obraLogradouro != null && obraLogradouro.trim().isNotEmpty) ? obraLogradouro.trim() : logFinal,
                             'numero': (obraNumero != null && obraNumero.trim().isNotEmpty) ? obraNumero.trim() : 'S/N',
                             'bairro': (obraBairro != null && obraBairro.trim().isNotEmpty) ? obraBairro.trim() : baiFinal,
-                            'cidade': (obraCidade != null && obraCidade.trim().isNotEmpty) ? obraCidade.trim() : cidFinal,
-                            'uf': (obraUf != null && obraUf.trim().isNotEmpty) ? obraUf.trim().toUpperCase() : ufFinal,
-                            'cep': (obraCep != null && obraCep.replaceAll(RegExp(r'[^0-9]'), '').length == 8)
-                                ? obraCep.replaceAll(RegExp(r'[^0-9]'), '')
-                                : cepFinal,
+                            'cidade': cidObraEnvio,
+                            'uf': ufObraEnvio,
+                            'cep': cepObraEnvio,
                           }
                         : {
                             'logradouro': logFinal,

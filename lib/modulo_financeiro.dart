@@ -250,7 +250,7 @@ class CobrancaHelper {
 
     // Extrai numero da O.S. (do campo numero_os ou da tag [OS #...])
     String numOS = (servico['numero_os'] ?? '').toString().trim();
-    final matchOS = RegExp(r'\[?OS\s*#?\s*(\d+)\]?', caseSensitive: false).firstMatch(descBruta);
+    final matchOS = RegExp(r'\[?OS\s*#?\s*(?:OS-?)?(\d+)\]?', caseSensitive: false).firstMatch(descBruta);
     if (numOS.isEmpty && matchOS != null) {
       numOS = matchOS.group(1) ?? '';
     }
@@ -258,7 +258,7 @@ class CobrancaHelper {
     // 1. Remove blocos completos de mensagens internas da Torre, Devolucao, Retorno, Pendencia e Observacoes de circulacao
     descBruta = descBruta
         .replaceAll(RegExp(r'\[(?:Obs\.?\s*Torre|TORRE|ADMIN|DEVOLVIDO|MOTIVO|RETORNO|PEND[EÊ]NCIA|AGUARDANDO|OBSERVA[CÇ][AÃ]O|MSG|MENSAGEM)[^\]]*\][:\s-]*', caseSensitive: false), '')
-        .replaceAll(RegExp(r'\[?OS\s*#?\s*\d+\]?\s*[-:]?\s*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[?OS\s*#?\s*(?:OS-?)?\d+\]?\s*[-:]?\s*', caseSensitive: false), '')
         .replaceAll(RegExp(r'\[(?:RUA EXECUTADO|OFICINA|BANCADA|EXECU[CÇ][AÃ]O|EXECUTADO|OR[CÇ]AMENTO|SOLICITADO|SERVI[CÇ]O|T[EÉ]CNICO|LAUDO)[^\]]*\]:?\s*', caseSensitive: false), ' | ');
 
     // 2. Quebra os itens por "|", ";" ou quebra de linha
@@ -774,7 +774,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
                         icon: const Icon(Icons.chat, size: 16),
-                        label: const Text('Enviar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                        label: Text(kIsWeb ? 'Abrir Gmail' : 'Enviar', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
                         onPressed: carregandoArq ? null : () async {
                           if (!incluirNF && !incluirBoleto) {
                             ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque NFS-e e/ou Boleto acima para enviar!')));
@@ -837,7 +837,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black),
                         icon: const Icon(Icons.email_outlined, size: 16),
-                        label: const Text('Enviar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                        label: Text(kIsWeb ? 'Abrir Gmail' : 'Enviar', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
                         onPressed: carregandoArq ? null : () async {
                           if (!incluirNF && !incluirBoleto) {
                             ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque NFS-e e/ou Boleto acima para enviar!')));
@@ -864,12 +864,20 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                             for (final a in anexos) {
                               await ServicoArquivoUniversal.compartilharOuBaixarArquivo(a['bytes'] as Uint8List, a['nome'] as String, (a['mime'] ?? 'application/octet-stream').toString(), corpo);
                             }
-                            final uriMail = Uri(
-                              scheme: 'mailto',
-                              path: emailCtrl.text.trim(),
-                              queryParameters: {'subject': assunto, 'body': corpo},
-                            );
-                            await launchUrl(uriMail, mode: LaunchMode.externalApplication);
+                            final dest = emailCtrl.text.trim();
+                            if (kIsWeb) {
+                              final urlGmail = Uri.parse(
+                                'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
+                              );
+                              await launchUrl(urlGmail, mode: LaunchMode.externalApplication);
+                            } else {
+                              final uriMail = Uri(
+                                scheme: 'mailto',
+                                path: dest,
+                                queryParameters: {'subject': assunto, 'body': corpo},
+                              );
+                              await launchUrl(uriMail, mode: LaunchMode.externalApplication);
+                            }
                           }
                         },
                       ),

@@ -1442,15 +1442,35 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                 u.perguntaSecreta = u.perguntaSecretaComPermissoes;
                 try {
                   final mapNuvem = u.toSupabaseMap();
-                  if (u.id != null && u.id!.trim().isNotEmpty) {
-                    final idNum = int.tryParse(u.id!.trim()) ?? u.id!.trim();
-                    await supabase.from('usuarios').update(mapNuvem).eq('id', idNum).timeout(const Duration(seconds: 6));
+                  final userLimpo = antigoUser.replaceAll('@', '');
+
+                  // 1. Busca o ID correto no Supabase testando com @ e sem @
+                  final checar = await supabase
+                      .from('usuarios')
+                      .select('id')
+                      .or('usuario.ilike.$userLimpo,usuario.ilike.@$userLimpo')
+                      .timeout(const Duration(seconds: 6));
+
+                  if (checar.isNotEmpty) {
+                    final idBanco = checar.first['id'];
+                    u.id = idBanco.toString();
+                    await supabase.from('usuarios').update(mapNuvem).eq('id', idBanco).timeout(const Duration(seconds: 6));
                   } else {
-                    await supabase.from('usuarios').update(mapNuvem).ilike('usuario', antigoUser).timeout(const Duration(seconds: 6));
+                    // Fallback para atualizar direto em ambos os formatos
+                    await supabase
+                        .from('usuarios')
+                        .update(mapNuvem)
+                        .or('usuario.ilike.$userLimpo,usuario.ilike.@$userLimpo')
+                        .timeout(const Duration(seconds: 6));
                   }
                 } catch (_) {
                   try {
-                    await supabase.from('usuarios').update(u.toSupabaseMap()).ilike('usuario', antigoUser).timeout(const Duration(seconds: 6));
+                    final userLimpo = antigoUser.replaceAll('@', '');
+                    await supabase
+                        .from('usuarios')
+                        .update(u.toSupabaseMap())
+                        .or('usuario.ilike.$userLimpo,usuario.ilike.@$userLimpo')
+                        .timeout(const Duration(seconds: 6));
                   } catch (_) {}
                 }
 

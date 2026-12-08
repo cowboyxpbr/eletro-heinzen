@@ -206,9 +206,9 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
 
         final bool foiExcluido = meuUsuarioBanco == null;
         final String senhaBanco = (meuUsuarioBanco?['senha'] ?? '').toString().trim();
-        final bool senhaAlterada = meuUsuarioBanco != null &&
-            senhaBanco.isNotEmpty &&
-            senhaBanco != widget.usuarioLogado.senha.trim();
+        final bool mesmaSenha = CriptografiaHelper.verificarSenha(widget.usuarioLogado.senha.trim(), senhaBanco) || (senhaBanco == widget.usuarioLogado.senha.trim());
+        if (mesmaSenha && widget.usuarioLogado.senha != senhaBanco) { widget.usuarioLogado.senha = senhaBanco; }
+        final bool senhaAlterada = meuUsuarioBanco != null && senhaBanco.isNotEmpty && !mesmaSenha;
 
         if (foiExcluido || senhaAlterada) {
           _vigilanteSessaoSub?.cancel();

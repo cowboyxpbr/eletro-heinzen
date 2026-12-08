@@ -474,11 +474,70 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         ? cliCad!.telefone.trim()
         : (servico['telefone'] ?? '').toString().trim();
 
-    final emailCtrl = TextEditingController(text: emailAdm.isNotEmpty ? emailAdm : emailCli);
+    bool enviarParaEmailAdm = emailAdm.isNotEmpty;
+    bool enviarParaEmailCli = emailCli.isNotEmpty && emailCli.toLowerCase() != emailAdm.toLowerCase();
+
+    String montarListaEmailsSelecionados() {
+      final List<String> lista = [];
+      if (enviarParaEmailAdm && emailAdm.isNotEmpty) lista.add(emailAdm);
+      if (enviarParaEmailCli && emailCli.isNotEmpty && !lista.contains(emailCli)) lista.add(emailCli);
+      return lista.join(', ');
+    }
+
+    final emailCtrl = TextEditingController(text: montarListaEmailsSelecionados());
     final whatsCtrl = TextEditingController(text: whatsAdm.isNotEmpty ? whatsAdm : whatsCli);
 
-    final String nfNumLimpo = numeroNota.trim();
-    final bool temNF = nfNumLimpo.isNotEmpty || pdfUrl.trim().isNotEmpty || xmlUrl.trim().isNotEmpty || (pdfBytesCache != null && pdfBytesCache.isNotEmpty);
+    String nfNumLimpo = numeroNota.trim();
+    String pdfUrlAtivo = pdfUrl.trim();
+    String xmlUrlAtivo = xmlUrl.trim();
+    String idNotaAtivo = (plano?.notaIdApi ?? '').trim();
+
+    final cfgAtual = await ServicoFiscalBancario.carregarConfig();
+
+    // Se a O.S. ainda nao tinha o link da Notaas gravado, busca automaticamente na Notaas!
+    if (pdfUrlAtivo.isEmpty) {
+      try {
+        final listaRec = await ServicoFiscalBancario.listarNotasRecentesNotaas(cfgAtual);
+        final osDigits = numOS.replaceAll(RegExp(r'[^0-9]'), '');
+        final docCliDigits = (cliCad?.documento ?? plano?.cpfCnpj ?? servico['cpf_cnpj'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+        Map<String, dynamic>? matchNota;
+        for (final n in listaRec) {
+          final nNum = (n['numero'] ?? '').toString().trim();
+          final nRef = (n['referencia'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+          final nDoc = (n['documento'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+          final nCli = (n['cliente'] ?? '').toString().trim().toLowerCase();
+          if ((nfNumLimpo.isNotEmpty && nNum == nfNumLimpo) ||
+              (osDigits.isNotEmpty && nRef.isNotEmpty && nRef == osDigits) ||
+              (nfNumLimpo.isEmpty && docCliDigits.isNotEmpty && nDoc == docCliDigits) ||
+              (nfNumLimpo.isEmpty && cliNome.isNotEmpty && nCli.isNotEmpty && (nCli.contains(cliNome.toLowerCase()) || cliNome.toLowerCase().contains(nCli)))) {
+            matchNota = n;
+            break;
+          }
+        }
+        if (matchNota != null) {
+          idNotaAtivo = (matchNota['id'] ?? '').toString();
+          if (nfNumLimpo.isEmpty) nfNumLimpo = (matchNota['numero'] ?? '').toString();
+          pdfUrlAtivo = (matchNota['pdfUrl'] ?? '').toString();
+          xmlUrlAtivo = (matchNota['xmlUrl'] ?? '').toString();
+          if (plano != null && pdfUrlAtivo.isNotEmpty) {
+            plano.notaIdApi = idNotaAtivo;
+            if (plano.numeroNota.isEmpty) plano.numeroNota = nfNumLimpo;
+            plano.notaPdfUrl = pdfUrlAtivo;
+            plano.notaXmlUrl = xmlUrlAtivo;
+            final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
+            servico['descricao'] = novaDesc;
+            _salvarOuAtualizarServicoDeOS(
+              servico: servico,
+              novaDescricao: novaDesc,
+              totalAtualizado: plano.valorTotal,
+              novoStatusServico: (servico['status'] ?? 'A Receber').toString(),
+              novoStatusOS: CicloOSStatus.faturada,
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
     final List<ParcelaCobranca> todasParcelas = parcelasOverride ?? plano?.parcelas ?? [];
     final Map<int, Uint8List> boletosEmMem = Map<int, Uint8List>.from(boletosPdfCache ?? const {});
     final List<ParcelaCobranca> parcelasComBoleto = todasParcelas
@@ -486,7 +545,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         .toList();
     final bool temBoleto = parcelasComBoleto.isNotEmpty;
 
-    bool incluirNF = temNF;
+    bool incluirNF = true;
     bool incluirBoleto = temBoleto;
 
     Uint8List? pdfEmMem = pdfBytesCache;
@@ -495,29 +554,25 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
     Future<Uint8List?> obterPdf() async {
       if (pdfEmMem != null && pdfEmMem!.isNotEmpty) return pdfEmMem;
-      if (pdfUrl.trim().isEmpty) return null;
-      final cfg = await ServicoFiscalBancario.carregarConfig();
-      pdfEmMem = await ServicoFiscalBancario.baixarArquivoNotaas(cfg, pdfUrl);
+      if (pdfUrlAtivo.trim().isEmpty) return null;
+      pdfEmMem = await ServicoFiscalBancario.baixarArquivoNotaas(cfgAtual, pdfUrlAtivo);
       return pdfEmMem;
     }
 
     Future<Uint8List?> obterXml() async {
       if (xmlEmMem != null && xmlEmMem!.isNotEmpty) return xmlEmMem;
-      if (xmlUrl.trim().isEmpty) return null;
-      final cfg = await ServicoFiscalBancario.carregarConfig();
-      xmlEmMem = await ServicoFiscalBancario.baixarArquivoNotaas(cfg, xmlUrl);
+      if (xmlUrlAtivo.trim().isEmpty) return null;
+      xmlEmMem = await ServicoFiscalBancario.baixarArquivoNotaas(cfgAtual, xmlUrlAtivo);
       return xmlEmMem;
     }
 
     Future<List<Map<String, dynamic>>> obterPdfsBoletos() async {
       final List<Map<String, dynamic>> lista = [];
-      ConfigFiscalBancaria? cfg;
       final int totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
       for (final p in parcelasComBoleto) {
         Uint8List? b = boletosEmMem[p.numero];
         if ((b == null || b.isEmpty) && p.linhaDigitavel.trim().isNotEmpty) {
-          cfg ??= await ServicoFiscalBancario.carregarConfig();
-          b = await ServicoFiscalBancario.baixarPdfBoletoSicredi(cfg, p.linhaDigitavel);
+          b = await ServicoFiscalBancario.baixarPdfBoletoSicredi(cfgAtual, p.linhaDigitavel);
           if (b != null && b.isNotEmpty) boletosEmMem[p.numero] = b;
         }
         if (b != null && b.isNotEmpty) {
@@ -541,34 +596,44 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final nomeArqPdf = 'DANFSE_NF_${nfLimpa}_${nomeBase}$osLimpa.pdf';
     final nomeArqXml = 'XML_NF_${nfLimpa}_${nomeBase}$osLimpa.xml';
 
-    final cfgAtual = await ServicoFiscalBancario.carregarConfig();
+    final baseOrigin = kIsWeb ? Uri.base.origin : 'https://eletro-heinzen.vercel.app';
     String linkPublicoPdf = '';
     String linkPublicoXml = '';
-    final matchIdNota = RegExp(r'/invoices/([a-zA-Z0-9_-]+)/').firstMatch('$pdfUrl $xmlUrl');
-    final String idNotaResolved = (plano?.notaIdApi ?? '').trim().isNotEmpty
-        ? plano!.notaIdApi.trim()
-        : (matchIdNota?.group(1) ?? '');
+    final matchIdNota = RegExp(r'/invoices/([a-zA-Z0-9_-]+)/').firstMatch('$pdfUrlAtivo $xmlUrlAtivo');
+    final String idNotaResolved = idNotaAtivo.isNotEmpty ? idNotaAtivo : (matchIdNota?.group(1) ?? '');
     if (idNotaResolved.isNotEmpty && cfgAtual.apiFiscalToken.trim().isNotEmpty) {
       final keyB64 = base64Url.encode(utf8.encode(cfgAtual.apiFiscalToken.trim()));
-      final baseOrigin = kIsWeb ? Uri.base.origin : 'https://eletro-heinzen.vercel.app';
       linkPublicoPdf = '$baseOrigin/api/notaas?dl=pdf&id=$idNotaResolved&k=$keyB64';
       linkPublicoXml = '$baseOrigin/api/notaas?dl=xml&id=$idNotaResolved&k=$keyB64';
+    }
+
+    String gerarLinkPdfBoleto(String linhaDig) {
+      if (linhaDig.trim().isEmpty || !cfgAtual.temSicredi) return '';
+      final sMap = {
+        'amb': cfgAtual.ambiente,
+        'ben': cfgAtual.sicrediBeneficiario.trim(),
+        'coop': cfgAtual.sicrediCooperativa.trim(),
+        'cod': cfgAtual.sicrediCodigoAcesso.trim(),
+        'key': cfgAtual.sicrediApiKey.trim(),
+      };
+      final sB64 = base64Url.encode(utf8.encode(jsonEncode(sMap)));
+      return '$baseOrigin/api/notaas?dl=boleto&ld=${Uri.encodeQueryComponent(linhaDig.trim())}&s=$sB64';
     }
 
     String montarTextoWhats() {
       final sb = StringBuffer('Olá! Segue o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' ($numOS)' : ''}:');
       if (incluirNF) {
-        sb.write('\n\n📄 *NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'}*');
-        if (linkPublicoPdf.isNotEmpty) sb.write('\n🔗 Baixar DANFSe (PDF): $linkPublicoPdf');
-        if (linkPublicoXml.isNotEmpty) sb.write('\n🔗 Baixar XML Oficial: $linkPublicoXml');
+        sb.write('\n\n📄 *Nota Fiscal NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'}*');
+        if (linkPublicoPdf.isNotEmpty) sb.write('\n📥 Abrir/Baixar Nota Fiscal (PDF): $linkPublicoPdf');
+        if (linkPublicoXml.isNotEmpty) sb.write('\n📥 Abrir/Baixar XML Oficial: $linkPublicoXml');
       }
       if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
         final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
         for (final p in parcelasComBoleto) {
           final vStr = p.valor.toStringAsFixed(2).replaceAll('.', ',');
-          sb.write('\n\n🏦 *Boleto ${p.numero}/$totP* (Venc. ${p.vencimento} • R\$ $vStr)');
-          if (p.linhaDigitavel.trim().isNotEmpty) sb.write('\nLinha Digitável: ${p.linhaDigitavel.trim()}');
-          if (p.qrCodePix.trim().isNotEmpty) sb.write('\nPix Copia e Cola: ${p.qrCodePix.trim()}');
+          final linkBolPdf = gerarLinkPdfBoleto(p.linhaDigitavel);
+          sb.write('\n\n🏦 *Boleto ${p.numero}/$totP (PDF)* • Vencimento: ${p.vencimento} • Valor: R\$ $vStr');
+          if (linkBolPdf.isNotEmpty) sb.write('\n📥 Abrir/Baixar Boleto em PDF: $linkBolPdf');
         }
       }
       return sb.toString();
@@ -576,32 +641,47 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
     String montarAssuntoEmail() {
       if (incluirNF && incluirBoleto) {
-        return 'NFS-e Nº $nfNumLimpo + Boleto(s) - $cliNome - Eletro Heinzen';
+        return 'Nota Fiscal NFS-e Nº $nfNumLimpo + Boleto(s) em PDF - $cliNome - Eletro Heinzen';
       } else if (incluirNF) {
-        return 'Nota Fiscal NFS-e Nº $nfNumLimpo - $cliNome - Eletro Heinzen';
+        return 'Nota Fiscal NFS-e Nº $nfNumLimpo (PDF + XML) - $cliNome - Eletro Heinzen';
       } else {
-        return 'Boleto(s) para Pagamento - $cliNome - Eletro Heinzen';
+        return 'Boleto(s) em PDF para Pagamento - $cliNome - Eletro Heinzen';
       }
     }
 
     String montarCorpoEmail() {
-      final sb = StringBuffer('Prezados,\n\nSegue(m) documento(s) referente(s) aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. $numOS)' : ''}:');
+      final sb = StringBuffer('Prezados,\n\nSegue(m) o(s) documento(s) oficial(is) em PDF referente(s) aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. $numOS)' : ''}:');
       if (incluirNF) {
-        sb.write('\n\n- Nota Fiscal de Serviço Eletrônica (NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'})');
-        if (linkPublicoPdf.isNotEmpty) sb.write('\n  Baixar DANFSe (PDF Oficial): $linkPublicoPdf');
-        if (linkPublicoXml.isNotEmpty) sb.write('\n  Baixar XML Oficial: $linkPublicoXml');
+        sb.write('\n\n📄 NOTA FISCAL DE SERVIÇO (NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'}):');
+        if (linkPublicoPdf.isNotEmpty) sb.write('\n- Clique para baixar o DANFSe (PDF Oficial): $linkPublicoPdf');
+        if (linkPublicoXml.isNotEmpty) sb.write('\n- Clique para baixar o XML Oficial: $linkPublicoXml');
       }
       if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
         final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
+        sb.write('\n\n🏦 BOLETO(S) BANCÁRIO(S) EM PDF:');
         for (final p in parcelasComBoleto) {
           final vStr = p.valor.toStringAsFixed(2).replaceAll('.', ',');
-          sb.write('\n\n- Boleto Parcela ${p.numero}/$totP | Vencimento: ${p.vencimento} | Valor: R\$ $vStr');
-          if (p.linhaDigitavel.trim().isNotEmpty) sb.write('\n  Linha Digitável: ${p.linhaDigitavel.trim()}');
-          if (p.qrCodePix.trim().isNotEmpty) sb.write('\n  Pix Copia e Cola: ${p.qrCodePix.trim()}');
+          final linkBolPdf = gerarLinkPdfBoleto(p.linhaDigitavel);
+          sb.write('\n- Parcela ${p.numero}/$totP | Vencimento: ${p.vencimento} | Valor: R\$ $vStr');
+          if (linkBolPdf.isNotEmpty) sb.write('\n  Clique para baixar o Boleto em PDF: $linkBolPdf');
         }
       }
       sb.write('\n\nAtenciosamente,\nEletro Heinzen');
       return sb.toString();
+    }
+
+    Future<List<Map<String, dynamic>>> baixarArquivosSelecionadosNoAparelho() async {
+      final List<Map<String, dynamic>> selecionados = [];
+      if (incluirNF) {
+        final b = await obterPdf();
+        final x = await obterXml();
+        if (b != null && b.isNotEmpty) selecionados.add({'bytes': b, 'nome': nomeArqPdf, 'mime': 'application/pdf'});
+        if (x != null && x.isNotEmpty) selecionados.add({'bytes': x, 'nome': nomeArqXml, 'mime': 'application/xml'});
+      }
+      if (incluirBoleto) {
+        selecionados.addAll(await obterPdfsBoletos());
+      }
+      return selecionados;
     }
 
     if (!mounted) return;
@@ -617,9 +697,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  temNF && temBoleto
-                      ? 'Central NF-e Nº $nfNumLimpo + Boleto(s)'
-                      : (temNF ? 'Central da NFS-e Nº $nfNumLimpo' : 'Central de Boleto(s) Sicredi'),
+                  'Enviar / Baixar PDF (NF ${nfNumLimpo.isNotEmpty ? "Nº $nfNumLimpo" : ""}${temBoleto ? " + Boleto" : ""})',
                   style: const TextStyle(color: corVerdeWhats, fontSize: 14.5, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -635,19 +713,58 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                 children: [
                   Text('Condomínio: $cliNome', style: const TextStyle(color: corTextoClaro, fontWeight: FontWeight.bold, fontSize: 13.5)),
                   if (numOS.isNotEmpty) Text('Referência: #$numOS', style: const TextStyle(color: Colors.orangeAccent, fontSize: 11.5, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  // SELETOR SIMULTANEO OU SEPARADO
+                  const SizedBox(height: 10),
+                  // 1. CAIXA PARA MARCAR O QUE QUER ENVIAR/BAIXAR: SO NOTA | SO BOLETO | OS 2 JUNTOS
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: const Color(0xFF142030),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white12),
+                      border: Border.all(color: corCianoEletrico.withOpacity(0.5)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('O QUE ANEXAR / ENVIAR (SIMULTÂNEO OU SEPARADO):', style: TextStyle(color: corCianoSuave, fontSize: 10, fontWeight: FontWeight.bold)),
+                        const Text('1. MARQUE O QUE DESEJA BAIXAR E ENVIAR (EM PDF):', style: TextStyle(color: corCianoEletrico, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            ChoiceChip(
+                              label: const Text('📄 Só Nota Fiscal (PDF)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              selected: incluirNF && !incluirBoleto,
+                              selectedColor: Colors.amberAccent,
+                              onSelected: (_) => setN(() {
+                                incluirNF = true;
+                                incluirBoleto = false;
+                              }),
+                            ),
+                            ChoiceChip(
+                              label: const Text('🏦 Só Boleto (PDF)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              selected: !incluirNF && incluirBoleto,
+                              selectedColor: Colors.orangeAccent,
+                              onSelected: temBoleto
+                                  ? (_) => setN(() {
+                                        incluirNF = false;
+                                        incluirBoleto = true;
+                                      })
+                                  : null,
+                            ),
+                            ChoiceChip(
+                              label: const Text('✅ Os 2 Juntos (Nota + Boleto PDF)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              selected: incluirNF && incluirBoleto,
+                              selectedColor: corVerdeWhats,
+                              onSelected: temBoleto
+                                  ? (_) => setN(() {
+                                        incluirNF = true;
+                                        incluirBoleto = true;
+                                      })
+                                  : null,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
                         CheckboxListTile(
                           value: incluirNF,
                           dense: true,
@@ -655,9 +772,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           contentPadding: EdgeInsets.zero,
                           activeColor: Colors.amberAccent,
                           checkColor: Colors.black,
-                          title: Text('NFS-e ${nfNumLimpo.isNotEmpty ? 'Nº $nfNumLimpo ' : ''}(DANFSe PDF + XML)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: temNF ? corTextoClaro : Colors.grey)),
-                          subtitle: temNF ? null : const Text('Nenhuma NFS-e emitida nesta O.S.', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
-                          onChanged: temNF ? (v) => setN(() => incluirNF = v ?? false) : null,
+                          title: Text('Nota Fiscal NFS-e ${nfNumLimpo.isNotEmpty ? "Nº $nfNumLimpo " : ""}(DANFSe PDF + XML)', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: corTextoClaro)),
+                          onChanged: (v) => setN(() => incluirNF = v ?? false),
                         ),
                         CheckboxListTile(
                           value: incluirBoleto,
@@ -666,106 +782,139 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           contentPadding: EdgeInsets.zero,
                           activeColor: Colors.orangeAccent,
                           checkColor: Colors.black,
-                          title: Text('Boleto(s) Sicredi${temBoleto ? ' (${parcelasComBoleto.length}x)' : ''}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: temBoleto ? corTextoClaro : Colors.grey)),
-                          subtitle: temBoleto ? null : const Text('Nenhum boleto Sicredi registrado ainda', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          title: Text('Boleto(s) em PDF${temBoleto ? " (${parcelasComBoleto.length}x)" : " (nenhum boleto API registrado)"}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: temBoleto ? corTextoClaro : Colors.grey)),
                           onChanged: temBoleto ? (v) => setN(() => incluirBoleto = v ?? false) : null,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 10),
                   if (carregandoArq)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 8),
                       child: LinearProgressIndicator(color: corCianoEletrico),
                     ),
-                  // 1. BOTOES DE DOWNLOAD (PDF DANFSe, XML E BOLETOS)
-                  const Text('1. BAIXAR ARQUIVOS OFICIAIS:', style: TextStyle(color: corCianoEletrico, fontSize: 10.5, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      if (temNF)
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.amberAccent), foregroundColor: Colors.amberAccent, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                          icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
-                          label: const Text('DANFSe (PDF)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          onPressed: carregandoArq ? null : () async {
-                            setN(() => carregandoArq = true);
-                            final b = await obterPdf();
-                            setN(() => carregandoArq = false);
-                            if (b != null && b.isNotEmpty) {
-                              await ServicoArquivoUniversal.compartilharOuBaixarPdf(b, nomeArqPdf, 'DANFSe NFS-e Nº $nfNumLimpo - $cliNome');
-                            } else if (dCtx.mounted) {
-                              ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ PDF ainda em processamento ou indisponível.')));
-                            }
-                          },
-                        ),
-                      if (temNF)
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(side: const BorderSide(color: corCianoEletrico), foregroundColor: corCianoEletrico, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                          icon: const Icon(Icons.code_rounded, size: 16),
-                          label: const Text('XML Oficial', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          onPressed: carregandoArq ? null : () async {
-                            setN(() => carregandoArq = true);
-                            final x = await obterXml();
-                            setN(() => carregandoArq = false);
-                            if (x != null && x.isNotEmpty) {
-                              await ServicoArquivoUniversal.compartilharOuBaixarArquivo(x, nomeArqXml, 'application/xml', 'XML NFS-e Nº $nfNumLimpo - $cliNome');
-                            } else if (dCtx.mounted) {
-                              ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ XML indisponível para esta nota.')));
-                            }
-                          },
-                        ),
-                      if (temBoleto)
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.orangeAccent), foregroundColor: Colors.orangeAccent, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                          icon: const Icon(Icons.account_balance_rounded, size: 16),
-                          label: Text('Boleto${parcelasComBoleto.length > 1 ? 's' : ''} (PDF)', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          onPressed: carregandoArq ? null : () async {
-                            setN(() => carregandoArq = true);
-                            final bols = await obterPdfsBoletos();
-                            setN(() => carregandoArq = false);
-                            if (bols.isNotEmpty) {
-                              await ServicoArquivoUniversal.compartilharVariosArquivos(bols, 'Boleto(s) Sicredi - $cliNome');
-                            } else if (dCtx.mounted) {
-                              ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ PDF do Boleto indisponível ou Sicredi não retornou arquivo.')));
-                            }
-                          },
-                        ),
-                    ],
+                  const SizedBox(height: 10),
+                  // BOTAO DIRETO PARA APENAS BAIXAR OS PDFs NO PC / CELULAR
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.amberAccent), foregroundColor: Colors.amberAccent, padding: const EdgeInsets.symmetric(vertical: 10)),
+                      icon: const Icon(Icons.download_rounded, size: 17),
+                      label: Text(
+                        incluirNF && incluirBoleto
+                            ? 'Baixar PDF da Nota + PDF do Boleto no Aparelho'
+                            : (incluirBoleto ? 'Baixar PDF do(s) Boleto(s) no Aparelho' : 'Baixar DANFSe (PDF) + XML no Aparelho'),
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                      ),
+                      onPressed: carregandoArq
+                          ? null
+                          : () async {
+                              setN(() => carregandoArq = true);
+                              final arqs = await baixarArquivosSelecionadosNoAparelho();
+                              setN(() => carregandoArq = false);
+                              if (arqs.isNotEmpty) {
+                                await ServicoArquivoUniversal.compartilharVariosArquivos(arqs, 'Documentos Fiscais - $cliNome');
+                              } else if (dCtx.mounted) {
+                                ScaffoldMessenger.of(dCtx).showSnackBar(
+                                  const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ PDF ainda não encontrado na API. Verifique se a nota foi emitida na Notaas.')),
+                                );
+                              }
+                            },
+                    ),
                   ),
-                  if (incluirNF && incluirBoleto) ...[
-                    const SizedBox(height: 6),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(side: const BorderSide(color: corVerdeWhats), foregroundColor: corVerdeWhats),
-                        icon: const Icon(Icons.download_for_offline_rounded, size: 16),
-                        label: const Text('Baixar Tudo Selecionado (DANFSe + XML + Boleto)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        onPressed: carregandoArq ? null : () async {
-                          setN(() => carregandoArq = true);
-                          final b = await obterPdf();
-                          final x = await obterXml();
-                          final bols = await obterPdfsBoletos();
-                          setN(() => carregandoArq = false);
-                          final List<Map<String, dynamic>> tudo = [];
-                          if (b != null && b.isNotEmpty) tudo.add({'bytes': b, 'nome': nomeArqPdf, 'mime': 'application/pdf'});
-                          if (x != null && x.isNotEmpty) tudo.add({'bytes': x, 'nome': nomeArqXml, 'mime': 'application/xml'});
-                          tudo.addAll(bols);
-                          if (tudo.isNotEmpty) {
-                            await ServicoArquivoUniversal.compartilharVariosArquivos(tudo, 'Faturamento Completo - $cliNome');
-                          } else if (dCtx.mounted) {
-                            ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Nenhum arquivo disponível para download.')));
-                          }
+                  const SizedBox(height: 12),
+                  // 2. ENVIAR VIA GMAIL (PARA 1 OU MAIS EMAILS CADASTRADOS)
+                  const Text('2. ENVIAR PELO GMAIL (MARQUE 1 OU MAIS E-MAILS CADASTRADOS):', style: TextStyle(color: Colors.lightBlueAccent, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                  if (emailAdm.isNotEmpty || emailCli.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    if (emailAdm.isNotEmpty)
+                      CheckboxListTile(
+                        value: enviarParaEmailAdm,
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: EdgeInsets.zero,
+                        activeColor: Colors.lightBlueAccent,
+                        checkColor: Colors.black,
+                        title: Text('🏢 Administradora: $emailAdm', style: const TextStyle(fontSize: 11, color: corTextoClaro)),
+                        onChanged: (v) {
+                          setN(() {
+                            enviarParaEmailAdm = v ?? false;
+                            emailCtrl.text = montarListaEmailsSelecionados();
+                          });
                         },
                       ),
-                    ),
+                    if (emailCli.isNotEmpty && emailCli.toLowerCase() != emailAdm.toLowerCase())
+                      CheckboxListTile(
+                        value: enviarParaEmailCli,
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: EdgeInsets.zero,
+                        activeColor: Colors.lightBlueAccent,
+                        checkColor: Colors.black,
+                        title: Text('✉️ Condomínio / Cliente: $emailCli', style: const TextStyle(fontSize: 11, color: corTextoClaro)),
+                        onChanged: (v) {
+                          setN(() {
+                            enviarParaEmailCli = v ?? false;
+                            emailCtrl.text = montarListaEmailsSelecionados();
+                          });
+                        },
+                      ),
                   ],
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'E-mail(s) Destino (separe por vírgula p/ enviar p/ vários)',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 10)),
+                      icon: const Icon(Icons.email_rounded, size: 17),
+                      label: const Text('✉️ Baixar PDF e Carregar no meu Gmail', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      onPressed: carregandoArq
+                          ? null
+                          : () async {
+                              if (!incluirNF && !incluirBoleto) {
+                                ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
+                                return;
+                              }
+                              final assunto = montarAssuntoEmail();
+                              final corpo = montarCorpoEmail();
+                              setN(() => carregandoArq = true);
+                              final anexos = await baixarArquivosSelecionadosNoAparelho();
+                              setN(() => carregandoArq = false);
+
+                              if (!kIsWeb && anexos.isNotEmpty) {
+                                await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
+                              } else {
+                                for (final a in anexos) {
+                                  await ServicoArquivoUniversal.compartilharOuBaixarArquivo(
+                                    a['bytes'] as Uint8List,
+                                    a['nome'] as String,
+                                    (a['mime'] ?? 'application/pdf').toString(),
+                                    corpo,
+                                  );
+                                }
+                                final dest = emailCtrl.text.trim();
+                                try {
+                                  await Clipboard.setData(ClipboardData(text: nomeArqPdf));
+                                } catch (_) {}
+                                final urlGmail = Uri.parse(
+                                  'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
+                                );
+                                await launchUrl(urlGmail, mode: LaunchMode.externalApplication);
+                              }
+                            },
+                    ),
+                  ),
                   const SizedBox(height: 12),
-                  // 2. ENVIO POR WHATSAPP
-                  const Text('2. ENVIAR PARA WHATSAPP (ADM / SÍNDICO):', style: TextStyle(color: corVerdeWhats, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                  // 3. ENVIAR VIA WHATSAPP
+                  const Text('3. ENVIAR PELO WHATSAPP (ADM / SÍNDICO):', style: TextStyle(color: corVerdeWhats, fontSize: 10.5, fontWeight: FontWeight.bold)),
                   if (whatsAdm.isNotEmpty || whatsCli.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Wrap(
@@ -785,133 +934,42 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     ),
                   ],
                   const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(child: TextField(controller: whatsCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'WhatsApp Destino', isDense: true))),
-                      const SizedBox(width: 8),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
-                        icon: const Icon(Icons.chat, size: 16),
-                        label: Text(kIsWeb ? 'Abrir Gmail' : 'Enviar', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                        onPressed: carregandoArq ? null : () async {
-                          if (!incluirNF && !incluirBoleto) {
-                            ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque NFS-e e/ou Boleto acima para enviar!')));
-                            return;
-                          }
-                          final textoZap = montarTextoWhats();
-                          setN(() => carregandoArq = true);
-                          final List<Map<String, dynamic>> arquivosZap = [];
-                          if (incluirNF) {
-                            final b = await obterPdf();
-                            if (b != null && b.isNotEmpty) arquivosZap.add({'bytes': b, 'nome': nomeArqPdf, 'mime': 'application/pdf'});
-                          }
-                          if (incluirBoleto) {
-                            arquivosZap.addAll(await obterPdfsBoletos());
-                          }
-                          setN(() => carregandoArq = false);
-
-                          if (!kIsWeb && arquivosZap.isNotEmpty) {
-                            await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
-                          } else {
-                            for (final a in arquivosZap) {
-                              await ServicoArquivoUniversal.compartilharOuBaixarPdf(a['bytes'] as Uint8List, a['nome'] as String, textoZap);
-                            }
-                            final dig = whatsCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
-                            if (dig.isNotEmpty) {
-                              final fone = dig.startsWith('55') ? dig : '55$dig';
-                              await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
-                            }
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  // 3. ENVIO POR E-MAIL
-                  const Text('3. ENVIAR POR E-MAIL (ADM / CLIENTE):', style: TextStyle(color: Colors.lightBlueAccent, fontSize: 10.5, fontWeight: FontWeight.bold)),
-                  if (emailAdm.isNotEmpty || emailCli.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        if (emailAdm.isNotEmpty)
-                          ActionChip(
-                            label: Text('🏢 Adm: $emailAdm', style: const TextStyle(fontSize: 10)),
-                            onPressed: () => setN(() => emailCtrl.text = emailAdm),
-                          ),
-                        if (emailCli.isNotEmpty)
-                          ActionChip(
-                            label: Text('✉️ Cliente: $emailCli', style: const TextStyle(fontSize: 10)),
-                            onPressed: () => setN(() => emailCtrl.text = emailCli),
-                          ),
-                      ],
-                    ),
-                  ],
+                  TextField(controller: whatsCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'WhatsApp Destino', isDense: true)),
                   const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(child: TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-mail Destino', isDense: true))),
-                      const SizedBox(width: 8),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black),
-                        icon: const Icon(Icons.email_outlined, size: 16),
-                        label: Text(kIsWeb ? 'Abrir Gmail' : 'Enviar', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                        onPressed: carregandoArq ? null : () async {
-                          if (!incluirNF && !incluirBoleto) {
-                            ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque NFS-e e/ou Boleto acima para enviar!')));
-                            return;
-                          }
-                          final assunto = montarAssuntoEmail();
-                          final corpo = montarCorpoEmail();
-                          setN(() => carregandoArq = true);
-                          final List<Map<String, dynamic>> anexos = [];
-                          if (incluirNF) {
-                            final b = await obterPdf();
-                            final x = await obterXml();
-                            if (b != null && b.isNotEmpty) anexos.add({'bytes': b, 'nome': nomeArqPdf, 'mime': 'application/pdf'});
-                            if (x != null && x.isNotEmpty) anexos.add({'bytes': x, 'nome': nomeArqXml, 'mime': 'application/xml'});
-                          }
-                          if (incluirBoleto) {
-                            anexos.addAll(await obterPdfsBoletos());
-                          }
-                          setN(() => carregandoArq = false);
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 10)),
+                      icon: const Icon(Icons.chat_rounded, size: 17),
+                      label: const Text('🟢 Baixar PDF e Enviar no WhatsApp', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      onPressed: carregandoArq
+                          ? null
+                          : () async {
+                              if (!incluirNF && !incluirBoleto) {
+                                ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
+                                return;
+                              }
+                              final textoZap = montarTextoWhats();
+                              setN(() => carregandoArq = true);
+                              final arquivosZap = (await baixarArquivosSelecionadosNoAparelho())
+                                  .where((a) => (a['nome'] as String).toLowerCase().endsWith('.pdf'))
+                                  .toList();
+                              setN(() => carregandoArq = false);
 
-                          if (!kIsWeb && anexos.isNotEmpty) {
-                            await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
-                          } else {
-                            for (final a in anexos) {
-                              await ServicoArquivoUniversal.compartilharOuBaixarArquivo(a['bytes'] as Uint8List, a['nome'] as String, (a['mime'] ?? 'application/octet-stream').toString(), corpo);
-                            }
-                            final dest = emailCtrl.text.trim();
-                            if (kIsWeb) {
-                              try {
-                                await Clipboard.setData(ClipboardData(text: nomeArqPdf));
-                                if (dCtx.mounted) {
-                                  ScaffoldMessenger.of(dCtx).showSnackBar(
-                                    SnackBar(
-                                      backgroundColor: corVerdeWhats,
-                                      duration: const Duration(seconds: 5),
-                                      content: Text('✅ Links incluídos no e-mail e nome "$nomeArqPdf" copiado no Ctrl+V!'),
-                                    ),
-                                  );
+                              if (!kIsWeb && arquivosZap.isNotEmpty) {
+                                await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
+                              } else {
+                                for (final a in arquivosZap) {
+                                  await ServicoArquivoUniversal.compartilharOuBaixarPdf(a['bytes'] as Uint8List, a['nome'] as String, textoZap);
                                 }
-                              } catch (_) {}
-                              final urlGmail = Uri.parse(
-                                'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
-                              );
-                              await launchUrl(urlGmail, mode: LaunchMode.externalApplication);
-                            } else {
-                              final uriMail = Uri(
-                                scheme: 'mailto',
-                                path: dest,
-                                queryParameters: {'subject': assunto, 'body': corpo},
-                              );
-                              await launchUrl(uriMail, mode: LaunchMode.externalApplication);
-                            }
-                          }
-                        },
-                      ),
-                    ],
+                                final dig = whatsCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+                                if (dig.isNotEmpty) {
+                                  final fone = dig.startsWith('55') ? dig : '55$dig';
+                                  await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
+                                }
+                              }
+                            },
+                    ),
                   ),
                 ],
               ),
@@ -921,7 +979,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       ),
     );
   }
-
   void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
     final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
     final num unit = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
@@ -2924,7 +2981,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                 ),
                                               ),
                                             );
-                                            if (formaPagamento != 'Boleto Parcelado') {
+                                            if (true) {
                                               _abrirCentralEnvioDownloadNFSe(
                                                 servico: servico,
                                                 numeroNota: ret.numeroDocumento,
@@ -3330,7 +3387,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                         clienteCep: cepFinal,
                                         valor: p.valor,
                                         vencimentoIso: fmtIso.format(dtVenc),
-                                        seuNumero: '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}',
+                                        seuNumero: notaCtrl.text.trim().isNotEmpty ? (previewParcelas.length == 1 ? 'nf${notaCtrl.text.trim()}' : 'nf${notaCtrl.text.trim()}-${p.numero}') : '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}',
                                       );
                                       ultimoRetorno = retB.mensagem;
                                       if (retB.sucesso) {

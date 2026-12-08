@@ -28,8 +28,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
   String _filtroPesquisa = '';
   bool _mostrarBusca = false;
 
-  List<UsuarioApp> get _tecnicosDeCampo =>
-      _tecnicos.where((u) => !u.isMaster && u.usuario.trim().toLowerCase() != 'admin').toList();
+  List<UsuarioApp> get _tecnicosDeCampo => _tecnicos;
 
   String _formatarLaudoNumerado(String? raw) {
     if (raw == null || raw.trim().isEmpty) return '';

@@ -1,14 +1,54 @@
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key, x-target-url, Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key, x-target-url, Authorization, cooperativa, posto, context');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
 
-  // Suporte a link direto clicavel no E-mail / WhatsApp: /api/notaas?dl=pdf&id=INVOICE_ID&k=BASE64_KEY
-  if (req.method === 'GET' && req.query && req.query.dl && req.query.id && req.query.k) {
+  // 1. Link direto para baixar o arquivo .PDF oficial do BOLETO SICREDI
+  if (req.method === 'GET' && req.query && req.query.dl === 'boleto' && req.query.ld && req.query.s) {
+    try {
+      const cfgJson = JSON.parse(Buffer.from(String(req.query.s), 'base64').toString('utf8'));
+      const ehSandbox = cfgJson.amb !== 'producao';
+      const baseUrl = ehSandbox ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
+      const bodyAuth = `grant_type=password&username=${encodeURIComponent(String(cfgJson.ben) + String(cfgJson.coop))}&password=${encodeURIComponent(String(cfgJson.cod))}&scope=cobranca`;
+
+      const authResp = await fetch(`${baseUrl}/auth/openapi/token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'x-api-key': String(cfgJson.key),
+          'context': 'COBRANCA',
+        },
+        body: bodyAuth,
+      });
+      if (!authResp.ok) {
+        return res.status(authResp.status).send('Falha ao autenticar no Sicredi para baixar o PDF do boleto.');
+      }
+      const authData = await authResp.json();
+      const accessToken = authData.access_token || '';
+      const linhaDig = String(req.query.ld).trim();
+
+      const pdfResp = await fetch(`${baseUrl}/cobranca/boleto/v1/boletos/pdf?linhaDigitavel=${encodeURIComponent(linhaDig)}`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'x-api-key': String(cfgJson.key),
+        },
+      });
+      const bufBol = Buffer.from(await pdfResp.arrayBuffer());
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'inline; filename="Boleto_Sicredi.pdf"');
+      return res.status(pdfResp.status).send(bufBol);
+    } catch (e) {
+      return res.status(502).send(`Erro ao gerar PDF do boleto: ${e.message}`);
+    }
+  }
+
+  // 2. Link direto para baixar o arquivo .PDF (DANFSe) ou .XML oficial da NOTA FISCAL
+  if (req.method === 'GET' && req.query && (req.query.dl === 'pdf' || req.query.dl === 'xml') && req.query.id && req.query.k) {
     try {
       const apiKey = Buffer.from(String(req.query.k), 'base64').toString('utf8').trim();
       const tipo = String(req.query.dl).toLowerCase() === 'xml' ? 'xml' : 'pdf';
@@ -17,10 +57,10 @@ export default async function handler(req, res) {
       const upDl = await fetch(urlDl, { headers: { 'x-api-key': apiKey } });
       const bufDl = Buffer.from(await upDl.arrayBuffer());
       res.setHeader('Content-Type', tipo === 'xml' ? 'application/xml' : 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="NFSe_${idLimpo}.${tipo}"`);
+      res.setHeader('Content-Disposition', `inline; filename="DANFSe_${idLimpo}.${tipo}"`);
       return res.status(upDl.status).send(bufDl);
     } catch (e) {
-      return res.status(502).send(`Erro ao baixar arquivo oficial: ${e.message}`);
+      return res.status(502).send(`Erro ao baixar PDF da Nota Fiscal: ${e.message}`);
     }
   }
 
@@ -40,6 +80,9 @@ export default async function handler(req, res) {
     };
     if (req.headers['x-api-key']) headersOut['x-api-key'] = req.headers['x-api-key'];
     if (req.headers['authorization']) headersOut['Authorization'] = req.headers['authorization'];
+    if (req.headers['cooperativa']) headersOut['cooperativa'] = req.headers['cooperativa'];
+    if (req.headers['posto']) headersOut['posto'] = req.headers['posto'];
+    if (req.headers['context']) headersOut['context'] = req.headers['context'];
 
     const fetchOpts = {
       method: req.method,

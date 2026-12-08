@@ -50,7 +50,7 @@ class ConfigFiscalBancaria {
     this.sicrediCodigoAcesso = '',
     this.sicrediCooperativa = '',
     this.sicrediPosto = '',
-    this.sicrediBeneficiario = '',
+    this.sicrediBeneficiario = '06985',
   });
 
   bool get temCertificado => pfxBase64.trim().isNotEmpty && pfxSenha.trim().isNotEmpty;
@@ -722,21 +722,67 @@ class ServicoFiscalBancario {
     final baseUrl = ehSandbox ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
 
     try {
-      // 1. Autenticacao OAuth2 Sicredi
+      final docLimpo = clienteDoc.replaceAll(RegExp(r'[^0-9]'), '');
+      if (docLimpo.length != 11 && docLimpo.length != 14) {
+        return RetornoEmissaoOficial(
+          sucesso: false,
+          mensagem: 'CPF/CNPJ do pagador inválido ($clienteDoc). Informe 11 ou 14 dígitos para registrar o boleto no Sicredi.',
+        );
+      }
+
+      // Auto-cadastro do Pagador: se faltar CEP, endereco ou cidade e for CNPJ, busca na Receita Federal (BrasilAPI) + ViaCEP
+      String nomePag = clienteNome.trim();
+      String endPag = clienteEndereco.trim();
+      String cidPag = (clienteCidade ?? '').trim();
+      String ufPag = (clienteUf ?? 'SC').trim().toUpperCase();
+      String cepPag = (clienteCep ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+
+      if (docLimpo.length == 14 && (cepPag.length != 8 || endPag.isEmpty || cidPag.isEmpty)) {
+        try {
+          final rCnpj = await http.get(Uri.parse('https://brasilapi.com.br/api/cnpj/v1/$docLimpo')).timeout(const Duration(seconds: 6));
+          if (rCnpj.statusCode == 200) {
+            final rec = jsonDecode(rCnpj.body);
+            if (rec is Map) {
+              final cepR = (rec['cep'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+              if (cepPag.length != 8 && cepR.length == 8) cepPag = cepR;
+              if ((rec['razao_social'] ?? '').toString().trim().isNotEmpty) nomePag = rec['razao_social'].toString().trim();
+              if (endPag.isEmpty && (rec['logradouro'] ?? '').toString().trim().isNotEmpty) {
+                final numR = (rec['numero'] ?? '').toString().trim();
+                endPag = numR.isNotEmpty ? '${rec['logradouro'].toString().trim()}, $numR' : rec['logradouro'].toString().trim();
+              }
+              if (cidPag.isEmpty && (rec['municipio'] ?? '').toString().trim().isNotEmpty) cidPag = rec['municipio'].toString().trim();
+              if ((rec['uf'] ?? '').toString().trim().isNotEmpty) ufPag = rec['uf'].toString().trim().toUpperCase();
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (cepPag.length != 8) {
+        final cLow = cidPag.toLowerCase();
+        if (cLow.contains('porto belo')) cepPag = '88210000';
+        else if (cLow.contains('bombinhas')) cepPag = '88215000';
+        else if (cLow.contains('tijucas')) cepPag = '88200000';
+        else if (cLow.contains('balne')) cepPag = '88330040';
+        else if (cLow.contains('cambori')) cepPag = '88340001';
+        else cepPag = '88220000';
+      }
+      if (cidPag.isEmpty) cidPag = 'Itapema';
+      if (ufPag.length != 2) ufPag = 'SC';
+      if (endPag.isEmpty) endPag = 'Centro';
+
+      // 1. Autenticacao OAuth2 Sicredi (via proxy na Web para evitar CORS)
+      final urlAuth = '$baseUrl/auth/openapi/token';
+      final bodyAuthStr = 'grant_type=password&username=${Uri.encodeQueryComponent('${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}')}&password=${Uri.encodeQueryComponent(cfg.sicrediCodigoAcesso.trim())}&scope=cobranca';
       final authResp = await http
           .post(
-            Uri.parse('$baseUrl/auth/openapi/token'),
+            kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAuth),
             headers: {
               'Content-Type': 'application/x-www-form-urlencoded',
               'x-api-key': cfg.sicrediApiKey.trim(),
               'context': 'COBRANCA',
+              if (kIsWeb) 'x-target-url': urlAuth,
             },
-            body: {
-              'grant_type': 'password',
-              'username': '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}',
-              'password': cfg.sicrediCodigoAcesso.trim(),
-              'scope': 'cobranca',
-            },
+            body: bodyAuthStr,
           )
           .timeout(const Duration(seconds: 20));
 
@@ -750,37 +796,37 @@ class ServicoFiscalBancario {
       final tokenJson = jsonDecode(authResp.body);
       final accessToken = (tokenJson['access_token'] ?? '').toString();
 
-      // 2. Registro do Boleto Hibrido (Pix + Codigo de Barras) no Sicredi
-      final docLimpo = clienteDoc.replaceAll(RegExp(r'[^0-9]'), '');
+      // 2. Registro do Boleto Hibrido no Sicredi (DMI - Duplicata Mercantil por Indicacao + Baixa Automatica 60 dias, igual aos Prints 1-4!)
+      final seuNumLimpo = seuNumero.trim().isEmpty ? 'nf001' : (seuNumero.trim().length > 10 ? seuNumero.trim().substring(0, 10) : seuNumero.trim());
       final payloadBoleto = {
         'tipoCobranca': 'HIBRIDO',
-        'codigoBeneficiario': cfg.sicrediBeneficiario.trim(),
-        'especieDocumento': 'DUPLICATA_SERVICO_INDICACAO',
-        'seuNumero': seuNumero.length > 10 ? seuNumero.substring(0, 10) : seuNumero,
+        'codigoBeneficiario': cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985',
+        'especieDocumento': 'DUPLICATA_MERCANTIL_INDICACAO',
+        'seuNumero': seuNumLimpo,
         'dataVencimento': vencimentoIso,
         'valor': double.parse(valor.toStringAsFixed(2)),
         'pagador': {
           'tipoPessoa': docLimpo.length > 11 ? 'PESSOA_JURIDICA' : 'PESSOA_FISICA',
           'documento': docLimpo,
-          'nome': clienteNome.length > 40 ? clienteNome.substring(0, 40) : clienteNome,
-          'endereco': clienteEndereco.isNotEmpty ? clienteEndereco : 'Centro',
-          'cidade': (clienteCidade != null && clienteCidade.trim().isNotEmpty) ? clienteCidade.trim() : 'Porto Belo',
-          'uf': (clienteUf != null && clienteUf.trim().isNotEmpty) ? clienteUf.trim().toUpperCase() : 'SC',
-          'cep': (clienteCep != null && clienteCep.replaceAll(RegExp(r'[^0-9]'), '').length == 8)
-              ? clienteCep.replaceAll(RegExp(r'[^0-9]'), '')
-              : '88210000',
+          'nome': nomePag.length > 40 ? nomePag.substring(0, 40) : nomePag,
+          'endereco': endPag.length > 40 ? endPag.substring(0, 40) : endPag,
+          'cidade': cidPag.length > 25 ? cidPag.substring(0, 25) : cidPag,
+          'uf': ufPag,
+          'cep': cepPag,
         },
       };
 
+      final urlBol = '$baseUrl/cobranca/boleto/v1/boletos';
       final bolResp = await http
           .post(
-            Uri.parse('$baseUrl/cobranca/boleto/v1/boletos'),
+            kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlBol),
             headers: {
               'Content-Type': 'application/json',
               'Authorization': 'Bearer $accessToken',
               'x-api-key': cfg.sicrediApiKey.trim(),
               'cooperativa': cfg.sicrediCooperativa.trim(),
               'posto': cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '01',
+              if (kIsWeb) 'x-target-url': urlBol,
             },
             body: jsonEncode(payloadBoleto),
           )
@@ -801,11 +847,13 @@ class ServicoFiscalBancario {
       Uint8List? pdfBytes;
       if (linhaDig.isNotEmpty) {
         try {
+          final urlPdfBol = '$baseUrl/cobranca/boleto/v1/boletos/pdf?linhaDigitavel=${Uri.encodeQueryComponent(linhaDig)}';
           final pdfResp = await http.get(
-            Uri.parse('$baseUrl/cobranca/boleto/v1/boletos/pdf?linhaDigitavel=$linhaDig'),
+            kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlPdfBol),
             headers: {
               'Authorization': 'Bearer $accessToken',
               'x-api-key': cfg.sicrediApiKey.trim(),
+              if (kIsWeb) 'x-target-url': urlPdfBol,
             },
           ).timeout(const Duration(seconds: 20));
           if (pdfResp.statusCode == 200 && pdfResp.bodyBytes.isNotEmpty) {

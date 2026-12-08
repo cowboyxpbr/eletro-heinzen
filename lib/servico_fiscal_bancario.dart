@@ -611,6 +611,72 @@ class ServicoFiscalBancario {
     }
   }
 
+  static Future<List<Map<String, dynamic>>> listarNotasRecentesNotaas(ConfigFiscalBancaria cfg) async {
+    if (!cfg.temApiFiscal) return [];
+    final List<Map<String, dynamic>> resultado = [];
+    for (final urlAlvo in [
+      'https://platform.notaas.com.br/api/v1/invoices?limit=30',
+      'https://platform.notaas.com.br/api/v1/invoices',
+    ]) {
+      try {
+        final uri = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAlvo);
+        final headers = kIsWeb
+            ? {'x-api-key': cfg.apiFiscalToken.trim(), 'x-target-url': urlAlvo}
+            : {'x-api-key': cfg.apiFiscalToken.trim()};
+        final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final dec = jsonDecode(resp.body);
+          List listaBruta = [];
+          if (dec is List) {
+            listaBruta = dec;
+          } else if (dec is Map) {
+            if (dec['data'] is List) listaBruta = dec['data'] as List;
+            else if (dec['invoices'] is List) listaBruta = dec['invoices'] as List;
+            else if (dec['items'] is List) listaBruta = dec['items'] as List;
+            else if (dec['data'] is Map && (dec['data']['invoices'] is List || dec['data']['items'] is List)) {
+              listaBruta = (dec['data']['invoices'] ?? dec['data']['items']) as List;
+            }
+          }
+          for (final item in listaBruta) {
+            if (item is! Map) continue;
+            final id = (item['id'] ?? item['invoiceId'] ?? '').toString().trim();
+            if (id.isEmpty) continue;
+            final numNf = (item['numero'] ?? item['number'] ?? item['nfseNumber'] ?? item['rpsNumber'] ?? id).toString().trim();
+            final status = (item['status'] ?? '').toString().trim();
+            final ref = (item['referencia'] ?? item['reference'] ?? '').toString().trim();
+            String tomNome = '';
+            String tomDoc = '';
+            if (item['tomador'] is Map) {
+              tomNome = (item['tomador']['nome'] ?? item['tomador']['razaoSocial'] ?? '').toString().trim();
+              tomDoc = (item['tomador']['cnpj'] ?? item['tomador']['cpf'] ?? '').toString().trim();
+            } else {
+              tomNome = (item['borrowerName'] ?? item['tomadorNome'] ?? item['cliente'] ?? '').toString().trim();
+              tomDoc = (item['borrowerDocument'] ?? item['tomadorDocumento'] ?? '').toString().trim();
+            }
+            final val = item['valores'] is Map ? (item['valores']['valor'] ?? 0) : (item['valor'] ?? item['amount'] ?? item['total'] ?? 0);
+            final dataStr = (item['createdAt'] ?? item['dataEmissao'] ?? item['issuedAt'] ?? item['competencia'] ?? '').toString();
+            final pdfU = (item['pdfUrl'] ?? item['danfseUrl'] ?? 'https://platform.notaas.com.br/api/v1/invoices/$id/pdf').toString();
+            final xmlU = (item['xmlUrl'] ?? 'https://platform.notaas.com.br/api/v1/invoices/$id/xml').toString();
+            resultado.add({
+              'id': id,
+              'numero': numNf,
+              'status': status,
+              'referencia': ref,
+              'cliente': tomNome,
+              'documento': tomDoc,
+              'valor': val,
+              'data': dataStr,
+              'pdfUrl': pdfU,
+              'xmlUrl': xmlU,
+            });
+          }
+          if (resultado.isNotEmpty) break;
+        }
+      } catch (_) {}
+    }
+    return resultado;
+  }
+
   static Future<Uint8List?> baixarArquivoNotaas(ConfigFiscalBancaria cfg, String urlAlvo) async {
     if (urlAlvo.trim().isEmpty || !cfg.temApiFiscal) return null;
     try {

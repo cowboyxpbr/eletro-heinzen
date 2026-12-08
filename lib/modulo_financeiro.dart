@@ -541,10 +541,26 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final nomeArqPdf = 'DANFSE_NF_${nfLimpa}_${nomeBase}$osLimpa.pdf';
     final nomeArqXml = 'XML_NF_${nfLimpa}_${nomeBase}$osLimpa.xml';
 
+    final cfgAtual = await ServicoFiscalBancario.carregarConfig();
+    String linkPublicoPdf = '';
+    String linkPublicoXml = '';
+    final matchIdNota = RegExp(r'/invoices/([a-zA-Z0-9_-]+)/').firstMatch('$pdfUrl $xmlUrl');
+    final String idNotaResolved = (plano?.notaIdApi ?? '').trim().isNotEmpty
+        ? plano!.notaIdApi.trim()
+        : (matchIdNota?.group(1) ?? '');
+    if (idNotaResolved.isNotEmpty && cfgAtual.apiFiscalToken.trim().isNotEmpty) {
+      final keyB64 = base64Url.encode(utf8.encode(cfgAtual.apiFiscalToken.trim()));
+      final baseOrigin = kIsWeb ? Uri.base.origin : 'https://eletro-heinzen.vercel.app';
+      linkPublicoPdf = '$baseOrigin/api/notaas?dl=pdf&id=$idNotaResolved&k=$keyB64';
+      linkPublicoXml = '$baseOrigin/api/notaas?dl=xml&id=$idNotaResolved&k=$keyB64';
+    }
+
     String montarTextoWhats() {
       final sb = StringBuffer('Olá! Segue o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' ($numOS)' : ''}:');
       if (incluirNF) {
         sb.write('\n\n📄 *NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'}*');
+        if (linkPublicoPdf.isNotEmpty) sb.write('\n🔗 Baixar DANFSe (PDF): $linkPublicoPdf');
+        if (linkPublicoXml.isNotEmpty) sb.write('\n🔗 Baixar XML Oficial: $linkPublicoXml');
       }
       if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
         final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
@@ -572,6 +588,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       final sb = StringBuffer('Prezados,\n\nSegue(m) documento(s) referente(s) aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. $numOS)' : ''}:');
       if (incluirNF) {
         sb.write('\n\n- Nota Fiscal de Serviço Eletrônica (NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'})');
+        if (linkPublicoPdf.isNotEmpty) sb.write('\n  Baixar DANFSe (PDF Oficial): $linkPublicoPdf');
+        if (linkPublicoXml.isNotEmpty) sb.write('\n  Baixar XML Oficial: $linkPublicoXml');
       }
       if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
         final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
@@ -866,6 +884,18 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                             }
                             final dest = emailCtrl.text.trim();
                             if (kIsWeb) {
+                              try {
+                                await Clipboard.setData(ClipboardData(text: nomeArqPdf));
+                                if (dCtx.mounted) {
+                                  ScaffoldMessenger.of(dCtx).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: corVerdeWhats,
+                                      duration: const Duration(seconds: 5),
+                                      content: Text('✅ Links incluídos no e-mail e nome "$nomeArqPdf" copiado no Ctrl+V!'),
+                                    ),
+                                  );
+                                }
+                              } catch (_) {}
                               final urlGmail = Uri.parse(
                                 'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
                               );
@@ -2327,8 +2357,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     DateTime vencAVista = hoje.add(const Duration(days: 7));
     DateTime primeiroVencBoleto = hoje.add(const Duration(days: 30));
 
+    final planoJaSalvo = CobrancaHelper.extrairPlano((servico['descricao'] ?? '').toString());
     final cliCadInit = _buscarClienteDoServico(servico);
-    final notaCtrl = TextEditingController();
+    final notaCtrl = TextEditingController(text: planoJaSalvo?.numeroNota ?? '');
     final cpfCtrl = TextEditingController(text: cpfInicial.isNotEmpty ? cpfInicial : (cliCadInit?.documento ?? ''));
     final emailCtrl = TextEditingController(text: emailInicial.isNotEmpty ? emailInicial : ((cliCadInit?.administradoraEmail ?? '').isNotEmpty ? cliCadInit!.administradoraEmail : (cliCadInit?.email ?? '')));
     final foneCtrl = TextEditingController(text: (servico['telefone'] ?? '').toString().isNotEmpty ? (servico['telefone'] ?? '').toString() : (cliCadInit?.telefone ?? ''));
@@ -2359,12 +2390,46 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final Map<int, String> pixSicrediGerados = {};
     final Map<int, String> nossoNumSicrediGerados = {};
     final Map<int, Uint8List> boletosPdfCache = {};
-    String notaIdApiRet = '';
-    String notaPdfUrlRet = '';
-    String notaXmlUrlRet = '';
+    String notaIdApiRet = planoJaSalvo?.notaIdApi ?? '';
+    String notaPdfUrlRet = planoJaSalvo?.notaPdfUrl ?? '';
+    String notaXmlUrlRet = planoJaSalvo?.notaXmlUrl ?? '';
     Uint8List? pdfBytesRet;
     Uint8List? xmlBytesRet;
+    bool desbloquearReemissaoNF = false;
+    bool buscandoHistoricoNotaas = false;
     bool salvando = false;
+
+    Future<void> salvarVinculoNotaImediato() async {
+      try {
+        final vTotTmp = double.tryParse(valorTotalCtrl.text.replaceAll(',', '.')) ?? totalOriginal;
+        final plAuto = PlanoCobranca(
+          tipoDoc: 'Nota Fiscal',
+          numeroNota: notaCtrl.text.trim(),
+          formaPagamento: planoJaSalvo?.formaPagamento ?? formaPagamento,
+          valorTotal: vTotTmp,
+          valorEntrada: planoJaSalvo?.valorEntrada ?? 0.0,
+          cpfCnpj: cpfCtrl.text.trim(),
+          emailCliente: emailCtrl.text.trim(),
+          notaIdApi: notaIdApiRet,
+          notaPdfUrl: notaPdfUrlRet,
+          notaXmlUrl: notaXmlUrlRet,
+          parcelas: (planoJaSalvo != null && planoJaSalvo.parcelas.isNotEmpty)
+              ? planoJaSalvo.parcelas
+              : [ParcelaCobranca(numero: 1, valor: vTotTmp, vencimento: fmtData.format(vencAVista))],
+        );
+        final descAuto = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plAuto);
+        servico['descricao'] = descAuto;
+        final stAtual = (servico['status'] ?? '').toString();
+        await _salvarOuAtualizarServicoDeOS(
+          servico: servico,
+          novaDescricao: descAuto,
+          totalAtualizado: vTotTmp,
+          novoStatusServico: stAtual.isNotEmpty ? stAtual : 'A Receber (À Vista)',
+          novoStatusOS: CicloOSStatus.faturada,
+          telefoneNovo: foneCtrl.text.trim(),
+        );
+      } catch (_) {}
+    }
     bool transmitindoNF = false;
     bool transmitindoSicredi = false;
     bool reterIssqn = false;
@@ -2752,87 +2817,102 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               TextField(controller: itemNbsManualC, decoration: const InputDecoration(labelText: 'Item da NBS (ex: 101061100)', isDense: true)),
                             ],
                             const SizedBox(height: 6),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(backgroundColor: Colors.amberAccent, foregroundColor: Colors.black, visualDensity: VisualDensity.compact),
-                                icon: transmitindoNF
-                                    ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
-                                    : const Icon(Icons.bolt_rounded, size: 15),
-                                label: const Text('Emitir NFS-e Oficial via Certificado A1', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                onPressed: transmitindoNF
-                                    ? null
-                                    : () async {
-                                        setM(() => transmitindoNF = true);
-                                        final discr = CobrancaHelper.montarDiscriminacaoFiscalNFSe(
-                                          servico: servico,
-                                          valorTotal: vTotal,
-                                          formaPagamento: formaPagamento,
-                                          recebidoNaHora: recebidoNaHora,
-                                          vencAVistaStr: fmtData.format(vencAVista),
-                                          valorEntrada: vEntrada,
-                                          parcelas: previewParcelas,
-                                        );
-                                        final aliqInformada = double.tryParse(aliqIssManualC.text.replaceAll(',', '.')) ?? cfgFiscal.aliquotaIss;
-                                        String logN = (servico['endereco'] ?? '').toString();
-                                        String baiN = 'Centro';
-                                        String cidN = 'Itapema';
-                                        String ufN = 'SC';
-                                        String cepN = '88220000';
-                                        try {
-                                          final cNome = (servico['cliente'] ?? '').toString().trim().toLowerCase();
-                                          final locsN = await CacheOffline.carregarClientesLocal();
-                                          final hN = locsN.where((c) => c.nome.trim().toLowerCase() == cNome).firstOrNull;
-                                          if (hN != null) {
-                                            if (hN.endereco.trim().isNotEmpty) logN = hN.endereco.trim();
-                                            if (hN.bairro.trim().isNotEmpty) baiN = hN.bairro.trim();
-                                            if (hN.cidade.contains('/')) {
-                                              final sp = hN.cidade.split('/');
-                                              cidN = sp[0].trim();
-                                              ufN = sp[1].trim();
-                                            } else if (hN.cidade.trim().isNotEmpty) {
-                                              cidN = hN.cidade.trim();
-                                            }
-                                            final mCep = RegExp(r'\b\d{5}-?\d{3}\b').firstMatch('${hN.endereco} ${hN.complemento}');
-                                            if (mCep != null) cepN = mCep.group(0)!.replaceAll('-', '');
-                                          }
-                                        } catch (_) {}
+                            Builder(
+                              builder: (_) {
+                                final bool nfJaEmitidaNestaOS = notaCtrl.text.trim().isNotEmpty &&
+                                    (notaPdfUrlRet.isNotEmpty || notaIdApiRet.isNotEmpty || (planoJaSalvo != null && planoJaSalvo.numeroNota.trim().isNotEmpty));
+                                final bool travadoContraDuplicidade = nfJaEmitidaNestaOS && !desbloquearReemissaoNF;
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: travadoContraDuplicidade ? Colors.grey.shade800 : Colors.amberAccent,
+                                          foregroundColor: travadoContraDuplicidade ? Colors.white70 : Colors.black,
+                                          disabledBackgroundColor: const Color(0xFF1B2838),
+                                          disabledForegroundColor: corVerdeWhats,
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        icon: transmitindoNF
+                                            ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                                            : Icon(travadoContraDuplicidade ? Icons.lock_rounded : Icons.bolt_rounded, size: 15),
+                                        label: Text(
+                                          travadoContraDuplicidade
+                                              ? '🔒 NFS-e Nº ${notaCtrl.text} já emitida nesta O.S. (Bloqueado)'
+                                              : 'Emitir NFS-e Oficial via Certificado A1',
+                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                                        ),
+                                        onPressed: (transmitindoNF || travadoContraDuplicidade)
+                                            ? null
+                                            : () async {
+                                                setM(() => transmitindoNF = true);
+                                                final discr = CobrancaHelper.montarDiscriminacaoFiscalNFSe(
+                                                  servico: servico,
+                                                  valorTotal: vTotal,
+                                                  formaPagamento: formaPagamento,
+                                                  recebidoNaHora: recebidoNaHora,
+                                                  vencAVistaStr: fmtData.format(vencAVista),
+                                                  valorEntrada: vEntrada,
+                                                  parcelas: previewParcelas,
+                                                );
+                                                final aliqInformada = double.tryParse(aliqIssManualC.text.replaceAll(',', '.')) ?? cfgFiscal.aliquotaIss;
+                                                String logN = endTomadorCtrl.text.trim().isNotEmpty ? endTomadorCtrl.text.trim() : (servico['endereco'] ?? '').toString();
+                                                String baiN = baiTomadorCtrl.text.trim().isNotEmpty ? baiTomadorCtrl.text.trim() : 'Centro';
+                                                String cidN = 'Itapema';
+                                                String ufN = 'SC';
+                                                final cidBruta = cidTomadorCtrl.text.trim();
+                                                if (cidBruta.contains('-')) {
+                                                  final sp = cidBruta.split('-');
+                                                  cidN = sp[0].trim();
+                                                  if (sp[1].trim().length == 2) ufN = sp[1].trim().toUpperCase();
+                                                } else if (cidBruta.contains('/')) {
+                                                  final sp = cidBruta.split('/');
+                                                  cidN = sp[0].trim();
+                                                  if (sp[1].trim().length == 2) ufN = sp[1].trim().toUpperCase();
+                                                } else if (cidBruta.isNotEmpty) {
+                                                  cidN = cidBruta;
+                                                }
+                                                String cepN = cepTomadorCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
 
-                                        final ret = await ServicoFiscalBancario.emitirNFSeNacionalOficial(
-                                          cfg: cfgFiscal,
-                                          clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
-                                          clienteDoc: cpfCtrl.text.trim(),
-                                          clienteEmail: emailCtrl.text.trim(),
-                                          discriminacaoServico: discr,
-                                          valorTotal: vTotal,
-                                          numeroOS: numOS,
-                                          codigoTributacaoPersonalizado: codTribManualC.text.trim(),
-                                          itemNbsPersonalizado: itemNbsManualC.text.trim(),
-                                          aliquotaPersonalizada: aliqInformada,
-                                          issRetidoPeloTomador: reterIssqn,
-                                          clienteLogradouro: logN,
-                                          clienteBairro: baiN,
-                                          clienteCidade: cidN,
-                                          clienteUf: ufN,
-                                          clienteCep: cepN,
-                                          obraEnderecoDiferente: obraEnderecoDiferente,
-                                          obraLogradouro: obraLogC.text.trim(),
-                                          obraNumero: obraNumC.text.trim(),
-                                          obraBairro: obraBairroC.text.trim(),
-                                          obraCidade: obraCidC.text.trim(),
-                                          obraUf: obraUfC.text.trim(),
-                                          obraCep: obraCepC.text.trim(),
-                                        );
-                                        setM(() => transmitindoNF = false);
-                                        if (ret.sucesso) {
-                                          setM(() {
-                                            if (ret.numeroDocumento.isNotEmpty) notaCtrl.text = ret.numeroDocumento;
-                                            notaIdApiRet = ret.invoiceId;
-                                            notaPdfUrlRet = ret.pdfUrl;
-                                            notaXmlUrlRet = ret.xmlUrl;
-                                            pdfBytesRet = ret.pdfBytes;
-                                            xmlBytesRet = ret.xmlBytes;
-                                          });
+                                                final ret = await ServicoFiscalBancario.emitirNFSeNacionalOficial(
+                                                  cfg: cfgFiscal,
+                                                  clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
+                                                  clienteDoc: cpfCtrl.text.trim(),
+                                                  clienteEmail: emailCtrl.text.trim(),
+                                                  discriminacaoServico: discr,
+                                                  valorTotal: vTotal,
+                                                  numeroOS: numOS,
+                                                  codigoTributacaoPersonalizado: codTribManualC.text.trim(),
+                                                  itemNbsPersonalizado: itemNbsManualC.text.trim(),
+                                                  aliquotaPersonalizada: aliqInformada,
+                                                  issRetidoPeloTomador: reterIssqn,
+                                                  clienteLogradouro: logN,
+                                                  clienteBairro: baiN,
+                                                  clienteCidade: cidN,
+                                                  clienteUf: ufN,
+                                                  clienteCep: cepN,
+                                                  obraEnderecoDiferente: obraEnderecoDiferente,
+                                                  obraLogradouro: obraLogC.text.trim(),
+                                                  obraNumero: obraNumC.text.trim(),
+                                                  obraBairro: obraBairroC.text.trim(),
+                                                  obraCidade: obraCidC.text.trim(),
+                                                  obraUf: obraUfC.text.trim(),
+                                                  obraCep: obraCepC.text.trim(),
+                                                );
+                                                setM(() => transmitindoNF = false);
+                                                if (ret.sucesso) {
+                                                  setM(() {
+                                                    if (ret.numeroDocumento.isNotEmpty) notaCtrl.text = ret.numeroDocumento;
+                                                    notaIdApiRet = ret.invoiceId;
+                                                    notaPdfUrlRet = ret.pdfUrl;
+                                                    notaXmlUrlRet = ret.xmlUrl;
+                                                    pdfBytesRet = ret.pdfBytes;
+                                                    xmlBytesRet = ret.xmlBytes;
+                                                    desbloquearReemissaoNF = false;
+                                                  });
+                                                  await salvarVinculoNotaImediato();
                                           if (ctx.mounted) {
                                             ScaffoldMessenger.of(ctx).showSnackBar(
                                               SnackBar(
@@ -2858,20 +2938,38 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                             }
                                           }
                                         } else {
-                                          if (ctx.mounted) {
-                                            showDialog(
-                                              context: ctx,
-                                              builder: (eCtx) => AlertDialog(
-                                                backgroundColor: corCardFundo,
-                                                title: const Text('Retorno Servidor Fiscal (A1)', style: TextStyle(color: Colors.orangeAccent, fontSize: 14.5, fontWeight: FontWeight.bold)),
-                                                content: SelectableText(ret.mensagem, style: const TextStyle(color: corTextoClaro, fontSize: 12)),
-                                                actions: [TextButton(onPressed: () => Navigator.pop(eCtx), child: const Text('Fechar', style: TextStyle(color: corCianoEletrico)))],
-                                              ),
-                                            );
-                                          }
-                                        }
-                                      },
-                              ),
+                                                } else {
+                                                  if (ctx.mounted) {
+                                                    showDialog(
+                                                      context: ctx,
+                                                      builder: (eCtx) => AlertDialog(
+                                                        backgroundColor: corCardFundo,
+                                                        title: const Text('Retorno Servidor Fiscal (A1)', style: TextStyle(color: Colors.orangeAccent, fontSize: 14.5, fontWeight: FontWeight.bold)),
+                                                        content: SelectableText(ret.mensagem, style: const TextStyle(color: corTextoClaro, fontSize: 12)),
+                                                        actions: [TextButton(onPressed: () => Navigator.pop(eCtx), child: const Text('Fechar', style: TextStyle(color: corCianoEletrico)))],
+                                                      ),
+                                                    );
+                                                  }
+                                                }
+                                              },
+                                      ),
+                                    ),
+                                    if (nfJaEmitidaNestaOS)
+                                      CheckboxListTile(
+                                        value: desbloquearReemissaoNF,
+                                        dense: true,
+                                        visualDensity: VisualDensity.compact,
+                                        contentPadding: EdgeInsets.zero,
+                                        activeColor: Colors.redAccent,
+                                        title: const Text(
+                                          'Desbloquear botão para emitir outra NFS-e (apenas erro ou emergência)',
+                                          style: TextStyle(fontSize: 10, color: Colors.orangeAccent, fontWeight: FontWeight.bold),
+                                        ),
+                                        onChanged: (v) => setM(() => desbloquearReemissaoNF = v ?? false),
+                                      ),
+                                  ],
+                                );
+                              },
                             ),
                           ],
                         ),
@@ -2906,13 +3004,120 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       ),
                     ],
                     const SizedBox(height: 8),
-                    TextField(
-                      controller: notaCtrl,
-                      decoration: InputDecoration(
-                        labelText: tipoDoc == 'Nota Fiscal' ? 'Nº da Nota Fiscal *' : 'Nº do Recibo (opcional)',
-                        hintText: 'Preenchido pela API ou informe manualmente',
-                        isDense: true,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: notaCtrl,
+                            decoration: InputDecoration(
+                              labelText: tipoDoc == 'Nota Fiscal' ? 'Nº da Nota Fiscal *' : 'Nº do Recibo (opcional)',
+                              hintText: 'Preenchido pela API ou informe manualmente',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        if (tipoDoc == 'Nota Fiscal') ...[
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: corCianoEletrico),
+                              foregroundColor: corCianoEletrico,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                            ),
+                            icon: buscandoHistoricoNotaas
+                                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: corCianoEletrico))
+                                : const Icon(Icons.history_rounded, size: 16),
+                            label: const Text('Recuperar da Notaas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            onPressed: buscandoHistoricoNotaas
+                                ? null
+                                : () async {
+                                    setM(() => buscandoHistoricoNotaas = true);
+                                    final notas = await ServicoFiscalBancario.listarNotasRecentesNotaas(cfgFiscal);
+                                    setM(() => buscandoHistoricoNotaas = false);
+                                    if (!ctx.mounted) return;
+                                    if (notas.isEmpty) {
+                                      ScaffoldMessenger.of(ctx).showSnackBar(
+                                        const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Nenhuma nota encontrada no histórico recente da Notaas.')),
+                                      );
+                                      return;
+                                    }
+                                    showDialog(
+                                      context: ctx,
+                                      builder: (hCtx) => AlertDialog(
+                                        backgroundColor: corCardFundo,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corCianoEletrico)),
+                                        title: Row(
+                                          children: [
+                                            const Icon(Icons.cloud_sync_rounded, color: corCianoEletrico, size: 22),
+                                            const SizedBox(width: 8),
+                                            const Expanded(child: Text('Histórico de Notas Emitidas (Notaas)', style: TextStyle(color: corCianoEletrico, fontSize: 14.5, fontWeight: FontWeight.bold))),
+                                            IconButton(icon: const Icon(Icons.close, color: Colors.grey, size: 18), onPressed: () => Navigator.pop(hCtx)),
+                                          ],
+                                        ),
+                                        content: SizedBox(
+                                          width: double.maxFinite,
+                                          height: 360,
+                                          child: ListView.separated(
+                                            itemCount: notas.length,
+                                            separatorBuilder: (_, __) => const Divider(color: Colors.white12, height: 1),
+                                            itemBuilder: (_, idx) {
+                                              final item = notas[idx];
+                                              final nDoc = (item['numero'] ?? '').toString();
+                                              final cliN = (item['cliente'] ?? '').toString();
+                                              final refN = (item['referencia'] ?? '').toString();
+                                              final stN = (item['status'] ?? '').toString();
+                                              final valN = item['valor'];
+                                              final bool bateOS = numOS.isNotEmpty && refN.contains(numOS.replaceAll(RegExp(r'[^0-9]'), ''));
+                                              return ListTile(
+                                                dense: true,
+                                                tileColor: bateOS ? const Color(0x2200E676) : null,
+                                                leading: CircleAvatar(
+                                                  backgroundColor: bateOS ? corVerdeWhats : const Color(0xFF1B2838),
+                                                  child: Text(nDoc, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                                                ),
+                                                title: Text(
+                                                  'NFS-e Nº $nDoc • ${cliN.isNotEmpty ? cliN : "Cliente"}',
+                                                  style: const TextStyle(color: corTextoClaro, fontWeight: FontWeight.bold, fontSize: 12.5),
+                                                ),
+                                                subtitle: Text(
+                                                  'Valor: R\$ $valN | Ref: ${refN.isNotEmpty ? refN : "-"} | Status: $stN',
+                                                  style: TextStyle(color: bateOS ? corVerdeWhats : Colors.grey, fontSize: 11),
+                                                ),
+                                                trailing: ElevatedButton(
+                                                  style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, visualDensity: VisualDensity.compact),
+                                                  child: const Text('Vincular & Abrir', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                                  onPressed: () async {
+                                                    Navigator.pop(hCtx);
+                                                    setM(() {
+                                                      notaCtrl.text = nDoc;
+                                                      notaIdApiRet = (item['id'] ?? '').toString();
+                                                      notaPdfUrlRet = (item['pdfUrl'] ?? '').toString();
+                                                      notaXmlUrlRet = (item['xmlUrl'] ?? '').toString();
+                                                      desbloquearReemissaoNF = false;
+                                                    });
+                                                    await salvarVinculoNotaImediato();
+                                                    if (ctx.mounted) {
+                                                      _abrirCentralEnvioDownloadNFSe(
+                                                        servico: servico,
+                                                        numeroNota: nDoc,
+                                                        pdfUrl: notaPdfUrlRet,
+                                                        xmlUrl: notaXmlUrlRet,
+                                                        parcelasOverride: previewParcelas,
+                                                        boletosPdfCache: boletosPdfCache,
+                                                      );
+                                                    }
+                                                  },
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 12),
                     const Text('2. FORMA DE PAGAMENTO & BOLETO SICREDI:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),

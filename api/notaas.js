@@ -7,6 +7,23 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
+  // Suporte a link direto clicavel no E-mail / WhatsApp: /api/notaas?dl=pdf&id=INVOICE_ID&k=BASE64_KEY
+  if (req.method === 'GET' && req.query && req.query.dl && req.query.id && req.query.k) {
+    try {
+      const apiKey = Buffer.from(String(req.query.k), 'base64').toString('utf8').trim();
+      const tipo = String(req.query.dl).toLowerCase() === 'xml' ? 'xml' : 'pdf';
+      const idLimpo = String(req.query.id).replace(/[^a-zA-Z0-9_-]/g, '');
+      const urlDl = `https://platform.notaas.com.br/api/v1/invoices/${idLimpo}/${tipo}`;
+      const upDl = await fetch(urlDl, { headers: { 'x-api-key': apiKey } });
+      const bufDl = Buffer.from(await upDl.arrayBuffer());
+      res.setHeader('Content-Type', tipo === 'xml' ? 'application/xml' : 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="NFSe_${idLimpo}.${tipo}"`);
+      return res.status(upDl.status).send(bufDl);
+    } catch (e) {
+      return res.status(502).send(`Erro ao baixar arquivo oficial: ${e.message}`);
+    }
+  }
+
   const targetUrl = req.headers['x-target-url'] || 'https://platform.notaas.com.br/api/v1/emitir';
   const permitido =
     targetUrl.startsWith('https://platform.notaas.com.br/') ||

@@ -1839,11 +1839,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                     final u = usuarios[i];
                     final userLogin = u.usuario.trim().toLowerCase();
 
-                    final bool ehPrimeiroMaster = u.isMaster && (
-                      userLogin == 'admin' ||
-                      (primeiroMasterUser != null && userLogin == primeiroMasterUser) ||
-                      (primeiroMasterId != null && u.id != null && u.id == primeiroMasterId)
-                    );
+                    final bool ehPrimeiroMaster = log == 'cowboy' || log == 'admin' || (u.isMaster && i == 0);
 
                     final String cargoTxt = u.isMaster 
                         ? (ehPrimeiroMaster ? "Master (Principal)" : "Master") 

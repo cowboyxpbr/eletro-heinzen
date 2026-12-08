@@ -196,19 +196,36 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
         if (lista.isEmpty) return;
 
         final meuLogin = widget.usuarioLogado.usuario.trim().toLowerCase().replaceAll('@', '');
+        final bool souMaster = widget.usuarioLogado.isMaster || meuLogin == 'cowboy' || meuLogin == 'admin';
+
         final meuUsuarioBanco = lista.where((u) {
           final uNome = (u['usuario'] ?? '').toString().trim().toLowerCase().replaceAll('@', '');
           return uNome == meuLogin;
         }).firstOrNull;
 
-        // Se for o login master admin fixo e nao existir linha no banco, nao desloga
-        if (meuUsuarioBanco == null && meuLogin == 'admin') return;
+        // Master nunca e deslogado em falso por cache ou oscilacao de rede
+        if (souMaster) {
+          if (meuUsuarioBanco != null) {
+            final String sBanco = (meuUsuarioBanco['senha'] ?? '').toString().trim();
+            if (sBanco.isNotEmpty && widget.usuarioLogado.senha != sBanco) {
+              widget.usuarioLogado.senha = sBanco;
+              await CacheOffline.salvarSessao(widget.usuarioLogado, true);
+            }
+          }
+          return;
+        }
 
-        final bool foiExcluido = meuUsuarioBanco == null;
-        final String senhaBanco = (meuUsuarioBanco?['senha'] ?? '').toString().trim();
+        // Se a lista veio de cache incompleto e nao achou usuario comum, aguarda sync real
+        if (meuUsuarioBanco == null) return;
+
+        final bool foiExcluido = false;
+        final String senhaBanco = (meuUsuarioBanco['senha'] ?? '').toString().trim();
         final bool mesmaSenha = CriptografiaHelper.verificarSenha(widget.usuarioLogado.senha.trim(), senhaBanco) || (senhaBanco == widget.usuarioLogado.senha.trim());
-        if (mesmaSenha && widget.usuarioLogado.senha != senhaBanco) { widget.usuarioLogado.senha = senhaBanco; }
-        final bool senhaAlterada = meuUsuarioBanco != null && senhaBanco.isNotEmpty && !mesmaSenha;
+        if (mesmaSenha && widget.usuarioLogado.senha != senhaBanco) {
+          widget.usuarioLogado.senha = senhaBanco;
+          await CacheOffline.salvarSessao(widget.usuarioLogado, true);
+        }
+        final bool senhaAlterada = senhaBanco.isNotEmpty && !mesmaSenha;
 
         if (foiExcluido || senhaAlterada) {
           _vigilanteSessaoSub?.cancel();

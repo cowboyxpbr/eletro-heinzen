@@ -227,9 +227,33 @@ class UsuarioApp {
       telefone: m['telefone']?.toString(),
       foto: m['foto']?.toString(),
       primeiroAcesso: m['primeiro_acesso'] == true,
-      perguntaSecreta: pBruta.replaceAll(_regPerm, '').replaceAll(_regSegMaster, '').replaceAll(_regCfgFiscal, '').trim(),
+      perguntaSecreta: () {
+        String p = pBruta.replaceAll(_regPerm, '').replaceAll(_regSegMaster, '').replaceAll(_regCfgFiscal, '').trim();
+        if (p.isEmpty) {
+          final mSeg = _regSegMaster.firstMatch(pBruta);
+          if (mSeg != null) {
+            try {
+              final d = jsonDecode(mSeg.group(1)!.trim());
+              if (d is Map && d['pergunta'] != null) p = d['pergunta'].toString().trim();
+            } catch (_) {}
+          }
+        }
+        return p.isNotEmpty ? p : 'Qual o primeiro cavalo?';
+      }(),
       tagsSistemaOcultas: [if (_regSegMaster.firstMatch(pBruta) != null) _regSegMaster.firstMatch(pBruta)!.group(0)!, if (_regCfgFiscal.firstMatch(pBruta) != null) _regCfgFiscal.firstMatch(pBruta)!.group(0)!].join('\n'),
-      respostaSecreta: (m['resposta_secreta'] ?? '').toString().toLowerCase().trim(),
+      respostaSecreta: () {
+        String r = (m['resposta_secreta'] ?? '').toString().toLowerCase().trim();
+        if (r.isEmpty) {
+          final mSeg = _regSegMaster.firstMatch(pBruta);
+          if (mSeg != null) {
+            try {
+              final d = jsonDecode(mSeg.group(1)!.trim());
+              if (d is Map && d['resposta'] != null) r = d['resposta'].toString().toLowerCase().trim();
+            } catch (_) {}
+          }
+        }
+        return r;
+      }(),
       podeVerValores: val,
       podeEmitirNfBoleto: nfb,
       podeConfigurarCertificadoApi: cert,

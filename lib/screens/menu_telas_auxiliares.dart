@@ -1268,6 +1268,8 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
     final nomeC = TextEditingController(text: u.nome);
     final userC = TextEditingController(text: u.usuario);
     final foneC = TextEditingController(text: u.telefone ?? '');
+    final perguntaC = TextEditingController(text: u.perguntaSecreta);
+    final respostaC = TextEditingController(text: u.respostaSecreta);
     final passC = TextEditingController(text: u.senha);
     String cargoSel = u.cargo;
     if (cargoSel != 'master' && cargoSel != 'senior' && cargoSel != 'funcionario') {
@@ -1427,6 +1429,8 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                 u.nome = novoNome;
                 u.usuario = novoUser;
                 u.telefone = novoFone;
+                if (perguntaC.text.trim().isNotEmpty) u.perguntaSecreta = perguntaC.text.trim();
+                if (respostaC.text.trim().isNotEmpty) u.respostaSecreta = respostaC.text.trim().toLowerCase();
                 u.senha = (novaSenha.startsWith('sha256:') || novaSenha == u.senha) ? u.senha : CriptografiaHelper.hashSenha(novaSenha);
                 u.cargo = cargoSel;
                 u.podeVerValores = cargoSel == 'master' ? true : (cargoSel == 'senior' ? podeValoresSel : false);
@@ -1839,6 +1843,7 @@ class _TelaGestaoUsuariosState extends State<TelaGestaoUsuarios> {
                     final u = usuarios[i];
                     final userLogin = u.usuario.trim().toLowerCase();
 
+                    final String log = u.usuario.trim().toLowerCase().replaceAll('@', '');
                     final bool ehPrimeiroMaster = log == 'cowboy' || log == 'admin' || (u.isMaster && i == 0);
 
                     final String cargoTxt = u.isMaster 

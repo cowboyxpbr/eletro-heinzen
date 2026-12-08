@@ -2937,7 +2937,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                               );
                                             }
                                           }
-                                        } else {
                                                 } else {
                                                   if (ctx.mounted) {
                                                     showDialog(

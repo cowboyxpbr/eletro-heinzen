@@ -133,11 +133,8 @@ class _TelaLoginState extends State<TelaLogin> {
             final senhaBanco = (row['senha'] ?? '').toString().trim();
             if (CriptografiaHelper.verificarSenha(pass, senhaBanco)) {
               final dados = Map<String, dynamic>.from(row);
-              if (!senhaBanco.startsWith('sha256:')) {
-                final novoHash = CriptografiaHelper.hashSenha(pass);
-                dados['senha'] = novoHash;
-                supabase.from('usuarios').update({'senha': novoHash}).eq('id', row['id']).then((_) {});
-              }
+              // Mantém a senha sincronizada sem corromper com códigos gigantes
+              dados['senha'] = senhaBanco;
               autenticado = UsuarioApp.fromMap(dados);
               await CacheOffline.salvarUsuarioLocal(autenticado);
               break;
@@ -304,13 +301,12 @@ class _TelaLoginState extends State<TelaLogin> {
                     return;
                   }
 
-                  final novoHash = CriptografiaHelper.hashSenha(nPass);
-                  userEncontrado!.senha = novoHash;
+                  userEncontrado!.senha = nPass;
                   await CacheOffline.salvarUsuarioLocal(userEncontrado!);
 
                   try {
                     final loginLimpo = userEncontrado!.usuario.trim().toLowerCase().replaceAll('@', '');
-                    await supabase.from('usuarios').update({'senha': novoHash}).or('usuario.ilike.$loginLimpo,usuario.ilike.@$loginLimpo');
+                    await supabase.from('usuarios').update({'senha': nPass}).or('usuario.ilike.$loginLimpo,usuario.ilike.@$loginLimpo');
                   } catch (_) {}
 
                   if (ctx.mounted) Navigator.pop(ctx);

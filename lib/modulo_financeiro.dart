@@ -2293,10 +2293,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final cpfCtrl = TextEditingController(text: cpfInicial.isNotEmpty ? cpfInicial : (cliCadInit?.documento ?? ''));
     final emailCtrl = TextEditingController(text: emailInicial.isNotEmpty ? emailInicial : ((cliCadInit?.administradoraEmail ?? '').isNotEmpty ? cliCadInit!.administradoraEmail : (cliCadInit?.email ?? '')));
     final foneCtrl = TextEditingController(text: (servico['telefone'] ?? '').toString().isNotEmpty ? (servico['telefone'] ?? '').toString() : (cliCadInit?.telefone ?? ''));
-    final cepTomadorCtrl = TextEditingController(text: cliCadInit?.cep ?? '');
-    final endTomadorCtrl = TextEditingController(text: (cliCadInit?.endereco ?? '').isNotEmpty ? cliCadInit!.endereco : (servico['endereco'] ?? '').toString());
-    final baiTomadorCtrl = TextEditingController(text: cliCadInit?.bairro ?? 'Centro');
-    final cidTomadorCtrl = TextEditingController(text: (cliCadInit?.cidade ?? '').isNotEmpty ? cliCadInit!.cidade : 'Porto Belo - SC');
+
     final valorTotalCtrl = TextEditingController(text: totalOriginal.toStringAsFixed(2));
     final entradaCtrl = TextEditingController(text: '0.00');
     final qtdParcelasCtrl = TextEditingController(text: '2');
@@ -2483,6 +2480,16 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           child: TextField(
                             controller: cidTomadorCtrl,
                             decoration: const InputDecoration(labelText: 'Cidade - UF do Cliente *', isDense: true),
+                            onChanged: (v) {
+                              final cLow = v.toLowerCase();
+                              if (cLow.contains('itapema')) setM(() => cepTomadorCtrl.text = '88220000');
+                              else if (cLow.contains('porto belo')) setM(() => cepTomadorCtrl.text = '88210000');
+                              else if (cLow.contains('bombinhas')) setM(() => cepTomadorCtrl.text = '88215000');
+                              else if (cLow.contains('tijucas')) setM(() => cepTomadorCtrl.text = '88200000');
+                              else if (cLow.contains('canelinha')) setM(() => cepTomadorCtrl.text = '88230000');
+                              else if (cLow.contains('batista')) setM(() => cepTomadorCtrl.text = '88240000');
+                              else if (cLow.contains('nova trento')) setM(() => cepTomadorCtrl.text = '88270000');
+                            },
                           ),
                         ),
                       ],
@@ -2573,14 +2580,43 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                                 activeColor: corCianoEletrico,
                                 checkColor: Colors.black,
-                                title: const Text('Endereço da Obra diferente do Cliente?', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: corTextoClaro)),
+                                title: const Text('Editar Município / Endereço da Obra manualmente?', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: corTextoClaro)),
                                 subtitle: Text(
                                   obraEnderecoDiferente
-                                      ? 'Preencha o CEP (busca auto) ou endereço manual da obra'
-                                      : 'Padrão: Usa automaticamente o endereço oficial do CNPJ',
+                                      ? 'Edite abaixo o Município da Prestação, CEP, Bairro, Rua e Nº da Obra'
+                                      : 'Padrão: Usa o endereço do Cliente (${cidTomadorCtrl.text} • CEP ${cepTomadorCtrl.text})',
                                   style: TextStyle(fontSize: 10, color: obraEnderecoDiferente ? corCianoSuave : Colors.grey),
                                 ),
-                                onChanged: (v) => setM(() => obraEnderecoDiferente = v ?? false),
+                                onChanged: (v) {
+                                  setM(() {
+                                    obraEnderecoDiferente = v ?? false;
+                                    if (obraEnderecoDiferente) {
+                                      if (obraCepC.text.trim().isEmpty) obraCepC.text = cepTomadorCtrl.text.trim();
+                                      if (obraBairroC.text.trim().isEmpty) obraBairroC.text = baiTomadorCtrl.text.trim();
+                                      if (obraCidC.text.trim().isEmpty) {
+                                        final cBruta = cidTomadorCtrl.text.trim();
+                                        if (cBruta.contains('-')) {
+                                          final sp = cBruta.split('-');
+                                          obraCidC.text = sp[0].trim();
+                                          if (sp[1].trim().length == 2) obraUfC.text = sp[1].trim().toUpperCase();
+                                        } else {
+                                          obraCidC.text = cBruta;
+                                        }
+                                      }
+                                      if (obraLogC.text.trim().isEmpty && endTomadorCtrl.text.trim().isNotEmpty) {
+                                        final eBruto = endTomadorCtrl.text.trim();
+                                        if (eBruto.contains(',')) {
+                                          final pts = eBruto.split(',');
+                                          obraNumC.text = pts.last.trim();
+                                          obraLogC.text = pts.sublist(0, pts.length - 1).join(',').trim();
+                                        } else {
+                                          obraLogC.text = eBruto;
+                                          if (obraNumC.text.trim().isEmpty) obraNumC.text = 'S/N';
+                                        }
+                                      }
+                                    }
+                                  });
+                                },
                               ),
                             ),
                             if (obraEnderecoDiferente) ...[

@@ -502,7 +502,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
               style: ElevatedButton.styleFrom(backgroundColor: Colors.amberAccent, foregroundColor: Colors.black),
               child: const Text('Confirmar'),
               onPressed: () {
-                if (senhaInputC.text.trim() == widget.usuarioLogado.senha) {
+                if (CriptografiaHelper.verificarSenha(senhaInputC.text.trim(), widget.usuarioLogado.senha)) {
                   Navigator.pop(ctx);
                   _dialogEditarPerfil();
                 } else {

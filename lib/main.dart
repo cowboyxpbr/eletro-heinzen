@@ -132,10 +132,9 @@ class _TelaLoginState extends State<TelaLogin> {
             .timeout(const Duration(seconds: 8));
 
         if (res.isNotEmpty) {
-          final dados = res.first;
+          final dados = Map<String, dynamic>.from(res.first);
           final senhaBanco = (dados['senha'] ?? '').toString().trim();
           if (CriptografiaHelper.verificarSenha(pass, senhaBanco)) {
-            // Se a senha no banco ainda era texto puro antigo, atualiza para hash criptografico na hora!
             if (!senhaBanco.startsWith('sha256:')) {
               final novoHash = CriptografiaHelper.hashSenha(pass);
               dados['senha'] = novoHash;
@@ -232,10 +231,11 @@ class _TelaLoginState extends State<TelaLogin> {
                   Text("Usuário: @${userEncontrado!.usuario.replaceAll('@', '')}", style: const TextStyle(fontWeight: FontWeight.bold, color: corCianoSuave)),
                   const SizedBox(height: 10),
                   Container(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(color: const Color(0x1F00D4FF), borderRadius: BorderRadius.circular(8)),
                     child: Text(
-                      "Pergunta: ${userEncontrado!.perguntaSecreta.isNotEmpty ? userEncontrado!.perguntaSecreta : 'Qual o nome da empresa?'}",
+                      "Pergunta: ${userEncontrado!.perguntaSecreta.isNotEmpty ? userEncontrado!.perguntaSecreta : 'Recuperação de Acesso Eletro Heinzen'}",
                       style: const TextStyle(fontSize: 12, color: corTextoClaro, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -282,26 +282,38 @@ class _TelaLoginState extends State<TelaLogin> {
                   final respDigitada = respostaC.text.trim().toLowerCase();
                   final respSalva = userEncontrado!.respostaSecreta.trim().toLowerCase();
 
-                  if (respSalva.isNotEmpty && respDigitada != respSalva) {
+                  bool respostaConfere = false;
+                  if (respSalva.isEmpty) {
+                    respostaConfere = true;
+                  } else if (respSalva.startsWith('sha256:')) {
+                    respostaConfere = CriptografiaHelper.verificarSenha(respDigitada, respSalva);
+                  } else {
+                    respostaConfere = (respDigitada == respSalva);
+                  }
+
+                  if (!respostaConfere) {
                     ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.redAccent, content: Text('❌ Resposta secreta incorreta!')));
                     return;
                   }
 
-                  if (novaSenhaC.text.trim().isEmpty) {
+                  final nPass = novaSenhaC.text.trim();
+                  if (nPass.isEmpty) {
                     ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Digite a nova senha!')));
                     return;
                   }
 
-                  userEncontrado!.senha = CriptografiaHelper.hashSenha(novaSenhaC.text.trim());
+                  final novoHash = CriptografiaHelper.hashSenha(nPass);
+                  userEncontrado!.senha = novoHash;
                   await CacheOffline.salvarUsuarioLocal(userEncontrado!);
 
                   try {
-                    await supabase.from('usuarios').update({'senha': userEncontrado!.senha}).ilike('usuario', userEncontrado!.usuario);
+                    final loginLimpo = userEncontrado!.usuario.trim().toLowerCase().replaceAll('@', '');
+                    await supabase.from('usuarios').update({'senha': novoHash}).or('usuario.ilike.$loginLimpo,usuario.ilike.@$loginLimpo');
                   } catch (_) {}
 
                   if (ctx.mounted) Navigator.pop(ctx);
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.green, content: Text('✅ Senha redefinida com sucesso! Faça login.')));
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.green, content: Text('✅ Senha redefinida com sucesso! Faça login com a nova senha.')));
                   }
                 }
               },
@@ -311,7 +323,6 @@ class _TelaLoginState extends State<TelaLogin> {
       ),
     );
   }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(

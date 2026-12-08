@@ -246,31 +246,62 @@ class CobrancaHelper {
     required List<ParcelaCobranca> parcelas,
   }) {
     final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
-    final descBruta = descricaoLimpa((servico['descricao'] ?? '').toString());
-    final descSemTags = descBruta
-        .replaceAll(RegExp(r'\[(?:RUA EXECUTADO|OFICINA|BANCADA|Obs\.|DEVOLVIDO|ORÇAMENTO|ORCAMENTO|RETORNO)[^\]]*\]:?\s*', caseSensitive: false), '')
-        .replaceAll(RegExp(r'\s{2,}'), ' ')
-        .trim();
-    final itensFormatados = descSemTags.replaceAll(' | ', '; ');
+    String descBruta = descricaoLimpa((servico['descricao'] ?? '').toString());
 
-    final sb = StringBuffer();
-    sb.writeln('SERVICOS PRESTADOS: $itensFormatados.');
-    sb.writeln('VALOR TOTAL: ${moeda.format(valorTotal)}.');
+    // Extrai numero da O.S. (do campo numero_os ou da tag [OS #...])
+    String numOS = (servico['numero_os'] ?? '').toString().trim();
+    final matchOS = RegExp(r'\[?OS\s*#?\s*(\d+)\]?', caseSensitive: false).firstMatch(descBruta);
+    if (numOS.isEmpty && matchOS != null) {
+      numOS = matchOS.group(1) ?? '';
+    }
 
-    if (formaPagamento == 'À Vista') {
-      if (recebidoNaHora) {
-        sb.writeln('CONDICAO DE PAGAMENTO: A Vista (Quitado na emissao).');
-      } else {
-        sb.writeln('CONDICAO DE PAGAMENTO: A Vista / Boleto Sicredi - Vencimento em $vencAVistaStr (${moeda.format(valorTotal)}).');
+    // 1. Remove blocos completos de mensagens internas da Torre, Devolucao, Retorno, Pendencia e Observacoes de circulacao
+    descBruta = descBruta
+        .replaceAll(RegExp(r'\[(?:Obs\.?\s*Torre|TORRE|ADMIN|DEVOLVIDO|MOTIVO|RETORNO|PEND[EÊ]NCIA|AGUARDANDO|OBSERVA[CÇ][AÃ]O|MSG|MENSAGEM)[^\]]*\][:\s-]*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[?OS\s*#?\s*\d+\]?\s*[-:]?\s*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[(?:RUA EXECUTADO|OFICINA|BANCADA|EXECU[CÇ][AÃ]O|EXECUTADO|OR[CÇ]AMENTO|SOLICITADO|SERVI[CÇ]O|T[EÉ]CNICO|LAUDO)[^\]]*\]:?\s*', caseSensitive: false), ' | ');
+
+    // 2. Quebra os itens por "|", ";" ou quebra de linha
+    final partesBrutas = descBruta.split(RegExp(r'[\|\n;]+'));
+    final List<String> itensLimpos = [];
+
+    for (final parte in partesBrutas) {
+      String item = parte.trim();
+      if (item.isEmpty) continue;
+
+      // Ignora frases que sejam apenas avisos internos de torre/tecnico
+      if (RegExp(r'^(?:obs\.?\s*torre|mensagem\s*da\s*torre|motivo\s*da?\s*devolu|devolvido\s*pela\s*torre|obs\.?\s*interna|aguardando\s*autoriza)', caseSensitive: false).hasMatch(item)) {
+        continue;
       }
-    } else {
-      final resumoParc = parcelas.map((p) => '${p.numero}/${parcelas.length}: ${moeda.format(p.valor)} (Venc. ${p.vencimento})').join(' | ');
-      if (valorEntrada > 0) {
-        sb.writeln('CONDICAO DE PAGAMENTO: Entrada de ${moeda.format(valorEntrada)} + Boleto Sicredi em ${parcelas.length}x -> $resumoParc.');
-      } else {
-        sb.writeln('CONDICAO DE PAGAMENTO: Boleto Sicredi Parcelado em ${parcelas.length}x -> $resumoParc.');
+
+      // Remove valores individuais do item: ex. "(R$ 150,00)", "- R$ 150,00", "2x R$ 80,00 = R$ 160,00", "R$ 200,00"
+      item = item
+          .replaceAll(RegExp(r'\(\s*(?:\d+\s*[xX]\s*)?R\$\s*[\d.,]+(?:\s*=\s*R\$\s*[\d.,]+)?\s*\)', caseSensitive: false), '')
+          .replaceAll(RegExp(r'[-–—:=]?\s*(?:\d+\s*[xX]\s*)?R\$\s*[\d.,]+', caseSensitive: false), '')
+          .replaceAll(RegExp(r'^\d+\s*[-.)]\s*'), '')
+          .replaceAll(RegExp(r'\s{2,}'), ' ')
+          .replaceAll(RegExp(r'^[-:.,\s]+|[-:,\s]+$'), '')
+          .trim();
+
+      if (item.isNotEmpty) {
+        itensLimpos.add(item);
       }
     }
+
+    final sb = StringBuffer();
+    if (numOS.isNotEmpty) {
+      sb.writeln('REFERENTE A O.S. Nº $numOS');
+    }
+    sb.writeln('SERVICOS EXECUTADOS:');
+    if (itensLimpos.isEmpty) {
+      sb.writeln('1 - Prestacao de servicos eletricos e manutencao');
+    } else {
+      for (int i = 0; i < itensLimpos.length; i++) {
+        sb.writeln('${i + 1} - ${itensLimpos[i]}');
+      }
+    }
+    sb.writeln('VALOR TOTAL DA NOTA / O.S.: ${moeda.format(valorTotal)}');
+
     return sb.toString().trim();
   }
 }
@@ -2293,6 +2324,24 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final cpfCtrl = TextEditingController(text: cpfInicial.isNotEmpty ? cpfInicial : (cliCadInit?.documento ?? ''));
     final emailCtrl = TextEditingController(text: emailInicial.isNotEmpty ? emailInicial : ((cliCadInit?.administradoraEmail ?? '').isNotEmpty ? cliCadInit!.administradoraEmail : (cliCadInit?.email ?? '')));
     final foneCtrl = TextEditingController(text: (servico['telefone'] ?? '').toString().isNotEmpty ? (servico['telefone'] ?? '').toString() : (cliCadInit?.telefone ?? ''));
+    final String cidInitCli = (cliCadInit?.cidade ?? '').trim().isNotEmpty ? cliCadInit!.cidade.trim() : 'Itapema - SC';
+    String cepInitCli = (cliCadInit?.cep ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+    if (cepInitCli.length != 8) {
+      final cLow = cidInitCli.toLowerCase();
+      if (cLow.contains('porto belo')) cepInitCli = '88210000';
+      else if (cLow.contains('bombinhas')) cepInitCli = '88215000';
+      else if (cLow.contains('tijucas')) cepInitCli = '88200000';
+      else if (cLow.contains('canelinha')) cepInitCli = '88230000';
+      else if (cLow.contains('batista')) cepInitCli = '88240000';
+      else if (cLow.contains('nova trento')) cepInitCli = '88270000';
+      else if (cLow.contains('balne')) cepInitCli = '88330040';
+      else if (cLow.contains('cambori')) cepInitCli = '88340001';
+      else cepInitCli = '88220000';
+    }
+    final cepTomadorCtrl = TextEditingController(text: cepInitCli);
+    final endTomadorCtrl = TextEditingController(text: (cliCadInit?.endereco ?? '').isNotEmpty ? cliCadInit!.endereco : (servico['endereco'] ?? '').toString());
+    final baiTomadorCtrl = TextEditingController(text: (cliCadInit?.bairro ?? '').isNotEmpty ? cliCadInit!.bairro : 'Centro');
+    final cidTomadorCtrl = TextEditingController(text: cidInitCli);
 
     final valorTotalCtrl = TextEditingController(text: totalOriginal.toStringAsFixed(2));
     final entradaCtrl = TextEditingController(text: '0.00');

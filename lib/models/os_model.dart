@@ -67,6 +67,30 @@ class FrentesParalelasOS {
 }
 
 class CicloOSHelper {
+  /// Limpa tags técnicas JSON, mensagens automáticas de sistema e avisos operacionais
+  static String limparObservacaoTecnico(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '';
+    String s = raw
+        .replaceAll(RegExp(r'\[ORC_CLOUD\].*?\[/ORC_CLOUD\]', dotAll: true), '')
+        .replaceAll(RegExp(r'\[FIN_JSON\].*?\[/FIN_JSON\]', dotAll: true), '')
+        .replaceAll(RegExp(r'\[CAD_EXTRA\].*?\[/CAD_EXTRA\]', dotAll: true), '')
+        .replaceAll(RegExp(r'\[SEG_MASTER\].*?\[/SEG_MASTER\]', dotAll: true), '')
+        .replaceAll(RegExp(r'\[CFG_FISCAL\].*?\[/CFG_FISCAL\]', dotAll: true), '')
+        .replaceAll(RegExp(r'\[PERM\].*?\[/PERM\]', dotAll: true), '')
+        .replaceAll(RegExp(r'\[HIST_LOCAL\].*?\[/HIST_LOCAL\]', dotAll: true), '');
+
+    // Remove mensagens automáticas de sistema de despacho / torre / orçamento
+    s = s
+        .replaceAll(RegExp(r'\[(?:ORÇAMENTO APROVADO|ORCAMENTO APROVADO|ORÇAMENTO SALVO|ORCAMENTO SALVO|ORÇAMENTO DIRETO APROVADO)[^\]]*\][:\s-]*(?:Pronto para despacho na Torre de Controle\.?)?', caseSensitive: false), '')
+        .replaceAll(RegExp(r'Pronto para despacho na Torre de Controle\.?', caseSensitive: false), '')
+        .replaceAll(RegExp(r'Aguardando aprovação\.?', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[(?:Obs\.?\s*Torre|TORRE|ADMIN|DEVOLVIDO|MOTIVO|RETORNO|PENDÊNCIA|AGUARDANDO|MSG|MENSAGEM)[^\]]*\][:\s-]*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'^\s*[-:•]\s*'), '')
+        .trim();
+
+    return s;
+  }
+
   /// Remove qualquer referência monetária (R$) para visão de técnicos
   static String ocultarValoresParaTecnico(String texto) {
     if (texto.trim().isEmpty) return '';

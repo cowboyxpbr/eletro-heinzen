@@ -137,9 +137,15 @@ class PlanoCobranca {
 
 class CobrancaHelper {
   static final RegExp _regFin = RegExp(r'\[FIN_JSON\](.*?)\[/FIN_JSON\]', dotAll: true);
+  static final RegExp _regOrcCloud = RegExp(r'\[ORC_CLOUD\](.*?)\[/ORC_CLOUD\]', dotAll: true);
 
   static String descricaoLimpa(String descricao) {
-    return descricao.replaceAll(_regFin, '').trim();
+    return descricao
+        .replaceAll(_regFin, '')
+        .replaceAll(_regOrcCloud, '')
+        .replaceAll(RegExp(r'\[(?:ORÇAMENTO APROVADO|ORCAMENTO APROVADO|ORÇAMENTO SALVO|ORCAMENTO SALVO|ORÇAMENTO DIRETO APROVADO)[^\]]*\][:\s-]*(?:Pronto para despacho na Torre de Controle\.?)?', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[(?:Obs\.?\s*Torre|TORRE|ADMIN|DEVOLVIDO|MOTIVO|RETORNO|PENDÊNCIA|AGUARDANDO|MSG|MENSAGEM)[^\]]*\][:\s-]*', caseSensitive: false), '')
+        .trim();
   }
 
   static PlanoCobranca? extrairPlano(String descricao) {
@@ -1328,35 +1334,43 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   }
 
   List<ItemServico> _converterDescricaoEmItens(String descricao, num valorTotal) {
-    final descLimpa = CobrancaHelper.descricaoLimpa(descricao);
-    if (descLimpa.trim().isEmpty) {
+    String dLimpa = CobrancaHelper.descricaoLimpa(descricao);
+    if (dLimpa.trim().isEmpty) {
       if (valorTotal > 0) {
         return [ItemServico(descricao: 'Serviço / Atendimento Técnico', quantidade: 1, valorUnitario: valorTotal.toDouble())];
       }
       return [];
     }
 
-    final regOSPref = RegExp(r'^\[(?:OS\s*#?|O\.S\.?\s*#?)?[^\]]+\]\s*', caseSensitive: false);
-    final partes = descLimpa.split(' | ');
+    // Limpa O.S. tag e observações de torre/oficina
+    dLimpa = dLimpa
+        .replaceAll(RegExp(r'\[?(?:OS|O\.S\.)[-\s#]*\d+[^\]]*\]?[-:\s]*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[(?:Obs\.?\s*Torre|TORRE|ADMIN|DEVOLVIDO|MOTIVO|RETORNO|PENDÊNCIA|AGUARDANDO|OBSERVAÇÃO|MSG|MENSAGEM|RUA EXECUTADO|OFICINA|BANCADA|EXECUÇÃO|EXECUTADO|ORÇAMENTO|SOLICITADO|SERVIÇO|TÉCNICO|LAUDO)[^\]]*\][:\s-]*', caseSensitive: false), ' §§ITEM§§ ');
+
+    dLimpa = dLimpa.replaceAll(RegExp(r'(?:\r?\n\s*•|\s*•\s*|\s*\|\s*)'), ' §§ITEM§§ ');
+    dLimpa = dLimpa.replaceAll(RegExp(r'(?:\r?\n)(?=\s*\d+(?:[.,]\d+)?\s*[xX]\b)'), ' §§ITEM§§ ');
+
+    final partes = dLimpa.split('§§ITEM§§');
     final List<ItemServico> resultado = [];
 
     for (var p in partes) {
-      final itemStr = p.trim().replaceFirst(regOSPref, '').trim();
+      final itemStr = p.replaceAll(RegExp(r'[\r\n]+'), ' ').replaceAll(RegExp(r'\s{2,}'), ' ').trim();
       if (itemStr.isEmpty) continue;
+      if (RegExp(r'^(?:obs\.?\s*torre|mensagem\s*da\s*torre|motivo\s*da?\s*devolu)', caseSensitive: false).hasMatch(itemStr)) continue;
 
-      final regexCompleto = RegExp(r'^(\d+(?:[\.,]\d+)?)\s*x\s*(.*?)\s*\(\s*R\$\s*([\d\.,]+)\s*\)$', caseSensitive: false);
+      final regexCompleto = RegExp(r'^(?:(\d+(?:[\.,]\d+)?)\s*x\s*)?(.*?)\s*(?:\(\s*R\$\s*([\d\.,]+)\s*\)|[-–—:=]\s*R\$\s*([\d\.,]+))\s*$', caseSensitive: false);
       final matchCompleto = regexCompleto.firstMatch(itemStr);
       if (matchCompleto != null) {
-        final q = double.tryParse(matchCompleto.group(1)!.replaceAll(',', '.')) ?? 1;
+        final q = double.tryParse((matchCompleto.group(1) ?? '1').replaceAll(',', '.')) ?? 1;
         final d = (matchCompleto.group(2) ?? '').trim();
-        String vRaw = matchCompleto.group(3)!.trim();
+        String vRaw = (matchCompleto.group(3) ?? matchCompleto.group(4) ?? '0').trim();
         if (vRaw.contains(',') && vRaw.contains('.')) {
           vRaw = vRaw.replaceAll('.', '').replaceAll(',', '.');
         } else {
           vRaw = vRaw.replaceAll(',', '.');
         }
         final v = double.tryParse(vRaw) ?? 0.0;
-        resultado.add(ItemServico(descricao: d, quantidade: q, valorUnitario: v));
+        resultado.add(ItemServico(descricao: d.isNotEmpty ? d : itemStr, quantidade: q, valorUnitario: v));
         continue;
       }
 
@@ -2876,9 +2890,12 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                             const SizedBox(height: 6),
                             Builder(
                               builder: (_) {
-                                final bool nfJaEmitidaNestaOS = notaCtrl.text.trim().isNotEmpty &&
-                                    (notaPdfUrlRet.isNotEmpty || notaIdApiRet.isNotEmpty || (planoJaSalvo != null && planoJaSalvo.numeroNota.trim().isNotEmpty));
-                                final bool travadoContraDuplicidade = nfJaEmitidaNestaOS && !desbloquearReemissaoNF;
+                                final bool jaTemNotaRegistrada = (planoJaSalvo != null && planoJaSalvo.numeroNota.trim().isNotEmpty) ||
+                                    (planoJaSalvo != null && planoJaSalvo.notaIdApi.trim().isNotEmpty) ||
+                                    (servico['nota_fiscal'] ?? '').toString().trim().isNotEmpty ||
+                                    notaIdApiRet.trim().isNotEmpty ||
+                                    notaPdfUrlRet.trim().isNotEmpty;
+                                final bool travadoContraDuplicidade = jaTemNotaRegistrada;
                                 return Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [

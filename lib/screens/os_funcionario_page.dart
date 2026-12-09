@@ -821,8 +821,10 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                         stLower == 'concluida';
 
                     final escopoRuaVisivel = frentes.temFrenteRua ? frentes.escopoRua : sec.etapaCorpo;
-                    final obsVisivel = (os.observacaoTecnico ?? '').trim().isNotEmpty
-                        ? (_ehGestor ? os.observacaoTecnico!.trim() : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico!))
+                    final String rawObs = (os.observacaoTecnico ?? '').trim();
+                    final String obsFiltrada = CicloOSHelper.limparObservacaoTecnico(rawObs);
+                    final obsVisivel = obsFiltrada.isNotEmpty
+                        ? (_ehGestor ? obsFiltrada : CicloOSHelper.ocultarValoresParaTecnico(obsFiltrada))
                         : '';
 
                     String statusRotulo = os.status;

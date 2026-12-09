@@ -1392,7 +1392,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         final qPrimeiro = resultado.first.quantidade > 0 ? resultado.first.quantidade : 1.0;
         resultado.first.valorUnitario = double.parse((valorTotal.toDouble() / qPrimeiro).toStringAsFixed(2));
       } else {
-        resultado.add(ItemServico(descricao: descLimpa.replaceFirst(regOSPref, '').trim(), quantidade: 1, valorUnitario: valorTotal.toDouble()));
+        resultado.add(ItemServico(descricao: dLimpa.trim(), quantidade: 1, valorUnitario: valorTotal.toDouble()));
       }
     }
 
@@ -3027,7 +3027,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                               },
                                       ),
                                     ),
-                                    if (nfJaEmitidaNestaOS)
+                                    if (jaTemNotaRegistrada)
                                       CheckboxListTile(
                                         value: desbloquearReemissaoNF,
                                         dense: true,

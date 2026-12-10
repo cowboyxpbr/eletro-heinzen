@@ -339,7 +339,10 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     final List<String> itensPecas = [];
 
     final listaTec = _tecnicosDeCampo.isNotEmpty ? _tecnicosDeCampo : _tecnicos;
-    String destinoStart = 'Rua';
+        String destinoStart = 'Rua'; // 'Rua' | 'Bancada' | 'Programada'
+    DateTime dataProgramada = DateTime.now().add(const Duration(days: 1));
+    TimeOfDay horaProgramada = const TimeOfDay(hour: 8, minute: 0);
+    List<String> zapsSelecionadosStart = [];
     String prioridade = 'Normal';
     String tecSel = listaTec.isNotEmpty ? listaTec.first.usuario.trim().toLowerCase() : 'tecnico';
     bool salvando = false;
@@ -409,81 +412,120 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
 
                     if (sFone.isEmpty && zFone.isEmpty && aFone.isEmpty) return const SizedBox.shrink();
 
+                    final totalDisp = [sFone, zFone, aFone].where((f) => f.isNotEmpty).length;
+                    String resumo = 'Toque para escolher destinatários';
+                    if (zapsSelecionadosStart.isNotEmpty) {
+                      resumo = '${zapsSelecionadosStart.length} contato(s) selecionado(s)';
+                    }
+
                     return Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(top: 6),
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF142030),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: corVerdeWhats.withOpacity(0.4)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.contact_phone_rounded, color: corVerdeWhats, size: 14),
-                              SizedBox(width: 4),
-                              Text('ESCOLHA O NÚMERO PARA ENVIAR (START DE O.S.):', style: TextStyle(color: corVerdeWhats, fontSize: 10, fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              if (sFone.isNotEmpty)
-                                ChoiceChip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text('👔 Síndico: $sNome ($sFone)', style: const TextStyle(fontSize: 10)),
-                                  selected: foneC.text.trim() == sFone,
-                                  selectedColor: corVerdeWhats,
-                                  onSelected: (_) => setD(() => foneC.text = sFone),
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: corVerdeWhats.withOpacity(0.6)),
+                          backgroundColor: const Color(0xFF142030),
+                          foregroundColor: corVerdeWhats,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        icon: const Icon(Icons.contact_phone_rounded, size: 16),
+                        label: Text('👥 Destinatários / WhatsApp: $resumo ($totalDisp disp.)', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        onPressed: () {
+                          showDialog(
+                            context: ctx,
+                            builder: (dCtx) => StatefulBuilder(
+                              builder: (dCtx, setBox) => AlertDialog(
+                                backgroundColor: corCardFundo,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: corVerdeWhats)),
+                                title: const Row(
+                                  children: [
+                                    Icon(Icons.mark_chat_read_rounded, color: corVerdeWhats, size: 20),
+                                    SizedBox(width: 8),
+                                    Expanded(child: Text('Escolha os Contatos para Notificar', style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold))),
+                                  ],
                                 ),
-                              if (zFone.isNotEmpty)
-                                ChoiceChip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text('🔧 Zelador: $zNome ($zFone)', style: const TextStyle(fontSize: 10)),
-                                  selected: foneC.text.trim() == zFone,
-                                  selectedColor: Colors.amberAccent,
-                                  onSelected: (_) => setD(() => foneC.text = zFone),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (sFone.isNotEmpty)
+                                      CheckboxListTile(
+                                        value: zapsSelecionadosStart.contains(sFone),
+                                        dense: true,
+                                        activeColor: corVerdeWhats,
+                                        title: Text('👔 Síndico: $sNome', style: const TextStyle(fontSize: 11.5, color: Colors.white, fontWeight: FontWeight.bold)),
+                                        subtitle: Text(sFone, style: const TextStyle(fontSize: 10.5, color: Colors.grey)),
+                                        onChanged: (v) {
+                                          setBox(() {
+                                            if (v == true) { zapsSelecionadosStart.add(sFone); foneC.text = sFone; }
+                                            else { zapsSelecionadosStart.remove(sFone); }
+                                          });
+                                          setD(() {});
+                                        },
+                                      ),
+                                    if (zFone.isNotEmpty)
+                                      CheckboxListTile(
+                                        value: zapsSelecionadosStart.contains(zFone),
+                                        dense: true,
+                                        activeColor: Colors.amberAccent,
+                                        title: Text('🔧 Zelador: $zNome', style: const TextStyle(fontSize: 11.5, color: Colors.white, fontWeight: FontWeight.bold)),
+                                        subtitle: Text(zFone, style: const TextStyle(fontSize: 10.5, color: Colors.grey)),
+                                        onChanged: (v) {
+                                          setBox(() {
+                                            if (v == true) { zapsSelecionadosStart.add(zFone); foneC.text = zFone; }
+                                            else { zapsSelecionadosStart.remove(zFone); }
+                                          });
+                                          setD(() {});
+                                        },
+                                      ),
+                                    if (aFone.isNotEmpty)
+                                      CheckboxListTile(
+                                        value: zapsSelecionadosStart.contains(aFone),
+                                        dense: true,
+                                        activeColor: Colors.purpleAccent,
+                                        title: Text('🏢 Adm: $aNome', style: const TextStyle(fontSize: 11.5, color: Colors.white, fontWeight: FontWeight.bold)),
+                                        subtitle: Text(aFone, style: const TextStyle(fontSize: 10.5, color: Colors.grey)),
+                                        onChanged: (v) {
+                                          setBox(() {
+                                            if (v == true) { zapsSelecionadosStart.add(aFone); foneC.text = aFone; }
+                                            else { zapsSelecionadosStart.remove(aFone); }
+                                          });
+                                          setD(() {});
+                                        },
+                                      ),
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: TextButton.icon(
+                                            icon: const Icon(Icons.select_all_rounded, size: 14, color: corCianoEletrico),
+                                            label: const Text('Marcar Todos', style: TextStyle(fontSize: 11, color: corCianoEletrico)),
+                                            onPressed: () {
+                                              setBox(() {
+                                                zapsSelecionadosStart = [sFone, if (zFone.isNotEmpty) zFone, if (aFone.isNotEmpty) aFone];
+                                              });
+                                              setD(() {});
+                                            },
+                                          ),
+                                        ),
+                                        ElevatedButton(
+                                          style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+                                          child: const Text('OK', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5)),
+                                          onPressed: () => Navigator.pop(dCtx),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
-                              if (aFone.isNotEmpty)
-                                ChoiceChip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text('🏢 Adm: $aNome ($aFone)', style: const TextStyle(fontSize: 10)),
-                                  selected: foneC.text.trim() == aFone,
-                                  selectedColor: Colors.purpleAccent,
-                                  onSelected: (_) => setD(() => foneC.text = aFone),
-                                ),
-                              if (sFone.isNotEmpty && (zFone.isNotEmpty || aFone.isNotEmpty))
-                                ActionChip(
-                                  visualDensity: VisualDensity.compact,
-                                  backgroundColor: const Color(0xFF1F382B),
-                                  avatar: const Icon(Icons.share, size: 12, color: corVerdeWhats),
-                                  label: const Text('📢 Notificar Todos', style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
-                                  onPressed: () async {
-                                    final nums = [sFone, if (zFone.isNotEmpty) zFone, if (aFone.isNotEmpty) aFone];
-                                    for (final n in nums) {
-                                      final limpo = n.replaceAll(RegExp(r'[^\d]'), '');
-                                      if (limpo.isNotEmpty) {
-                                        final numFull = limpo.startsWith('55') ? limpo : '55$limpo';
-                                        final msg = "Olá! A O.S. para *${clienteC.text.trim()}* foi iniciada pela Eletro Heinzen. Equipe técnica a caminho.";
-                                        await launchUrl(Uri.parse("https://wa.me/$numFull?text=${Uri.encodeComponent(msg)}"), mode: LaunchMode.externalApplication);
-                                        await Future.delayed(const Duration(milliseconds: 600));
-                                      }
-                                    }
-                                  },
-                                ),
-                            ],
-                          ),
-                        ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     );
                   }),
                   const SizedBox(height: 8),
-                  TextField(controller: endC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Endereço Completo (Rua e Nº)', isDense: true)),
+TextField(controller: endC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Endereço Completo (Rua e Nº)', isDense: true)),
                   if (camposExpandidos) ...[
                     const SizedBox(height: 8),
                     Row(
@@ -574,10 +616,11 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                     ],
                   ),
                   const Divider(height: 14),
-                  const Text('DESTINO INICIAL (START DA O.S.):', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                  const Text('DESTINO & AGENDAMENTO DA O.S.:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
+                    runSpacing: 4,
                     children: [
                       ChoiceChip(
                         label: const Text('🚗 Rua / Campo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
@@ -591,8 +634,53 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                         selectedColor: Colors.orangeAccent,
                         onSelected: (_) => setD(() => destinoStart = 'Bancada'),
                       ),
+                      ChoiceChip(
+                        label: const Text('📅 O.S. Programada', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                        selected: destinoStart == 'Programada',
+                        selectedColor: Colors.purpleAccent,
+                        onSelected: (_) => setD(() => destinoStart = 'Programada'),
+                      ),
                     ],
                   ),
+                  if (destinoStart == 'Programada') ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E1430),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.purpleAccent.withOpacity(0.5)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.alarm_on_rounded, color: Colors.purpleAccent, size: 16),
+                              const SizedBox(width: 5),
+                              Text('Data Programada: ${DateFormat('dd/MM/yyyy').format(dataProgramada)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5)),
+                              const Spacer(),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                                icon: const Icon(Icons.calendar_month_rounded, size: 14, color: Colors.purpleAccent),
+                                label: const Text('Alterar Data', style: TextStyle(fontSize: 11, color: Colors.purpleAccent)),
+                                onPressed: () async {
+                                  final pick = await showDatePicker(
+                                    context: ctx,
+                                    initialDate: dataProgramada,
+                                    firstDate: DateTime.now(),
+                                    lastDate: DateTime.now().add(const Duration(days: 730)),
+                                  );
+                                  if (pick != null) setD(() => dataProgramada = pick);
+                                },
+                              ),
+                            ],
+                          ),
+                          const Text('🔔 Disparo Automático: Alarme 1 dia antes (D-1) e no dia do atendimento (D-0)', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -705,11 +793,14 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                       try {
                         final numOS = "OS-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}";
                         final bool ehBancada = destinoStart == 'Bancada';
+                        final bool ehProgramada = destinoStart == 'Programada';
+                        final strDataProg = DateFormat('dd/MM/yyyy').format(dataProgramada);
+                        final etapaTit = ehProgramada ? 'PROGRAMADA ($strDataProg)' : (ehBancada ? 'BANCADA / OFICINA' : 'RUA / CAMPO');
                         final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
-                          solicitacaoInicial: p,
+                          solicitacaoInicial: ehProgramada ? '[PROGRAMADA: $strDataProg] $p' : p,
                           itensPecas: itensPecas,
-                          etapaTitulo: ehBancada ? 'BANCADA / OFICINA' : 'RUA / CAMPO',
-                          etapaCorpo: 'Instruções: Atendimento inicial',
+                          etapaTitulo: etapaTit,
+                          etapaCorpo: ehProgramada ? 'Instruções: Atendimento programado para $strDataProg' : 'Instruções: Atendimento inicial',
                         );
                         final dados = {
                           'numero_os': numOS,
@@ -718,11 +809,30 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
                           'endereco': endC.text.trim(),
                           'descricao_problema': descEstruturada,
                           'tecnico_designado': tecSel.trim().toLowerCase(),
-                          'prioridade': ehBancada ? 'Oficina' : prioridade,
+                          'prioridade': ehProgramada ? 'Programada' : (ehBancada ? 'Oficina' : prioridade),
                           'status': ehBancada ? CicloOSStatus.emBancada : CicloOSStatus.pendenteRua,
-                          'data_abertura': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
+                          'data_abertura': ehProgramada ? strDataProg : DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
                           'visualizado_pelo_tecnico': false,
                         };
+
+                        if (ehProgramada) {
+                          try {
+                            final dtVespera = dataProgramada.subtract(const Duration(days: 1));
+                            final strVespera = DateFormat('dd/MM/yyyy').format(dtVespera);
+                            await CacheOffline.salvarNotaLocal(NotaModel(
+                              id: 'alm_d1_$numOS',
+                              titulo: '🔔 O.S. #$numOS PROGRAMADA PARA AMANHÃ!',
+                              conteudo: 'Cliente: $c\nEndereço: ${endC.text.trim()}\nAtendimento amanhã ($strDataProg).',
+                              dataHora: '🔔 ALARME: $strVespera 08:00',
+                            ));
+                            await CacheOffline.salvarNotaLocal(NotaModel(
+                              id: 'alm_d0_$numOS',
+                              titulo: '🔔 O.S. #$numOS É HOJE!',
+                              conteudo: 'Cliente: $c\nEndereço: ${endC.text.trim()}\nAtendimento hoje ($strDataProg).',
+                              dataHora: '🔔 ALARME: $strDataProg 08:00',
+                            ));
+                          } catch (_) {}
+                        }
                         try {
                           final ins = await supabase.from('ordens_servico').insert(dados).select('id').timeout(const Duration(seconds: 6));
                           if (equips.isNotEmpty && ins.isNotEmpty && ins.first['id'] != null) {

@@ -866,186 +866,235 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  // 2. ENVIAR PELO GMAIL (SELETOR DE E-MAILS CADASTRADOS)
-                  Row(
-                    children: [
-                      const Icon(Icons.mark_email_read_rounded, color: Colors.lightBlueAccent, size: 16),
-                      const SizedBox(width: 4),
-                      const Text('2. ENVIAR PELO GMAIL (ESCOLHA 1 OU TODOS):', style: TextStyle(color: Colors.lightBlueAccent, fontSize: 10.5, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                  if (emailAdm.isNotEmpty || emailCli.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
+                  // 2. ENVIAR PELO GMAIL (CAIXA COMPACTA COM 1 CLIQUE)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: const Color(0xFF102030), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.lightBlueAccent.withOpacity(0.4))),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (emailAdm.isNotEmpty)
-                          FilterChip(
-                            label: Text('🏢 Adm: $emailAdm', style: const TextStyle(fontSize: 10.5)),
-                            selected: enviarParaEmailAdm,
-                            selectedColor: Colors.lightBlueAccent.withOpacity(0.3),
-                            onSelected: (v) {
-                              setN(() {
-                                enviarParaEmailAdm = v;
-                                emailCtrl.text = montarListaEmailsSelecionados();
-                              });
-                            },
+                        Row(
+                          children: [
+                            const Icon(Icons.mark_email_read_rounded, color: Colors.lightBlueAccent, size: 16),
+                            const SizedBox(width: 5),
+                            const Expanded(child: Text('2. ENVIAR PELO GMAIL:', style: TextStyle(color: Colors.lightBlueAccent, fontSize: 10.5, fontWeight: FontWeight.bold))),
+                            if (emailAdm.isNotEmpty || emailCli.isNotEmpty)
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.lightBlueAccent), visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2)),
+                                icon: const Icon(Icons.tune_rounded, size: 12, color: Colors.lightBlueAccent),
+                                label: const Text('Escolher E-mails', style: TextStyle(fontSize: 10.5, color: Colors.lightBlueAccent)),
+                                onPressed: () {
+                                  showDialog(
+                                    context: dCtx,
+                                    builder: (bCtx) => StatefulBuilder(
+                                      builder: (bCtx, setB) => AlertDialog(
+                                        backgroundColor: corCardFundo,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Colors.lightBlueAccent)),
+                                        title: const Text('Marque os E-mails Destino', style: TextStyle(color: Colors.lightBlueAccent, fontSize: 13, fontWeight: FontWeight.bold)),
+                                        content: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (emailAdm.isNotEmpty)
+                                              CheckboxListTile(
+                                                value: enviarParaEmailAdm,
+                                                dense: true,
+                                                activeColor: Colors.lightBlueAccent,
+                                                title: Text('🏢 Adm: $emailAdm', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                                onChanged: (v) {
+                                                  setB(() => enviarParaEmailAdm = v ?? false);
+                                                  setN(() => emailCtrl.text = montarListaEmailsSelecionados());
+                                                },
+                                              ),
+                                            if (emailCli.isNotEmpty)
+                                              CheckboxListTile(
+                                                value: enviarParaEmailCli,
+                                                dense: true,
+                                                activeColor: Colors.lightBlueAccent,
+                                                title: Text('✉️ Condomínio: $emailCli', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                                onChanged: (v) {
+                                                  setB(() => enviarParaEmailCli = v ?? false);
+                                                  setN(() => emailCtrl.text = montarListaEmailsSelecionados());
+                                                },
+                                              ),
+                                          ],
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            child: const Text('Marcar Todos', style: TextStyle(fontSize: 11, color: Colors.lightBlueAccent)),
+                                            onPressed: () {
+                                              setB(() { enviarParaEmailAdm = true; enviarParaEmailCli = true; });
+                                              setN(() => emailCtrl.text = montarListaEmailsSelecionados());
+                                            },
+                                          ),
+                                          ElevatedButton(
+                                            style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black),
+                                            child: const Text('OK'),
+                                            onPressed: () => Navigator.pop(bCtx),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(labelText: 'E-mail(s) Destino (separados por vírgula)', isDense: true),
+                        ),
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 9)),
+                            icon: const Icon(Icons.email_rounded, size: 16),
+                            label: const Text('✉️ Baixar PDF e Carregar no Gmail', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                            onPressed: carregandoArq
+                                ? null
+                                : () async {
+                                    if (!incluirNF && !incluirBoleto) {
+                                      ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
+                                      return;
+                                    }
+                                    final assunto = montarAssuntoEmail();
+                                    final corpo = montarCorpoEmail();
+                                    setN(() => carregandoArq = true);
+                                    final anexos = await baixarArquivosSelecionadosNoAparelho();
+                                    setN(() => carregandoArq = false);
+
+                                    if (!kIsWeb && anexos.isNotEmpty) {
+                                      await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
+                                    } else {
+                                      for (final a in anexos) {
+                                        await ServicoArquivoUniversal.compartilharOuBaixarArquivo(
+                                          a['bytes'] as Uint8List,
+                                          a['nome'] as String,
+                                          (a['mime'] ?? 'application/pdf').toString(),
+                                          corpo,
+                                        );
+                                      }
+                                      final dest = emailCtrl.text.trim();
+                                      final urlGmail = Uri.parse(
+                                        'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
+                                      );
+                                      await launchUrl(urlGmail, mode: LaunchMode.externalApplication);
+                                    }
+                                  },
                           ),
-                        if (emailCli.isNotEmpty && emailCli.toLowerCase() != emailAdm.toLowerCase())
-                          FilterChip(
-                            label: Text('✉️ Condomínio: $emailCli', style: const TextStyle(fontSize: 10.5)),
-                            selected: enviarParaEmailCli,
-                            selectedColor: Colors.lightBlueAccent.withOpacity(0.3),
-                            onSelected: (v) {
-                              setN(() {
-                                enviarParaEmailCli = v;
-                                emailCtrl.text = montarListaEmailsSelecionados();
-                              });
-                            },
-                          ),
-                        if (emailAdm.isNotEmpty && emailCli.isNotEmpty)
-                          ActionChip(
-                            backgroundColor: const Color(0xFF143048),
-                            avatar: const Icon(Icons.select_all_rounded, size: 13, color: Colors.lightBlueAccent),
-                            label: const Text('📢 Marcar Todos', style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
-                            onPressed: () {
-                              setN(() {
-                                enviarParaEmailAdm = true;
-                                enviarParaEmailCli = true;
-                                emailCtrl.text = montarListaEmailsSelecionados();
-                              });
-                            },
-                          ),
+                        ),
                       ],
                     ),
-                  ],
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: emailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'E-mail(s) Destino (separados por vírgula)',
-                      isDense: true,
-                    ),
                   ),
-                  const SizedBox(height: 6),
-                  SizedBox(
+                  const SizedBox(height: 10),
+                  // 3. ENVIAR PELO WHATSAPP (CAIXA COMPACTA COM 1 CLIQUE)
+                  Container(
                     width: double.infinity,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 10)),
-                      icon: const Icon(Icons.email_rounded, size: 17),
-                      label: const Text('✉️ Baixar PDF e Carregar no Gmail', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      onPressed: carregandoArq
-                          ? null
-                          : () async {
-                              if (!incluirNF && !incluirBoleto) {
-                                ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
-                                return;
-                              }
-                              final assunto = montarAssuntoEmail();
-                              final corpo = montarCorpoEmail();
-                              setN(() => carregandoArq = true);
-                              final anexos = await baixarArquivosSelecionadosNoAparelho();
-                              setN(() => carregandoArq = false);
-
-                              if (!kIsWeb && anexos.isNotEmpty) {
-                                await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
-                              } else {
-                                for (final a in anexos) {
-                                  await ServicoArquivoUniversal.compartilharOuBaixarArquivo(
-                                    a['bytes'] as Uint8List,
-                                    a['nome'] as String,
-                                    (a['mime'] ?? 'application/pdf').toString(),
-                                    corpo,
-                                  );
-                                }
-                                final dest = emailCtrl.text.trim();
-                                final urlGmail = Uri.parse(
-                                  'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: const Color(0xFF102618), borderRadius: BorderRadius.circular(8), border: Border.all(color: corVerdeWhats.withOpacity(0.4))),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.chat_rounded, color: corVerdeWhats, size: 16),
+                            const SizedBox(width: 5),
+                            const Expanded(child: Text('3. ENVIAR PELO WHATSAPP:', style: TextStyle(color: corVerdeWhats, fontSize: 10.5, fontWeight: FontWeight.bold))),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(side: const BorderSide(color: corVerdeWhats), visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2)),
+                              icon: const Icon(Icons.tune_rounded, size: 12, color: corVerdeWhats),
+                              label: Text('${obterZapsSelecionados().length} contato(s)', style: const TextStyle(fontSize: 10.5, color: corVerdeWhats)),
+                              onPressed: () {
+                                showDialog(
+                                  context: dCtx,
+                                  builder: (zCtx) => StatefulBuilder(
+                                    builder: (zCtx, setZ) => AlertDialog(
+                                      backgroundColor: corCardFundo,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: corVerdeWhats)),
+                                      title: const Text('Marque os Contatos de WhatsApp', style: TextStyle(color: corVerdeWhats, fontSize: 13, fontWeight: FontWeight.bold)),
+                                      content: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (whatsSindico.isNotEmpty)
+                                            CheckboxListTile(
+                                              value: zapSindicoSel,
+                                              dense: true,
+                                              activeColor: corVerdeWhats,
+                                              title: Text('👔 Síndico: $nomeSindico', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                              subtitle: Text(whatsSindico, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                              onChanged: (v) {
+                                                setZ(() => zapSindicoSel = v ?? false);
+                                                setN(() { if (v == true) whatsCtrl.text = whatsSindico; });
+                                              },
+                                            ),
+                                          if (whatsZelador.isNotEmpty)
+                                            CheckboxListTile(
+                                              value: zapZeladorSel,
+                                              dense: true,
+                                              activeColor: Colors.amberAccent,
+                                              title: Text('🔧 Zelador: $nomeZelador', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                              subtitle: Text(whatsZelador, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                              onChanged: (v) {
+                                                setZ(() => zapZeladorSel = v ?? false);
+                                                setN(() { if (v == true) whatsCtrl.text = whatsZelador; });
+                                              },
+                                            ),
+                                          if (whatsAdm.isNotEmpty)
+                                            CheckboxListTile(
+                                              value: zapAdmSel,
+                                              dense: true,
+                                              activeColor: Colors.purpleAccent,
+                                              title: Text('🏢 Adm: $nomeAdm', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                              subtitle: Text(whatsAdm, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                              onChanged: (v) {
+                                                setZ(() => zapAdmSel = v ?? false);
+                                                setN(() { if (v == true) whatsCtrl.text = whatsAdm; });
+                                              },
+                                            ),
+                                        ],
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          child: const Text('Marcar Todos', style: TextStyle(fontSize: 11, color: corVerdeWhats)),
+                                          onPressed: () {
+                                            setZ(() { zapSindicoSel = whatsSindico.isNotEmpty; zapZeladorSel = whatsZelador.isNotEmpty; zapAdmSel = whatsAdm.isNotEmpty; });
+                                            setN(() {});
+                                          },
+                                        ),
+                                        ElevatedButton(
+                                          style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+                                          child: const Text('OK'),
+                                          onPressed: () => Navigator.pop(zCtx),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 );
-                                await launchUrl(urlGmail, mode: LaunchMode.externalApplication);
-                              }
-                            },
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  // 3. ENVIAR VIA WHATSAPP (SÍNDICO, ZELADOR, ADM OU TODOS)
-                  Row(
-                    children: [
-                      const Icon(Icons.chat_rounded, color: corVerdeWhats, size: 16),
-                      const SizedBox(width: 4),
-                      const Text('3. ENVIAR PELO WHATSAPP (MARQUE 1 OU TODOS):', style: TextStyle(color: corVerdeWhats, fontSize: 10.5, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      if (whatsSindico.isNotEmpty)
-                        FilterChip(
-                          label: Text('👔 Síndico: $whatsSindico', style: const TextStyle(fontSize: 10.5)),
-                          selected: zapSindicoSel,
-                          selectedColor: corVerdeWhats.withOpacity(0.3),
-                          onSelected: (v) => setN(() {
-                            zapSindicoSel = v;
-                            whatsCtrl.text = whatsSindico;
-                          }),
+                              },
+                            ),
+                          ],
                         ),
-                      if (whatsZelador.isNotEmpty)
-                        FilterChip(
-                          label: Text('🔧 Zelador: $whatsZelador', style: const TextStyle(fontSize: 10.5)),
-                          selected: zapZeladorSel,
-                          selectedColor: Colors.amberAccent.withOpacity(0.3),
-                          onSelected: (v) => setN(() {
-                            zapZeladorSel = v;
-                            whatsCtrl.text = whatsZelador;
-                          }),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: whatsCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(labelText: 'WhatsApp Destino (número ativo)', isDense: true),
                         ),
-                      if (whatsAdm.isNotEmpty)
-                        FilterChip(
-                          label: Text('🏢 Adm: $whatsAdm', style: const TextStyle(fontSize: 10.5)),
-                          selected: zapAdmSel,
-                          selectedColor: Colors.purpleAccent.withOpacity(0.3),
-                          onSelected: (v) => setN(() {
-                            zapAdmSel = v;
-                            whatsCtrl.text = whatsAdm;
-                          }),
-                        ),
-                      if ([whatsSindico, whatsZelador, whatsAdm].where((f) => f.isNotEmpty).length > 1)
-                        ActionChip(
-                          backgroundColor: const Color(0xFF1F382B),
-                          avatar: const Icon(Icons.select_all_rounded, size: 13, color: corVerdeWhats),
-                          label: const Text('📢 Marcar Todos', style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
-                          onPressed: () {
-                            setN(() {
-                              zapSindicoSel = whatsSindico.isNotEmpty;
-                              zapZeladorSel = whatsZelador.isNotEmpty;
-                              zapAdmSel = whatsAdm.isNotEmpty;
-                            });
-                          },
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: whatsCtrl,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'WhatsApp Destino (número ativo)', isDense: true),
-                  ),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 10)),
-                      icon: const Icon(Icons.chat_rounded, size: 17),
-                      label: Text(
-                        obterZapsSelecionados().length > 1
-                            ? '🟢 Baixar PDF e Enviar p/ Todos (${obterZapsSelecionados().length} destinatários)'
-                            : '🟢 Baixar PDF e Enviar no WhatsApp',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 9)),
+                            icon: const Icon(Icons.chat_rounded, size: 16),
+                            label: Text(
+                              obterZapsSelecionados().length > 1
+                                  ? '🟢 Baixar PDF e Enviar p/ Todos (${obterZapsSelecionados().length} destinatários)'
+                                  : '🟢 Baixar PDF e Enviar no WhatsApp',
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                            ),
                       onPressed: carregandoArq
                           ? null
                           : () async {

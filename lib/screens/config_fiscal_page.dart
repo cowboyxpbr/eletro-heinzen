@@ -1,3 +1,4 @@
+import 'package:http/http.dart' as http;
 // ============================================================================
 // TELA DE CONFIGURACAO OFICIAL: CERTIFICADO DIGITAL A1 + API NFS-e + SICREDI
 // lib/screens/config_fiscal_page.dart (ACESSO EXCLUSIVO MASTER)

@@ -134,7 +134,21 @@ class _TelaConfigFiscalA1State extends State<TelaConfigFiscalA1> {
   Future<void> _salvar() async {
     setState(() => _salvando = true);
     _cfg = _montarConfigAtual();
-    await ServicoFiscalBancario.salvarConfig(_cfg);
+          await ServicoFiscalBancario.salvarConfig(_cfg);
+      // Se houver PFX e token da Notaas, sincroniza o certificado direto na API da Notaas em segundo plano
+      if (_cfg.pfxBase64.isNotEmpty && _cfg.pfxSenha.isNotEmpty && _cfg.apiFiscalToken.isNotEmpty) {
+        try {
+          final uriCert = Uri.parse('https://platform.notaas.com.br/api/v1/org/certificate');
+          await http.post(
+            uriCert,
+            headers: {'Content-Type': 'application/json', 'x-api-key': _cfg.apiFiscalToken.trim()},
+            body: jsonEncode({
+              'certificateBase64': _cfg.pfxBase64.trim(),
+              'password': _cfg.pfxSenha.trim(),
+            }),
+          ).timeout(const Duration(seconds: 15));
+        } catch (_) {}
+      }
     if (mounted) {
       setState(() => _salvando = false);
       ScaffoldMessenger.of(context).showSnackBar(

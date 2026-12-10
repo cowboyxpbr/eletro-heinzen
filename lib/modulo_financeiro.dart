@@ -4708,7 +4708,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                 padding: const EdgeInsets.all(8),
                                                 decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(6)),
                                                 child: Text(
-                                                  descLimpa.replaceAll(' | ', '\n• '),
+                                                  descLimpa.replaceAll(RegExp(r'\[?(?:OS|O\.S\.)[-\s#]*\d+[^\]]*\]?[-:\s]*', caseSensitive: false), '').replaceAll(RegExp(r'\[(?:Obs\.?\s*Torre|TORRE|ADMIN|DEVOLVIDO|MOTIVO|RETORNO|PENDÊNCIA|AGUARDANDO|MSG|MENSAGEM)[^\]]*\][:\s-]*', caseSensitive: false), '').trim().replaceAll(' | ', '\n• '),
                                                   style: const TextStyle(fontSize: 12, color: corTextoClaro),
                                                 ),
                                               ),

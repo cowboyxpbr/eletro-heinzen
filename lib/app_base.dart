@@ -1596,13 +1596,18 @@ class PdfEngine {
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-        header: (pw.Context context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            _construirCabecalhoEmpresa(imgBanner),
-            pw.SizedBox(height: 6),
-          ],
-        ),
+        header: (pw.Context context) {
+          if (context.pageNumber > 1) {
+            return pw.SizedBox(height: 0, width: 0);
+          }
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              _construirCabecalhoEmpresa(imgBanner),
+              pw.SizedBox(height: 6),
+            ],
+          );
+        },
         footer: (pw.Context context) => pw.Container(
           margin: const pw.EdgeInsets.only(top: 6),
           padding: const pw.EdgeInsets.only(top: 4),
@@ -2019,13 +2024,18 @@ class PdfEngine {
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-        header: (pw.Context context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            _construirCabecalhoEmpresa(imgBanner),
-            pw.SizedBox(height: 6),
-          ],
-        ),
+        header: (pw.Context context) {
+          if (context.pageNumber > 1) {
+            return pw.SizedBox(height: 0, width: 0);
+          }
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              _construirCabecalhoEmpresa(imgBanner),
+              pw.SizedBox(height: 6),
+            ],
+          );
+        },
         footer: (pw.Context context) => pw.Padding(
           padding: const pw.EdgeInsets.only(top: 6),
           child: pw.Row(
@@ -2320,13 +2330,18 @@ class PdfEngine {
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-        header: (pw.Context context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            _construirCabecalhoEmpresa(imgBanner),
-            pw.SizedBox(height: 6),
-          ],
-        ),
+        header: (pw.Context context) {
+          if (context.pageNumber > 1) {
+            return pw.SizedBox(height: 0, width: 0);
+          }
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              _construirCabecalhoEmpresa(imgBanner),
+              pw.SizedBox(height: 6),
+            ],
+          );
+        },
         build: (pw.Context context) => [
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,

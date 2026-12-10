@@ -375,13 +375,37 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
   DadosCliente? _buscarClienteDoServico(Map<String, dynamic> s) {
     final nomeCli = (s['cliente'] ?? '').toString().trim().toLowerCase();
+    final docServico = (s['cpf_cnpj'] ?? '').toString().replaceAll(RegExp(r'\D'), '').trim();
+
+    // 1. Busca por documento (CNPJ/CPF)
+    if (docServico.isNotEmpty) {
+      final porDoc = _clientesCadastrados.where((c) => c.documento.replaceAll(RegExp(r'\D'), '').trim() == docServico).firstOrNull;
+      if (porDoc != null) return porDoc;
+    }
+
     if (nomeCli.isEmpty) return null;
+
+    // 2. Busca exata por nome
     final exato = _clientesCadastrados.where((c) => c.nome.trim().toLowerCase() == nomeCli).firstOrNull;
     if (exato != null) return exato;
-    return _clientesCadastrados.where((c) {
+
+    // 3. Busca por inclusao direta
+    final porContem = _clientesCadastrados.where((c) {
       final nc = c.nome.trim().toLowerCase();
       return nc.isNotEmpty && (nc.contains(nomeCli) || nomeCli.contains(nc));
     }).firstOrNull;
+    if (porContem != null) return porContem;
+
+    // 4. Busca por palavras-chave ignorando prefixos comuns (cond, condominio, ed, edificio)
+    final palavrasCli = nomeCli.replaceAll(RegExp(r'\b(cond|condominio|condomínio|ed|edi|edificio|edifício|residencial)\b'), '').split(RegExp(r'\s+')).where((p) => p.length >= 3).toList();
+    if (palavrasCli.isNotEmpty) {
+      return _clientesCadastrados.where((c) {
+        final nc = c.nome.trim().toLowerCase();
+        return palavrasCli.any((p) => nc.contains(p));
+      }).firstOrNull;
+    }
+
+    return null;
   }
 
   String _obterCpfCnpjServico(Map<String, dynamic> s, PlanoCobranca? plano) {
@@ -471,14 +495,22 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final cliCad = _buscarClienteDoServico(servico);
     final String cliNome = (servico['cliente'] ?? 'Cliente').toString().trim();
     final String numOS = _extrairNumeroOS(servico);
+
     final String emailAdm = (cliCad?.administradoraEmail ?? '').trim();
     final String emailCli = (cliCad?.email ?? '').trim().isNotEmpty
         ? cliCad!.email.trim()
         : (plano?.emailCliente ?? servico['email'] ?? '').toString().trim();
-    final String whatsAdm = (cliCad?.administradoraWhatsapp ?? '').trim();
-    final String whatsCli = (cliCad?.telefone ?? '').trim().isNotEmpty
+
+    final String whatsSindico = (cliCad?.telefone ?? '').trim().isNotEmpty
         ? cliCad!.telefone.trim()
         : (servico['telefone'] ?? '').toString().trim();
+    final String nomeSindico = (cliCad?.responsavel ?? '').trim().isNotEmpty ? cliCad!.responsavel.trim() : 'Síndico';
+
+    final String whatsZelador = (cliCad?.zeladorWhatsapp ?? '').trim();
+    final String nomeZelador = (cliCad?.zelador ?? '').trim().isNotEmpty ? cliCad!.zelador.trim() : 'Zelador';
+
+    final String whatsAdm = (cliCad?.administradoraWhatsapp ?? '').trim();
+    final String nomeAdm = (cliCad?.administradora ?? '').trim().isNotEmpty ? cliCad!.administradora.trim() : 'Administradora';
 
     bool enviarParaEmailAdm = emailAdm.isNotEmpty;
     bool enviarParaEmailCli = emailCli.isNotEmpty && emailCli.toLowerCase() != emailAdm.toLowerCase();
@@ -491,7 +523,27 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     }
 
     final emailCtrl = TextEditingController(text: montarListaEmailsSelecionados());
-    final whatsCtrl = TextEditingController(text: whatsAdm.isNotEmpty ? whatsAdm : whatsCli);
+
+    // Controle de seleção de WhatsApps (Síndico, Zelador, Administradora)
+    bool zapSindicoSel = whatsSindico.isNotEmpty;
+    bool zapZeladorSel = whatsZelador.isNotEmpty;
+    bool zapAdmSel = whatsAdm.isNotEmpty;
+
+    List<Map<String, String>> obterZapsSelecionados() {
+      final List<Map<String, String>> selecionados = [];
+      if (zapSindicoSel && whatsSindico.isNotEmpty) {
+        selecionados.add({'cargo': 'Síndico', 'nome': nomeSindico, 'fone': whatsSindico, 'icone': '👔'});
+      }
+      if (zapZeladorSel && whatsZelador.isNotEmpty) {
+        selecionados.add({'cargo': 'Zelador', 'nome': nomeZelador, 'fone': whatsZelador, 'icone': '🔧'});
+      }
+      if (zapAdmSel && whatsAdm.isNotEmpty) {
+        selecionados.add({'cargo': 'Administradora', 'nome': nomeAdm, 'fone': whatsAdm, 'icone': '🏢'});
+      }
+      return selecionados;
+    }
+
+    final whatsCtrl = TextEditingController(text: whatsSindico.isNotEmpty ? whatsSindico : (whatsAdm.isNotEmpty ? whatsAdm : whatsZelador));
 
     String nfNumLimpo = numeroNota.trim();
     String pdfUrlAtivo = pdfUrl.trim();
@@ -500,7 +552,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
     final cfgAtual = await ServicoFiscalBancario.carregarConfig();
 
-    // Se a O.S. ainda nao tinha o link da Notaas gravado, busca automaticamente na Notaas!
     if (pdfUrlAtivo.isEmpty) {
       try {
         final listaRec = await ServicoFiscalBancario.listarNotasRecentesNotaas(cfgAtual);
@@ -525,21 +576,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           if (nfNumLimpo.isEmpty) nfNumLimpo = (matchNota['numero'] ?? '').toString();
           pdfUrlAtivo = (matchNota['pdfUrl'] ?? '').toString();
           xmlUrlAtivo = (matchNota['xmlUrl'] ?? '').toString();
-          if (plano != null && pdfUrlAtivo.isNotEmpty) {
-            plano.notaIdApi = idNotaAtivo;
-            if (plano.numeroNota.isEmpty) plano.numeroNota = nfNumLimpo;
-            plano.notaPdfUrl = pdfUrlAtivo;
-            plano.notaXmlUrl = xmlUrlAtivo;
-            final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
-            servico['descricao'] = novaDesc;
-            _salvarOuAtualizarServicoDeOS(
-              servico: servico,
-              novaDescricao: novaDesc,
-              totalAtualizado: plano.valorTotal,
-              novoStatusServico: (servico['status'] ?? 'A Receber').toString(),
-              novoStatusOS: CicloOSStatus.faturada,
-            );
-          }
         }
       } catch (_) {}
     }
@@ -626,8 +662,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       return '$baseOrigin/api/notaas?dl=boleto&ld=${Uri.encodeQueryComponent(linhaDig.trim())}&s=$sB64';
     }
 
-    String montarTextoWhats() {
-      final sb = StringBuffer('Olá! Segue o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' ($numOS)' : ''}:');
+    String montarTextoWhats({String? nomeDest}) {
+      final saudacao = nomeDest != null && nomeDest.isNotEmpty ? 'Olá, $nomeDest! ' : 'Olá! ';
+      final sb = StringBuffer('${saudacao}Segue o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' ($numOS)' : ''}:');
       if (incluirNF) {
         sb.write('\n\n📄 *Nota Fiscal NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'}*');
         if (linkPublicoPdf.isNotEmpty) sb.write('\n📥 Abrir/Baixar Nota Fiscal (PDF): $linkPublicoPdf');
@@ -656,7 +693,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     }
 
     String montarCorpoEmail() {
-      final sb = StringBuffer('Prezados,\n\nSegue(m) o(s) documento(s) oficial(is) em PDF referente(s) aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. $numOS)' : ''}:');
+      final sb = StringBuffer('Prezados,\n\nSegue(m) o(s) documento(s) oficial(is) referente(s) aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. $numOS)' : ''}:');
       if (incluirNF) {
         sb.write('\n\n📄 NOTA FISCAL DE SERVIÇO (NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'}):');
         if (linkPublicoPdf.isNotEmpty) sb.write('\n- Clique para baixar o DANFSe (PDF Oficial): $linkPublicoPdf');
@@ -720,7 +757,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                   Text('Condomínio: $cliNome', style: const TextStyle(color: corTextoClaro, fontWeight: FontWeight.bold, fontSize: 13.5)),
                   if (numOS.isNotEmpty) Text('Referência: #$numOS', style: const TextStyle(color: Colors.orangeAccent, fontSize: 11.5, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 10),
-                  // 1. CAIXA PARA MARCAR O QUE QUER ENVIAR/BAIXAR: SO NOTA | SO BOLETO | OS 2 JUNTOS
+                  // 1. ESCOLHA RÁPIDA: SÓ NOTA | SÓ BOLETO | OS 2 JUNTOS
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
@@ -800,7 +837,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       child: LinearProgressIndicator(color: corCianoEletrico),
                     ),
                   const SizedBox(height: 10),
-                  // BOTAO DIRETO PARA APENAS BAIXAR OS PDFs NO PC / CELULAR
+                  // BOTÃO DIRETO PARA BAIXAR NO COMPUTADOR / CELULAR
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
@@ -808,7 +845,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       icon: const Icon(Icons.download_rounded, size: 17),
                       label: Text(
                         incluirNF && incluirBoleto
-                            ? 'Baixar PDF da Nota + PDF do Boleto no Aparelho'
+                            ? 'Baixar DANFSe (PDF) + Boleto(s) no Aparelho'
                             : (incluirBoleto ? 'Baixar PDF do(s) Boleto(s) no Aparelho' : 'Baixar DANFSe (PDF) + XML no Aparelho'),
                         style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
                       ),
@@ -822,56 +859,73 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 await ServicoArquivoUniversal.compartilharVariosArquivos(arqs, 'Documentos Fiscais - $cliNome');
                               } else if (dCtx.mounted) {
                                 ScaffoldMessenger.of(dCtx).showSnackBar(
-                                  const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ PDF ainda não encontrado na API. Verifique se a nota foi emitida na Notaas.')),
+                                  const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ PDF ainda não encontrado na API. Verifique a emissão.')),
                                 );
                               }
                             },
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  // 2. ENVIAR VIA GMAIL (PARA 1 OU MAIS EMAILS CADASTRADOS)
-                  const Text('2. ENVIAR PELO GMAIL (MARQUE 1 OU MAIS E-MAILS CADASTRADOS):', style: TextStyle(color: Colors.lightBlueAccent, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 14),
+                  // 2. ENVIAR PELO GMAIL (SELETOR DE E-MAILS CADASTRADOS)
+                  Row(
+                    children: [
+                      const Icon(Icons.mark_email_read_rounded, color: Colors.lightBlueAccent, size: 16),
+                      const SizedBox(width: 4),
+                      const Text('2. ENVIAR PELO GMAIL (ESCOLHA 1 OU TODOS):', style: TextStyle(color: Colors.lightBlueAccent, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
                   if (emailAdm.isNotEmpty || emailCli.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    if (emailAdm.isNotEmpty)
-                      CheckboxListTile(
-                        value: enviarParaEmailAdm,
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        contentPadding: EdgeInsets.zero,
-                        activeColor: Colors.lightBlueAccent,
-                        checkColor: Colors.black,
-                        title: Text('🏢 Administradora: $emailAdm', style: const TextStyle(fontSize: 11, color: corTextoClaro)),
-                        onChanged: (v) {
-                          setN(() {
-                            enviarParaEmailAdm = v ?? false;
-                            emailCtrl.text = montarListaEmailsSelecionados();
-                          });
-                        },
-                      ),
-                    if (emailCli.isNotEmpty && emailCli.toLowerCase() != emailAdm.toLowerCase())
-                      CheckboxListTile(
-                        value: enviarParaEmailCli,
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        contentPadding: EdgeInsets.zero,
-                        activeColor: Colors.lightBlueAccent,
-                        checkColor: Colors.black,
-                        title: Text('✉️ Condomínio / Cliente: $emailCli', style: const TextStyle(fontSize: 11, color: corTextoClaro)),
-                        onChanged: (v) {
-                          setN(() {
-                            enviarParaEmailCli = v ?? false;
-                            emailCtrl.text = montarListaEmailsSelecionados();
-                          });
-                        },
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (emailAdm.isNotEmpty)
+                          FilterChip(
+                            label: Text('🏢 Adm: $emailAdm', style: const TextStyle(fontSize: 10.5)),
+                            selected: enviarParaEmailAdm,
+                            selectedColor: Colors.lightBlueAccent.withOpacity(0.3),
+                            onSelected: (v) {
+                              setN(() {
+                                enviarParaEmailAdm = v;
+                                emailCtrl.text = montarListaEmailsSelecionados();
+                              });
+                            },
+                          ),
+                        if (emailCli.isNotEmpty && emailCli.toLowerCase() != emailAdm.toLowerCase())
+                          FilterChip(
+                            label: Text('✉️ Condomínio: $emailCli', style: const TextStyle(fontSize: 10.5)),
+                            selected: enviarParaEmailCli,
+                            selectedColor: Colors.lightBlueAccent.withOpacity(0.3),
+                            onSelected: (v) {
+                              setN(() {
+                                enviarParaEmailCli = v;
+                                emailCtrl.text = montarListaEmailsSelecionados();
+                              });
+                            },
+                          ),
+                        if (emailAdm.isNotEmpty && emailCli.isNotEmpty)
+                          ActionChip(
+                            backgroundColor: const Color(0xFF143048),
+                            avatar: const Icon(Icons.select_all_rounded, size: 13, color: Colors.lightBlueAccent),
+                            label: const Text('📢 Marcar Todos', style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
+                            onPressed: () {
+                              setN(() {
+                                enviarParaEmailAdm = true;
+                                enviarParaEmailCli = true;
+                                emailCtrl.text = montarListaEmailsSelecionados();
+                              });
+                            },
+                          ),
+                      ],
+                    ),
                   ],
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   TextField(
                     controller: emailCtrl,
                     keyboardType: TextInputType.emailAddress,
                     decoration: const InputDecoration(
-                      labelText: 'E-mail(s) Destino (separe por vírgula p/ enviar p/ vários)',
+                      labelText: 'E-mail(s) Destino (separados por vírgula)',
                       isDense: true,
                     ),
                   ),
@@ -881,7 +935,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 10)),
                       icon: const Icon(Icons.email_rounded, size: 17),
-                      label: const Text('✉️ Baixar PDF e Carregar no meu Gmail', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      label: const Text('✉️ Baixar PDF e Carregar no Gmail', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                       onPressed: carregandoArq
                           ? null
                           : () async {
@@ -907,9 +961,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                   );
                                 }
                                 final dest = emailCtrl.text.trim();
-                                try {
-                                  await Clipboard.setData(ClipboardData(text: nomeArqPdf));
-                                } catch (_) {}
                                 final urlGmail = Uri.parse(
                                   'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
                                 );
@@ -918,36 +969,83 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                             },
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  // 3. ENVIAR VIA WHATSAPP
-                  const Text('3. ENVIAR PELO WHATSAPP (ADM / SÍNDICO):', style: TextStyle(color: corVerdeWhats, fontSize: 10.5, fontWeight: FontWeight.bold)),
-                  if (whatsAdm.isNotEmpty || whatsCli.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        if (whatsAdm.isNotEmpty)
-                          ActionChip(
-                            label: Text('🏢 Adm: $whatsAdm', style: const TextStyle(fontSize: 10)),
-                            onPressed: () => setN(() => whatsCtrl.text = whatsAdm),
-                          ),
-                        if (whatsCli.isNotEmpty)
-                          ActionChip(
-                            label: Text('👔 Síndico: $whatsCli', style: const TextStyle(fontSize: 10)),
-                            onPressed: () => setN(() => whatsCtrl.text = whatsCli),
-                          ),
-                      ],
-                    ),
-                  ],
+                  const SizedBox(height: 14),
+                  // 3. ENVIAR VIA WHATSAPP (SÍNDICO, ZELADOR, ADM OU TODOS)
+                  Row(
+                    children: [
+                      const Icon(Icons.chat_rounded, color: corVerdeWhats, size: 16),
+                      const SizedBox(width: 4),
+                      const Text('3. ENVIAR PELO WHATSAPP (MARQUE 1 OU TODOS):', style: TextStyle(color: corVerdeWhats, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (whatsSindico.isNotEmpty)
+                        FilterChip(
+                          label: Text('👔 Síndico: $whatsSindico', style: const TextStyle(fontSize: 10.5)),
+                          selected: zapSindicoSel,
+                          selectedColor: corVerdeWhats.withOpacity(0.3),
+                          onSelected: (v) => setN(() {
+                            zapSindicoSel = v;
+                            whatsCtrl.text = whatsSindico;
+                          }),
+                        ),
+                      if (whatsZelador.isNotEmpty)
+                        FilterChip(
+                          label: Text('🔧 Zelador: $whatsZelador', style: const TextStyle(fontSize: 10.5)),
+                          selected: zapZeladorSel,
+                          selectedColor: Colors.amberAccent.withOpacity(0.3),
+                          onSelected: (v) => setN(() {
+                            zapZeladorSel = v;
+                            whatsCtrl.text = whatsZelador;
+                          }),
+                        ),
+                      if (whatsAdm.isNotEmpty)
+                        FilterChip(
+                          label: Text('🏢 Adm: $whatsAdm', style: const TextStyle(fontSize: 10.5)),
+                          selected: zapAdmSel,
+                          selectedColor: Colors.purpleAccent.withOpacity(0.3),
+                          onSelected: (v) => setN(() {
+                            zapAdmSel = v;
+                            whatsCtrl.text = whatsAdm;
+                          }),
+                        ),
+                      if ([whatsSindico, whatsZelador, whatsAdm].where((f) => f.isNotEmpty).length > 1)
+                        ActionChip(
+                          backgroundColor: const Color(0xFF1F382B),
+                          avatar: const Icon(Icons.select_all_rounded, size: 13, color: corVerdeWhats),
+                          label: const Text('📢 Marcar Todos', style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold)),
+                          onPressed: () {
+                            setN(() {
+                              zapSindicoSel = whatsSindico.isNotEmpty;
+                              zapZeladorSel = whatsZelador.isNotEmpty;
+                              zapAdmSel = whatsAdm.isNotEmpty;
+                            });
+                          },
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
-                  TextField(controller: whatsCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'WhatsApp Destino', isDense: true)),
+                  TextField(
+                    controller: whatsCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(labelText: 'WhatsApp Destino (número ativo)', isDense: true),
+                  ),
                   const SizedBox(height: 6),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 10)),
                       icon: const Icon(Icons.chat_rounded, size: 17),
-                      label: const Text('🟢 Baixar PDF e Enviar no WhatsApp', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      label: Text(
+                        obterZapsSelecionados().length > 1
+                            ? '🟢 Baixar PDF e Enviar p/ Todos (${obterZapsSelecionados().length} destinatários)'
+                            : '🟢 Baixar PDF e Enviar no WhatsApp',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
                       onPressed: carregandoArq
                           ? null
                           : () async {
@@ -955,23 +1053,40 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
                                 return;
                               }
-                              final textoZap = montarTextoWhats();
                               setN(() => carregandoArq = true);
                               final arquivosZap = (await baixarArquivosSelecionadosNoAparelho())
                                   .where((a) => (a['nome'] as String).toLowerCase().endsWith('.pdf'))
                                   .toList();
                               setN(() => carregandoArq = false);
 
+                              final listaDestinatarios = obterZapsSelecionados();
+                              if (listaDestinatarios.isEmpty && whatsCtrl.text.trim().isNotEmpty) {
+                                listaDestinatarios.add({'cargo': 'Contato', 'nome': 'Cliente', 'fone': whatsCtrl.text.trim(), 'icone': '📱'});
+                              }
+
+                              if (listaDestinatarios.isEmpty) {
+                                ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Escolha ou digite ao menos um WhatsApp!')));
+                                return;
+                              }
+
                               if (!kIsWeb && arquivosZap.isNotEmpty) {
-                                await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
+                                for (final dest in listaDestinatarios) {
+                                  final textoZap = montarTextoWhats(nomeDest: dest['nome']);
+                                  await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
+                                  await Future.delayed(const Duration(milliseconds: 600));
+                                }
                               } else {
                                 for (final a in arquivosZap) {
-                                  await ServicoArquivoUniversal.compartilharOuBaixarPdf(a['bytes'] as Uint8List, a['nome'] as String, textoZap);
+                                  await ServicoArquivoUniversal.compartilharOuBaixarPdf(a['bytes'] as Uint8List, a['nome'] as String, montarTextoWhats());
                                 }
-                                final dig = whatsCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
-                                if (dig.isNotEmpty) {
-                                  final fone = dig.startsWith('55') ? dig : '55$dig';
-                                  await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
+                                for (final dest in listaDestinatarios) {
+                                  final dig = dest['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
+                                  if (dig.isNotEmpty) {
+                                    final fone = dig.startsWith('55') ? dig : '55$dig';
+                                    final textoZap = montarTextoWhats(nomeDest: dest['nome']);
+                                    await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
+                                    await Future.delayed(const Duration(milliseconds: 600));
+                                  }
                                 }
                               }
                             },

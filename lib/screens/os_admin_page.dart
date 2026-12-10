@@ -819,18 +819,21 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
                           try {
                             final dtVespera = dataProgramada.subtract(const Duration(days: 1));
                             final strVespera = DateFormat('dd/MM/yyyy').format(dtVespera);
-                            await CacheOffline.salvarNotaLocal(NotaModel(
+                            final notasExistentes = await CacheOffline.carregarNotasLocal();
+                            notasExistentes.removeWhere((n) => n.id == 'alm_d1_$numOS' || n.id == 'alm_d0_$numOS');
+                            notasExistentes.add(NotaApp(
                               id: 'alm_d1_$numOS',
                               titulo: '🔔 O.S. #$numOS PROGRAMADA PARA AMANHÃ!',
                               conteudo: 'Cliente: $c\nEndereço: ${endC.text.trim()}\nAtendimento amanhã ($strDataProg).',
                               dataHora: '🔔 ALARME: $strVespera 08:00',
                             ));
-                            await CacheOffline.salvarNotaLocal(NotaModel(
+                            notasExistentes.add(NotaApp(
                               id: 'alm_d0_$numOS',
                               titulo: '🔔 O.S. #$numOS É HOJE!',
                               conteudo: 'Cliente: $c\nEndereço: ${endC.text.trim()}\nAtendimento hoje ($strDataProg).',
                               dataHora: '🔔 ALARME: $strDataProg 08:00',
                             ));
+                            await CacheOffline.salvarNotasLocal(notasExistentes);
                           } catch (_) {}
                         }
                         try {

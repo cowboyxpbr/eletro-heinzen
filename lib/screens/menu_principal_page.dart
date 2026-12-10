@@ -49,6 +49,14 @@ class TelaMenuPrincipal extends StatefulWidget {
 }
 
 class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindingObserver {
+  bool _navegandoTrava = false;
+  void _navegarSeguro(Widget Function() telaBuilder) {
+    if (_navegandoTrava) return;
+    _navegandoTrava = true;
+    Navigator.push(context, MaterialPageRoute(builder: (_) => telaBuilder())).then((_) {
+      if (mounted) setState(() => _navegandoTrava = false);
+    });
+  }
   int _pendentesOffline = 0;
   InfoAtualizacaoApp? _infoAtualizacao;
   final Stream<List<Map<String, dynamic>>> _streamOSMenu = ServicoLicencaBugs.streamTabelaSegura('ordens_servico');
@@ -1421,7 +1429,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
                                               SystemSound.play(SystemSoundType.click);
                                               await _marcarListaComoVisualizada(idsFaturar);
                                               if (!context.mounted) return;
-                                              Navigator.push(context, MaterialPageRoute(builder: (_) => TelaFaturamento(usuarioLogado: widget.usuarioLogado))).then((_) => _sincronizar());
+                                              _navegarSeguro(() => TelaFaturamento(usuarioLogado: widget.usuarioLogado));
                                             },
                                           );
                                         },

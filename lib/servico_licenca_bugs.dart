@@ -238,7 +238,7 @@ class ServicoLicencaBugs {
         dynamic query = supabase.from(tabela).select();
         if (orderBy != null) query = query.order(orderBy, ascending: ascending);
         if (limit != null) query = query.limit(limit);
-        final res = await query.timeout(const Duration(seconds: 6));
+        final res = await query.timeout(const Duration(seconds: 3));
         final lista = List<Map<String, dynamic>>.from(res as List);
         await salvarCacheTabelaLocal(tabela, lista);
         final novoJson = jsonEncode(lista);
@@ -254,7 +254,7 @@ class ServicoLicencaBugs {
           yield cacheAtual;
         }
       }
-      await Future.delayed(const Duration(seconds: 3));
+      await Future.delayed(const Duration(seconds: 4));
     }
   }
 }

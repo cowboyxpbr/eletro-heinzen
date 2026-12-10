@@ -49,7 +49,7 @@ class _TelaClientesState extends State<TelaClientes> {
     if (mounted) setState(() => _lista = locais);
 
     try {
-      final res = await supabase.from('clientes').select().order('nome').timeout(const Duration(seconds: 15));
+      final res = await supabase.from('clientes').select().order('nome').timeout(const Duration(seconds: 4));
       final List<DadosCliente> remotos = [];
       if (res.isNotEmpty) {
         for (final m in (res as List)) {
@@ -449,9 +449,9 @@ class _TelaClientesState extends State<TelaClientes> {
                           'complemento': clienteAtualizado.complementoComExtras,
                         };
                         if (isEd && ed.id != null) {
-                          await supabase.from('clientes').update(payload).eq('id', ed.id!).timeout(const Duration(seconds: 15));
+                          await supabase.from('clientes').update(payload).eq('id', ed.id!).timeout(const Duration(seconds: 4));
                         } else {
-                          final res = await supabase.from('clientes').insert(payload).select().maybeSingle().timeout(const Duration(seconds: 15));
+                          final res = await supabase.from('clientes').insert(payload).select().maybeSingle().timeout(const Duration(seconds: 4));
                           if (res != null && res['id'] != null) {
                             clienteAtualizado.id = res['id'].toString();
                             await CacheOffline.salvarClientesLocal(locais);
@@ -508,7 +508,7 @@ class _TelaClientesState extends State<TelaClientes> {
       if (mounted) setState(() => _lista = List.from(locais));
       if (c.id != null) {
         try {
-          await supabase.from('clientes').delete().eq('id', c.id!).timeout(const Duration(seconds: 15));
+          await supabase.from('clientes').delete().eq('id', c.id!).timeout(const Duration(seconds: 4));
         } catch (_) {}
       }
       if (mounted) {

@@ -601,7 +601,7 @@ class ServicoOS {
       if (visualizadoPeloTecnico != null) 'visualizado_pelo_tecnico': visualizadoPeloTecnico,
     };
 
-    // 1. SALVA IMEDIATAMENTE NO CACHE LOCAL (garante funcionamento offline!)
+    // 1. SALVA IMEDIATAMENTE NO CACHE LOCAL (0ms de latência para o técnico!)
     await _atualizarNoArquivoLocal(
       id: id,
       numeroOS: numeroOS,
@@ -609,44 +609,46 @@ class ServicoOS {
       equipamentos: equipamentos,
     );
 
-    // 2. Tenta enviar para o Supabase; se offline, enfileira
-    bool subiuNuvem = false;
-    try {
-      if (id != null && id.toString().trim().isNotEmpty) {
-        final idNum = int.tryParse(id.toString()) ?? id;
-        final up = await _supabase
-            .from('ordens_servico')
-            .update(dados)
-            .eq('id', idNum)
-            .select('id')
-            .timeout(const Duration(seconds: 4));
-        subiuNuvem = up.isNotEmpty;
-      }
-      if (!subiuNuvem && numeroOS != null && numeroOS.trim().isNotEmpty) {
-        final up2 = await _supabase
-            .from('ordens_servico')
-            .update(dados)
-            .eq('numero_os', numeroOS.trim())
-            .select('id')
-            .timeout(const Duration(seconds: 4));
-        subiuNuvem = up2.isNotEmpty;
-      }
-
-      if (equipamentos != null && id != null) {
-        try {
+    // 2. Dispara sincronização em segundo plano sem congelar a interface
+    Future.microtask(() async {
+      bool subiuNuvem = false;
+      try {
+        if (id != null && id.toString().trim().isNotEmpty) {
           final idNum = int.tryParse(id.toString()) ?? id;
-          await _supabase.from('ordens_servico').update({'equipamentos': equipamentos.map((e) => e.toMap()).toList()}).eq('id', idNum);
-        } catch (_) {}
-      }
-    } catch (_) {}
+          final up = await _supabase
+              .from('ordens_servico')
+              .update(dados)
+              .eq('id', idNum)
+              .select('id')
+              .timeout(const Duration(seconds: 3));
+          subiuNuvem = up.isNotEmpty;
+        }
+        if (!subiuNuvem && numeroOS != null && numeroOS.trim().isNotEmpty) {
+          final up2 = await _supabase
+              .from('ordens_servico')
+              .update(dados)
+              .eq('numero_os', numeroOS.trim())
+              .select('id')
+              .timeout(const Duration(seconds: 3));
+          subiuNuvem = up2.isNotEmpty;
+        }
 
-    if (!subiuNuvem) {
-      await _enfileirarUpdateOffline({
-        'id': id,
-        'numero_os': numeroOS,
-        'dados': dados,
-      });
-    }
+        if (equipamentos != null && id != null) {
+          try {
+            final idNum = int.tryParse(id.toString()) ?? id;
+            await _supabase.from('ordens_servico').update({'equipamentos': equipamentos.map((e) => e.toMap()).toList()}).eq('id', idNum).timeout(const Duration(seconds: 3));
+          } catch (_) {}
+        }
+      } catch (_) {}
+
+      if (!subiuNuvem) {
+        await _enfileirarUpdateOffline({
+          'id': id,
+          'numero_os': numeroOS,
+          'dados': dados,
+        });
+      }
+    });
   }
 
   static Future<void> iniciarRuaParalela({

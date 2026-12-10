@@ -17,7 +17,8 @@ class TelaOSFuncionario extends StatefulWidget {
 class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
   late final Stream<List<Map<String, dynamic>>> _stream;
   List<OrdemServico> _listaOffline = [];
-  final Map<String, String> _mapaDocClientes = {};
+    final Map<String, String> _mapaDocClientes = {};
+  List<DadosCliente> _listaClientesCache = [];
   String _abaSelecionada = 'Ativas';
   bool _popupAberto = false;
   final Set<String> _idsNotificadosNestaSessao = {};
@@ -39,12 +40,22 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
   Future<void> _carregarDocsClientes() async {
     try {
       final locais = await CacheOffline.carregarClientesLocal();
+      _listaClientesCache = locais;
       for (final c in locais) {
         if (c.nome.trim().isNotEmpty && c.documento.trim().isNotEmpty) {
           _mapaDocClientes[c.nome.trim().toLowerCase()] = c.documento.trim();
         }
       }
-      final res = await supabase.from('clientes').select('nome, cpf_cnpj');
+      final res = await supabase.from('clientes').select().timeout(const Duration(seconds: 8));
+      if (res.isNotEmpty) {
+        final remotos = (res as List).map((m) => DadosCliente.fromMap(Map<String, dynamic>.from(m))).toList();
+        _listaClientesCache = remotos;
+        for (final c in remotos) {
+          final n = c.nome.trim().toLowerCase();
+          final d = c.documento.trim();
+          if (n.isNotEmpty && d.isNotEmpty) _mapaDocClientes[n] = d;
+        }
+      }
       for (final c in res) {
         final n = (c['nome'] ?? '').toString().trim().toLowerCase();
         final d = (c['cpf_cnpj'] ?? '').toString().trim();
@@ -111,15 +122,136 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
     return nums.length >= 8 ? nums : null;
   }
 
-  Future<void> _abrirWhatsAtendente(String telefone, String numOS) async {
+  Future<void> _abrirWhatsAtendente(String telefone, String numOS, {String? nomeContato}) async {
     final limpo = telefone.replaceAll(RegExp(r'[^\d]'), '');
     if (limpo.isEmpty) return;
     final numero = limpo.startsWith('55') ? limpo : '55$limpo';
-    final msg = "Olá! Sou o técnico da empresa e estou a caminho para o atendimento da O.S. #$numOS.";
+    final saudacao = nomeContato != null && nomeContato.trim().isNotEmpty ? "Olá, ${nomeContato.trim()}! " : "Olá! ";
+    final msg = "${saudacao}Sou o técnico da Eletro Heinzen e estou a caminho para o atendimento da O.S. #$numOS.";
     final url = Uri.parse("https://wa.me/$numero?text=${Uri.encodeComponent(msg)}");
     try {
       await launchUrl(url, mode: LaunchMode.externalApplication);
     } catch (_) {}
+  }
+
+  void _abrirSeletorWhatsAppOS(OrdemServico os) {
+    final cNome = os.cliente.trim().toLowerCase();
+    DadosCliente? cli;
+    if (cNome.isNotEmpty) {
+      cli = _listaClientesCache.where((c) =>
+          c.nome.trim().toLowerCase() == cNome ||
+          cNome.contains(c.nome.trim().toLowerCase()) ||
+          c.nome.trim().toLowerCase().contains(cNome)).firstOrNull;
+    }
+
+    final String fonePrincipal = os.telefone.trim().isNotEmpty ? os.telefone.trim() : (cli?.telefone ?? '').trim();
+    final String nomeSindico = (cli?.responsavel ?? '').trim().isNotEmpty ? cli!.responsavel.trim() : 'Síndico / Cliente';
+
+    final String foneZelador = (cli?.zeladorWhatsapp ?? '').trim();
+    final String nomeZelador = (cli?.zelador ?? '').trim().isNotEmpty ? cli!.zelador.trim() : 'Zelador';
+
+    final String foneAdm = (cli?.administradoraWhatsapp ?? '').trim();
+    final String nomeAdm = (cli?.administradora ?? '').trim().isNotEmpty ? cli!.administradora.trim() : 'Administradora';
+
+    final List<Map<String, String>> contatos = [];
+    if (fonePrincipal.isNotEmpty) {
+      contatos.add({'cargo': 'Síndico / Cliente', 'nome': nomeSindico, 'fone': fonePrincipal, 'icone': '👔'});
+    }
+    if (foneZelador.isNotEmpty && foneZelador != fonePrincipal) {
+      contatos.add({'cargo': 'Zelador', 'nome': nomeZelador, 'fone': foneZelador, 'icone': '🔧'});
+    }
+    if (foneAdm.isNotEmpty && foneAdm != fonePrincipal && foneAdm != foneZelador) {
+      contatos.add({'cargo': 'Administradora', 'nome': nomeAdm, 'fone': foneAdm, 'icone': '🏢'});
+    }
+
+    if (contatos.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Nenhum telefone cadastrado para esta O.S.')),
+      );
+      return;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: corCardFundo,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        side: BorderSide(color: corVerdeWhats, width: 1.5),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.chat_rounded, color: corVerdeWhats, size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Chamar no WhatsApp • O.S. #${os.numeroOS}',
+                      style: const TextStyle(color: corVerdeWhats, fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.grey, size: 20),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              Text('Condomínio / Cliente: ${os.cliente}', style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 12),
+              const Text('ESCOLHA PARA QUEM DESEJA ENVIAR MENSAGEM:', style: TextStyle(color: corCianoSuave, fontSize: 10.5, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              ...contatos.map((c) => Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF142030),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: ListTile(
+                  dense: true,
+                  leading: Text(c['icone'] ?? '📱', style: const TextStyle(fontSize: 20)),
+                  title: Text('${c['cargo']}: ${c['nome']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                  subtitle: Text('WhatsApp: ${c['fone']}', style: const TextStyle(color: corVerdeWhats, fontSize: 11)),
+                  trailing: const Icon(Icons.arrow_forward_ios_rounded, color: corVerdeWhats, size: 14),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _abrirWhatsAtendente(c['fone']!, os.numeroOS, nomeContato: c['nome']);
+                  },
+                ),
+              )),
+              if (contatos.length > 1) ...[
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: corVerdeWhats,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    icon: const Icon(Icons.mark_chat_read_rounded, size: 16),
+                    label: const Text('📢 Enviar para Todos (Síndico, Zelador e Adm)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      for (final c in contatos) {
+                        await _abrirWhatsAtendente(c['fone']!, os.numeroOS, nomeContato: c['nome']);
+                        await Future.delayed(const Duration(milliseconds: 600));
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _modalDetalhesOSCompleta(OrdemServico os) {
@@ -935,7 +1067,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                           ),
                                           icon: const Icon(Icons.chat, size: 12),
                                           label: const Text('WhatsApp', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                                          onPressed: () => _abrirWhatsAtendente(foneAtend, os.numeroOS),
+                                          onPressed: () => _abrirSeletorWhatsAppOS(os),
                                         ),
                                     ],
                                   ),
@@ -1003,7 +1135,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                         ),
                                         icon: const Icon(Icons.chat, size: 13),
                                         label: const Text('WhatsApp', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                                        onPressed: () => _abrirWhatsAtendente(os.telefone, os.numeroOS),
+                                        onPressed: () => _abrirSeletorWhatsAppOS(os),
                                       ),
                                     ],
                                   ),

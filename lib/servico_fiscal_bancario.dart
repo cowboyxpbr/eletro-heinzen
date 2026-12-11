@@ -46,10 +46,10 @@ class ConfigFiscalBancaria {
     this.provedorFiscal = 'Notaas',
     this.apiFiscalUrl = 'https://platform.notaas.com.br/api/v1/emitir',
     this.apiFiscalToken = '',
-    this.sicrediApiKey = '',
-    this.sicrediCodigoAcesso = '',
-    this.sicrediCooperativa = '',
-    this.sicrediPosto = '',
+    this.sicrediApiKey = 'f718229f-7290-4677-a13f-26022ed89626',
+    this.sicrediCodigoAcesso = '4549C21FF91F7EDE5F3B754C925A6E9C2F006A8BB953F481DDE911ADA2516661',
+    this.sicrediCooperativa = '2606',
+    this.sicrediPosto = '01',
     this.sicrediBeneficiario = '06985',
   });
 
@@ -99,10 +99,10 @@ class ConfigFiscalBancaria {
         apiFiscalUrl: (m['api_fiscal_url'] ?? 'https://platform.notaas.com.br/api/v1/emitir').toString(),
         apiFiscalToken: (m['api_fiscal_token'] ?? '').toString(),
         sicrediApiKey: (m['sicredi_api_key'] ?? '').toString(),
-        sicrediCodigoAcesso: (m['sicredi_codigo_acesso'] ?? '').toString(),
-        sicrediCooperativa: (m['sicredi_cooperativa'] ?? '').toString(),
-        sicrediPosto: (m['sicredi_posto'] ?? '').toString(),
-        sicrediBeneficiario: (m['sicredi_beneficiario'] ?? '').toString(),
+        sicrediCodigoAcesso: ((m['sicredi_codigo_acesso'] == null || m['sicredi_codigo_acesso'].toString().trim().isEmpty) ? '4549C21FF91F7EDE5F3B754C925A6E9C2F006A8BB953F481DDE911ADA2516661' : m['sicredi_codigo_acesso']).toString(),
+        sicrediCooperativa: ((m['sicredi_cooperativa'] == null || m['sicredi_cooperativa'].toString().trim().isEmpty) ? '2606' : m['sicredi_cooperativa']).toString(),
+        sicrediPosto: ((m['sicredi_posto'] == null || m['sicredi_posto'].toString().trim().isEmpty) ? '01' : m['sicredi_posto']).toString(),
+        sicrediBeneficiario: ((m['sicredi_beneficiario'] == null || m['sicredi_beneficiario'].toString().trim().isEmpty) ? '06985' : m['sicredi_beneficiario']).toString(),
       );
 }
 
@@ -915,6 +915,74 @@ class ServicoFiscalBancario {
         return pdfResp.bodyBytes;
       }
     } catch (_) {}
+    return null;
+  }
+
+  /// Consulta se o boleto foi pago/liquidado na Open API - Cobranca - Parceiros 1.0.0 do Sicredi
+  static Future<Map<String, dynamic>?> consultarLiquidacaoBoletoSicredi(
+    ConfigFiscalBancaria cfg,
+    String nossoNumero,
+  ) async {
+    final nnLimpo = nossoNumero.replaceAll(RegExp(r'[^0-9]'), '').trim();
+    if (!cfg.temSicredi || nnLimpo.isEmpty) return null;
+
+    final urlsTeste = cfg.ambiente == 'producao'
+        ? ['https://api-parceiro.sicredi.com.br', 'https://api-parceiro.sicredi.com.br/sb']
+        : ['https://api-parceiro.sicredi.com.br/sb', 'https://api-parceiro.sicredi.com.br'];
+
+    for (final baseUrl in urlsTeste) {
+      try {
+        final urlAuth = '$baseUrl/auth/openapi/token';
+        final bodyAuthStr = 'grant_type=password&username=${Uri.encodeQueryComponent('${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}')}&password=${Uri.encodeQueryComponent(cfg.sicrediCodigoAcesso.trim())}&scope=cobranca';
+        final authResp = await http
+            .post(
+              kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAuth),
+              headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'x-api-key': cfg.sicrediApiKey.trim(),
+                'context': 'COBRANCA',
+                if (kIsWeb) 'x-target-url': urlAuth,
+              },
+              body: bodyAuthStr,
+            )
+            .timeout(const Duration(seconds: 12));
+
+        if (authResp.statusCode < 200 || authResp.statusCode >= 300) continue;
+        final tokenJson = jsonDecode(authResp.body);
+        final accessToken = (tokenJson['access_token'] ?? '').toString();
+        if (accessToken.isEmpty) continue;
+
+        final ben = cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985';
+        final urlConsulta = '$baseUrl/cobranca/boleto/v1/boletos?codigoBeneficiario=${Uri.encodeQueryComponent(ben)}&nossoNumero=${Uri.encodeQueryComponent(nnLimpo)}';
+
+        final resp = await http
+            .get(
+              kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlConsulta),
+              headers: {
+                'Authorization': 'Bearer $accessToken',
+                'x-api-key': cfg.sicrediApiKey.trim(),
+                'cooperativa': cfg.sicrediCooperativa.trim(),
+                'posto': cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '01',
+                if (kIsWeb) 'x-target-url': urlConsulta,
+              },
+            )
+            .timeout(const Duration(seconds: 12));
+
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final dec = jsonDecode(resp.body);
+          if (dec is Map) {
+            final situacao = (dec['situacao'] ?? '').toString().toUpperCase().trim();
+            final bool pago = situacao.contains('LIQUIDADO') || situacao == 'PAGO' || situacao == 'BAIXADO POR LIQUIDACAO';
+            return {
+              'pago': pago,
+              'situacao': situacao,
+              'dataPagamento': (dec['dataPagamento'] ?? dec['dataLiquidacao'] ?? '').toString(),
+              'valorLiquidado': dec['valorLiquidado'] ?? dec['valor'],
+            };
+          }
+        }
+      } catch (_) {}
+    }
     return null;
   }
 }

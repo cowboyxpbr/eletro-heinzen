@@ -1196,7 +1196,79 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         ),
       ),
     );
-  }  void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
+  }  final Set<String> _boletosConsultadosSessao = {};
+  bool _verificandoBaixasSicredi = false;
+
+  Future<void> _verificarBaixasAutomaticasSicredi(List<Map<String, dynamic>> listaReceber) async {
+    if (_verificandoBaixasSicredi) return;
+    final pendentesConsulta = <Map<String, dynamic>>[];
+    for (final s in listaReceber) {
+      final pl = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
+      if (pl == null) continue;
+      if (pl.parcelas.any((p) => !p.paga && p.nossoNumero.trim().isNotEmpty && !_boletosConsultadosSessao.contains(p.nossoNumero.trim()))) {
+        pendentesConsulta.add(s);
+      }
+    }
+    if (pendentesConsulta.isEmpty) return;
+
+    _verificandoBaixasSicredi = true;
+    try {
+      final cfg = await ServicoFiscalBancario.carregarConfig();
+      if (!cfg.temSicredi) return;
+
+      for (final s in pendentesConsulta) {
+        final pl = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
+        if (pl == null) continue;
+        bool algumaBaixada = false;
+
+        for (final p in pl.parcelas) {
+          final nn = p.nossoNumero.trim();
+          if (p.paga || nn.isEmpty || _boletosConsultadosSessao.contains(nn)) continue;
+          _boletosConsultadosSessao.add(nn);
+
+          final resLiq = await ServicoFiscalBancario.consultarLiquidacaoBoletoSicredi(cfg, nn);
+          if (resLiq != null && resLiq['pago'] == true) {
+            p.paga = true;
+            final dtPag = (resLiq['dataPagamento'] ?? '').toString().trim();
+            p.dataBaixa = dtPag.isNotEmpty ? dtPag : DateFormat('dd/MM/yyyy').format(DateTime.now());
+            p.obsBaixa = 'Baixa Automática Sicredi';
+            algumaBaixada = true;
+          }
+        }
+
+        if (algumaBaixada) {
+          final String novoStatus = pl.todasPagas
+              ? (pl.tipoDoc == 'Nota Fiscal' ? 'Faturado (NF)' : 'Faturado (Recibo)')
+              : (pl.formaPagamento == 'À Vista' ? 'A Receber (À Vista)' : 'A Receber (${pl.pagasCount}/${pl.totalParcelas})');
+          final novaDesc = CobrancaHelper.injetarPlano((s['descricao'] ?? '').toString(), pl);
+          s['descricao'] = novaDesc;
+          s['status'] = novoStatus;
+
+          await _salvarOuAtualizarServicoDeOS(
+            servico: s,
+            novaDescricao: novaDesc,
+            totalAtualizado: pl.valorTotal,
+            novoStatusServico: novoStatus,
+            novoStatusOS: pl.todasPagas ? CicloOSStatus.faturada : null,
+          );
+
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                backgroundColor: corVerdeWhats,
+                content: Text('🏦 Baixa Automática Sicredi: pagamento de ${(s['cliente'] ?? 'Cliente')} confirmado pelo banco!'),
+              ),
+            );
+          }
+        }
+      }
+    } catch (_) {
+    } finally {
+      _verificandoBaixasSicredi = false;
+    }
+  }
+
+  void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
     final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
     final num unit = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
     final double total = (qtd * unit).toDouble();
@@ -4598,6 +4670,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         totalAReceber += plano != null ? plano.saldoRestante : t;
                         if (plano != null) {
                           qtdVencidasD1 += plano.parcelas.where(CobrancaHelper.isVencidaD1).length;
+                          if (plano.parcelas.any((p) => !p.paga && p.nossoNumero.trim().isNotEmpty && !_boletosConsultadosSessao.contains(p.nossoNumero.trim()))) {
+                            Future.microtask(() => _verificarBaixasAutomaticasSicredi(listaReceberGeral));
+                          }
                         }
                       } else {
                         totalPendente += t;

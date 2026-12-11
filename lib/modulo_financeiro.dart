@@ -492,9 +492,27 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     List<ParcelaCobranca>? parcelasOverride,
     Map<int, Uint8List>? boletosPdfCache,
   }) async {
-    final cliCad = _buscarClienteDoServico(servico);
+    // 1. Busca inteligente do cliente com fallback em cache local e CNPJ
+    DadosCliente? cliCad = _buscarClienteDoServico(servico);
     final String cliNome = (servico['cliente'] ?? 'Cliente').toString().trim();
     final String numOS = _extrairNumeroOS(servico);
+
+    if (cliCad == null) {
+      try {
+        final locais = await CacheOffline.carregarClientesLocal();
+        final docLimpo = (servico['cpf_cnpj'] ?? plano?.cpfCnpj ?? '').toString().replaceAll(RegExp(r'\D'), '').trim();
+        if (docLimpo.isNotEmpty) {
+          cliCad = locais.where((c) => c.documento.replaceAll(RegExp(r'\D'), '').trim() == docLimpo).firstOrNull;
+        }
+        if (cliCad == null && cliNome.isNotEmpty) {
+          final cNorm = cliNome.toLowerCase();
+          cliCad = locais.where((c) {
+            final nc = c.nome.toLowerCase();
+            return nc == cNorm || nc.contains(cNorm) || cNorm.contains(nc);
+          }).firstOrNull;
+        }
+      } catch (_) {}
+    }
 
     final String emailAdm = (cliCad?.administradoraEmail ?? '').trim();
     final String emailCli = (cliCad?.email ?? '').trim().isNotEmpty
@@ -524,7 +542,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
     final emailCtrl = TextEditingController(text: montarListaEmailsSelecionados());
 
-    // Controle de seleção de WhatsApps (Síndico, Zelador, Administradora)
     bool zapSindicoSel = whatsSindico.isNotEmpty;
     bool zapZeladorSel = whatsZelador.isNotEmpty;
     bool zapAdmSel = whatsAdm.isNotEmpty;
@@ -550,8 +567,15 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     String xmlUrlAtivo = xmlUrl.trim();
     String idNotaAtivo = (plano?.notaIdApi ?? '').trim();
 
+    // Se o número da nota for um UUID longo (mais de 20 dígitos/traços), é ID da Notaas
+    final bool numEhUuid = nfNumLimpo.length >= 25 && nfNumLimpo.contains('-');
+    if (numEhUuid && idNotaAtivo.isEmpty) {
+      idNotaAtivo = nfNumLimpo;
+    }
+
     final cfgAtual = await ServicoFiscalBancario.carregarConfig();
 
+    // Busca automática na Notaas se a URL ainda não estiver gravada
     if (pdfUrlAtivo.isEmpty) {
       try {
         final listaRec = await ServicoFiscalBancario.listarNotasRecentesNotaas(cfgAtual);
@@ -562,18 +586,21 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           final nNum = (n['numero'] ?? '').toString().trim();
           final nRef = (n['referencia'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
           final nDoc = (n['documento'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
-          final nCli = (n['cliente'] ?? '').toString().trim().toLowerCase();
-          if ((nfNumLimpo.isNotEmpty && nNum == nfNumLimpo) ||
+          final nId = (n['id'] ?? '').toString().trim();
+          if ((idNotaAtivo.isNotEmpty && nId == idNotaAtivo) ||
+              (nfNumLimpo.isNotEmpty && !numEhUuid && nNum == nfNumLimpo) ||
               (osDigits.isNotEmpty && nRef.isNotEmpty && nRef == osDigits) ||
-              (nfNumLimpo.isEmpty && docCliDigits.isNotEmpty && nDoc == docCliDigits) ||
-              (nfNumLimpo.isEmpty && cliNome.isNotEmpty && nCli.isNotEmpty && (nCli.contains(cliNome.toLowerCase()) || cliNome.toLowerCase().contains(nCli)))) {
+              (docCliDigits.isNotEmpty && nDoc == docCliDigits)) {
             matchNota = n;
             break;
           }
         }
         if (matchNota != null) {
           idNotaAtivo = (matchNota['id'] ?? '').toString();
-          if (nfNumLimpo.isEmpty) nfNumLimpo = (matchNota['numero'] ?? '').toString();
+          final numReal = (matchNota['numero'] ?? '').toString().trim();
+          if (numReal.isNotEmpty && numReal.length < 20) {
+            nfNumLimpo = numReal;
+          }
           pdfUrlAtivo = (matchNota['pdfUrl'] ?? '').toString();
           xmlUrlAtivo = (matchNota['xmlUrl'] ?? '').toString();
         }
@@ -621,7 +648,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           final nomeB = CobrancaHelper.montarNomeArquivoAutomatico(
             prefixo: 'BOLETO_SICREDI',
             clienteNome: cliNome,
-            numeroNota: nfNumLimpo,
+            numeroNota: !numEhUuid ? nfNumLimpo : 'OFICIAL',
             numeroOS: numOS,
             parcela: p,
             totalParcelas: totP,
@@ -633,20 +660,25 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     }
 
     final nomeBase = CobrancaHelper.sanitizarNomeArquivo(cliNome);
-    final nfLimpa = CobrancaHelper.sanitizarNomeArquivo(nfNumLimpo.isNotEmpty ? nfNumLimpo : 'NF');
+    final nfSufixo = (!numEhUuid && nfNumLimpo.isNotEmpty) ? CobrancaHelper.sanitizarNomeArquivo(nfNumLimpo) : 'OFICIAL';
     final osLimpa = numOS.isNotEmpty ? '_${CobrancaHelper.sanitizarNomeArquivo(numOS)}' : '';
-    final nomeArqPdf = 'DANFSE_NF_${nfLimpa}_${nomeBase}$osLimpa.pdf';
-    final nomeArqXml = 'XML_NF_${nfLimpa}_${nomeBase}$osLimpa.xml';
+    final nomeArqPdf = 'DANFSE_NF_${nfSufixo}_${nomeBase}$osLimpa.pdf';
+    final nomeArqXml = 'XML_NF_${nfSufixo}_${nomeBase}$osLimpa.xml';
 
     final baseOrigin = kIsWeb ? Uri.base.origin : 'https://eletro-heinzen.vercel.app';
     String linkPublicoPdf = '';
     String linkPublicoXml = '';
-    final matchIdNota = RegExp(r'/invoices/([a-zA-Z0-9_-]+)/').firstMatch('$pdfUrlAtivo $xmlUrlAtivo');
-    final String idNotaResolved = idNotaAtivo.isNotEmpty ? idNotaAtivo : (matchIdNota?.group(1) ?? '');
+
+    final matchIdNota = RegExp(r'/invoices/([a-zA-Z0-9_-]+)').firstMatch('$pdfUrlAtivo $xmlUrlAtivo');
+    final String idNotaResolved = idNotaAtivo.isNotEmpty ? idNotaAtivo : (matchIdNota?.group(1) ?? (numEhUuid ? nfNumLimpo : ''));
+
     if (idNotaResolved.isNotEmpty && cfgAtual.apiFiscalToken.trim().isNotEmpty) {
       final keyB64 = base64Url.encode(utf8.encode(cfgAtual.apiFiscalToken.trim()));
       linkPublicoPdf = '$baseOrigin/api/notaas?dl=pdf&id=$idNotaResolved&k=$keyB64';
       linkPublicoXml = '$baseOrigin/api/notaas?dl=xml&id=$idNotaResolved&k=$keyB64';
+    } else if (pdfUrlAtivo.isNotEmpty) {
+      linkPublicoPdf = pdfUrlAtivo;
+      linkPublicoXml = xmlUrlAtivo;
     }
 
     String gerarLinkPdfBoleto(String linhaDig) {
@@ -662,42 +694,26 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       return '$baseOrigin/api/notaas?dl=boleto&ld=${Uri.encodeQueryComponent(linhaDig.trim())}&s=$sB64';
     }
 
-    String montarTextoWhats({String? nomeDest}) {
-      final saudacao = nomeDest != null && nomeDest.isNotEmpty ? 'Olá, $nomeDest! ' : 'Olá! ';
-      final sb = StringBuffer('${saudacao}Segue o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' ($numOS)' : ''}:');
-      if (incluirNF) {
-        sb.write('\n\n📄 *Nota Fiscal NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'}*');
-        if (linkPublicoPdf.isNotEmpty) sb.write('\n📥 Abrir/Baixar Nota Fiscal (PDF): $linkPublicoPdf');
-        if (linkPublicoXml.isNotEmpty) sb.write('\n📥 Abrir/Baixar XML Oficial: $linkPublicoXml');
-      }
-      if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
-        final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
-        for (final p in parcelasComBoleto) {
-          final vStr = p.valor.toStringAsFixed(2).replaceAll('.', ',');
-          final linkBolPdf = gerarLinkPdfBoleto(p.linhaDigitavel);
-          sb.write('\n\n🏦 *Boleto ${p.numero}/$totP (PDF)* • Vencimento: ${p.vencimento} • Valor: R\$ $vStr');
-          if (linkBolPdf.isNotEmpty) sb.write('\n📥 Abrir/Baixar Boleto em PDF: $linkBolPdf');
-        }
-      }
-      return sb.toString();
-    }
-
+    // Assunto padronizado sem UUIDs longos
     String montarAssuntoEmail() {
+      final refTxt = numOS.isNotEmpty ? ' (Ref. O.S. #$numOS)' : '';
       if (incluirNF && incluirBoleto) {
-        return 'Nota Fiscal NFS-e Nº $nfNumLimpo + Boleto(s) em PDF - $cliNome - Eletro Heinzen';
+        return 'NF + Boleto(s) - $cliNome$refTxt';
       } else if (incluirNF) {
-        return 'Nota Fiscal NFS-e Nº $nfNumLimpo (PDF + XML) - $cliNome - Eletro Heinzen';
+        return 'NF - $cliNome$refTxt';
       } else {
-        return 'Boleto(s) em PDF para Pagamento - $cliNome - Eletro Heinzen';
+        return 'Boleto(s) para Pagamento - $cliNome$refTxt';
       }
     }
 
+    // Corpo limpo e objetivo com links oficiais
     String montarCorpoEmail() {
-      final sb = StringBuffer('Prezados,\n\nSegue(m) o(s) documento(s) oficial(is) referente(s) aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. $numOS)' : ''}:');
+      final sb = StringBuffer('Prezados,\n\nSegue(m) o(s) documento(s) oficial(is) referente(s) aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. O.S. #$numOS)' : ''}:');
       if (incluirNF) {
-        sb.write('\n\n📄 NOTA FISCAL DE SERVIÇO (NFS-e Nº ${nfNumLimpo.isNotEmpty ? nfNumLimpo : 'Oficial'}):');
-        if (linkPublicoPdf.isNotEmpty) sb.write('\n- Clique para baixar o DANFSe (PDF Oficial): $linkPublicoPdf');
-        if (linkPublicoXml.isNotEmpty) sb.write('\n- Clique para baixar o XML Oficial: $linkPublicoXml');
+        final rotuloNota = (!numEhUuid && nfNumLimpo.isNotEmpty) ? 'Nº $nfNumLimpo' : 'Oficial Autorizada';
+        sb.write('\n\n📄 NOTA FISCAL DE SERVIÇO (NFS-e $rotuloNota):');
+        if (linkPublicoPdf.isNotEmpty) sb.write('\n📥 Abrir / Baixar DANFSe (PDF): $linkPublicoPdf');
+        if (linkPublicoXml.isNotEmpty) sb.write('\n📥 Baixar XML Oficial: $linkPublicoXml');
       }
       if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
         final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
@@ -706,10 +722,30 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           final vStr = p.valor.toStringAsFixed(2).replaceAll('.', ',');
           final linkBolPdf = gerarLinkPdfBoleto(p.linhaDigitavel);
           sb.write('\n- Parcela ${p.numero}/$totP | Vencimento: ${p.vencimento} | Valor: R\$ $vStr');
-          if (linkBolPdf.isNotEmpty) sb.write('\n  Clique para baixar o Boleto em PDF: $linkBolPdf');
+          if (linkBolPdf.isNotEmpty) sb.write('\n  📥 Abrir / Baixar Boleto em PDF: $linkBolPdf');
         }
       }
       sb.write('\n\nAtenciosamente,\nEletro Heinzen');
+      return sb.toString();
+    }
+
+    String montarTextoWhats({String? nomeDest}) {
+      final saudacao = nomeDest != null && nomeDest.isNotEmpty ? 'Olá, $nomeDest! ' : 'Olá! ';
+      final sb = StringBuffer('${saudacao}Segue o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' (O.S. #$numOS)' : ''}:');
+      if (incluirNF) {
+        final rotuloNota = (!numEhUuid && nfNumLimpo.isNotEmpty) ? 'Nº $nfNumLimpo' : 'Oficial';
+        sb.write('\n\n📄 *Nota Fiscal NFS-e $rotuloNota*');
+        if (linkPublicoPdf.isNotEmpty) sb.write('\n📥 Abrir / Baixar PDF: $linkPublicoPdf');
+      }
+      if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
+        final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
+        for (final p in parcelasComBoleto) {
+          final vStr = p.valor.toStringAsFixed(2).replaceAll('.', ',');
+          final linkBolPdf = gerarLinkPdfBoleto(p.linhaDigitavel);
+          sb.write('\n\n🏦 *Boleto ${p.numero}/$totP* • Vencimento: ${p.vencimento} • Valor: R\$ $vStr');
+          if (linkBolPdf.isNotEmpty) sb.write('\n📥 Abrir / Baixar Boleto em PDF: $linkBolPdf');
+        }
+      }
       return sb.toString();
     }
 
@@ -740,7 +776,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Enviar / Baixar PDF (NF ${nfNumLimpo.isNotEmpty ? "Nº $nfNumLimpo" : ""}${temBoleto ? " + Boleto" : ""})',
+                  'Enviar / Baixar PDF (${!numEhUuid && nfNumLimpo.isNotEmpty ? "NF Nº $nfNumLimpo" : "Nota Fiscal"}${temBoleto ? " + Boleto" : ""})',
                   style: const TextStyle(color: corVerdeWhats, fontSize: 14.5, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -815,7 +851,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           contentPadding: EdgeInsets.zero,
                           activeColor: Colors.amberAccent,
                           checkColor: Colors.black,
-                          title: Text('Nota Fiscal NFS-e ${nfNumLimpo.isNotEmpty ? "Nº $nfNumLimpo " : ""}(DANFSe PDF + XML)', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: corTextoClaro)),
+                          title: Text('Nota Fiscal NFS-e ${!numEhUuid && nfNumLimpo.isNotEmpty ? "Nº $nfNumLimpo " : ""}(DANFSe PDF + XML)', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: corTextoClaro)),
                           onChanged: (v) => setN(() => incluirNF = v ?? false),
                         ),
                         CheckboxListTile(
@@ -866,7 +902,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  // 2. ENVIAR PELO GMAIL (CAIXA COMPACTA COM 1 CLIQUE)
+                  // 2. ENVIAR PELO GMAIL (SELETOR COMPACTO DE E-MAILS)
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(8),
@@ -966,7 +1002,17 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                     final anexos = await baixarArquivosSelecionadosNoAparelho();
                                     setN(() => carregandoArq = false);
 
+                                    final dest = emailCtrl.text.trim();
+
                                     if (!kIsWeb && anexos.isNotEmpty) {
+                                      if (dest.isNotEmpty) {
+                                        try { await Clipboard.setData(ClipboardData(text: dest)); } catch (_) {}
+                                        if (dCtx.mounted) {
+                                          ScaffoldMessenger.of(dCtx).showSnackBar(
+                                            SnackBar(backgroundColor: corCianoEletrico, content: Text('✉️ Destinatário copiado ($dest)! Basta colar no campo Para do e-mail.')),
+                                          );
+                                        }
+                                      }
                                       await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
                                     } else {
                                       for (final a in anexos) {
@@ -977,7 +1023,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                           corpo,
                                         );
                                       }
-                                      final dest = emailCtrl.text.trim();
                                       final urlGmail = Uri.parse(
                                         'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
                                       );
@@ -990,7 +1035,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  // 3. ENVIAR PELO WHATSAPP (CAIXA COMPACTA COM 1 CLIQUE)
+                  // 3. ENVIAR PELO WHATSAPP (SELETOR COMPACTO)
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(8),
@@ -1095,50 +1140,50 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                   : '🟢 Baixar PDF e Enviar no WhatsApp',
                               style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
                             ),
-                      onPressed: carregandoArq
-                          ? null
-                          : () async {
-                              if (!incluirNF && !incluirBoleto) {
-                                ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
-                                return;
-                              }
-                              setN(() => carregandoArq = true);
-                              final arquivosZap = (await baixarArquivosSelecionadosNoAparelho())
-                                  .where((a) => (a['nome'] as String).toLowerCase().endsWith('.pdf'))
-                                  .toList();
-                              setN(() => carregandoArq = false);
+                            onPressed: carregandoArq
+                                ? null
+                                : () async {
+                                    if (!incluirNF && !incluirBoleto) {
+                                      ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
+                                      return;
+                                    }
+                                    setN(() => carregandoArq = true);
+                                    final arquivosZap = (await baixarArquivosSelecionadosNoAparelho())
+                                        .where((a) => (a['nome'] as String).toLowerCase().endsWith('.pdf'))
+                                        .toList();
+                                    setN(() => carregandoArq = false);
 
-                              final listaDestinatarios = obterZapsSelecionados();
-                              if (listaDestinatarios.isEmpty && whatsCtrl.text.trim().isNotEmpty) {
-                                listaDestinatarios.add({'cargo': 'Contato', 'nome': 'Cliente', 'fone': whatsCtrl.text.trim(), 'icone': '📱'});
-                              }
+                                    final listaDestinatarios = obterZapsSelecionados();
+                                    if (listaDestinatarios.isEmpty && whatsCtrl.text.trim().isNotEmpty) {
+                                      listaDestinatarios.add({'cargo': 'Contato', 'nome': 'Cliente', 'fone': whatsCtrl.text.trim(), 'icone': '📱'});
+                                    }
 
-                              if (listaDestinatarios.isEmpty) {
-                                ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Escolha ou digite ao menos um WhatsApp!')));
-                                return;
-                              }
+                                    if (listaDestinatarios.isEmpty) {
+                                      ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Escolha ou digite ao menos um WhatsApp!')));
+                                      return;
+                                    }
 
-                              if (!kIsWeb && arquivosZap.isNotEmpty) {
-                                for (final dest in listaDestinatarios) {
-                                  final textoZap = montarTextoWhats(nomeDest: dest['nome']);
-                                  await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
-                                  await Future.delayed(const Duration(milliseconds: 600));
-                                }
-                              } else {
-                                for (final a in arquivosZap) {
-                                  await ServicoArquivoUniversal.compartilharOuBaixarPdf(a['bytes'] as Uint8List, a['nome'] as String, montarTextoWhats());
-                                }
-                                for (final dest in listaDestinatarios) {
-                                  final dig = dest['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
-                                  if (dig.isNotEmpty) {
-                                    final fone = dig.startsWith('55') ? dig : '55$dig';
-                                    final textoZap = montarTextoWhats(nomeDest: dest['nome']);
-                                    await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
-                                    await Future.delayed(const Duration(milliseconds: 600));
-                                  }
-                                }
-                              }
-                            },
+                                    if (!kIsWeb && arquivosZap.isNotEmpty) {
+                                      for (final dest in listaDestinatarios) {
+                                        final textoZap = montarTextoWhats(nomeDest: dest['nome']);
+                                        await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
+                                        await Future.delayed(const Duration(milliseconds: 600));
+                                      }
+                                    } else {
+                                      for (final a in arquivosZap) {
+                                        await ServicoArquivoUniversal.compartilharOuBaixarPdf(a['bytes'] as Uint8List, a['nome'] as String, montarTextoWhats());
+                                      }
+                                      for (final dest in listaDestinatarios) {
+                                        final dig = dest['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
+                                        if (dig.isNotEmpty) {
+                                          final fone = dig.startsWith('55') ? dig : '55$dig';
+                                          final textoZap = montarTextoWhats(nomeDest: dest['nome']);
+                                          await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
+                                          await Future.delayed(const Duration(milliseconds: 600));
+                                        }
+                                      }
+                                    }
+                                  },
                           ),
                         ),
                       ],
@@ -1151,8 +1196,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         ),
       ),
     );
-  }
-  void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
+  }  void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
     final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
     final num unit = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
     final double total = (qtd * unit).toDouble();
@@ -5010,7 +5054,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                         label: Text(
                                                           (plano.notaPdfUrl.isNotEmpty || plano.notaXmlUrl.isNotEmpty) && plano.parcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty)
                                                               ? 'NF+Bol'
-                                                              : ((plano.notaPdfUrl.isNotEmpty || plano.notaXmlUrl.isNotEmpty) ? 'NF/XML' : 'Boleto'),
+                                                              : 'NF / Boleto',
                                                           style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold),
                                                         ),
                                                         onPressed: () => _abrirCentralEnvioDownloadNFSe(

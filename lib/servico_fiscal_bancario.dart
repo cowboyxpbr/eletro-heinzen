@@ -49,7 +49,7 @@ class ConfigFiscalBancaria {
     this.sicrediApiKey = '680312cc-975e-4460-9a00-f862935bb894',
     this.sicrediCodigoAcesso = '4549C21FF91F7EDE5F3B754C925A6E9C2F006A8BB953F481DDE911ADA2516661',
     this.sicrediCooperativa = '2606',
-    this.sicrediPosto = '01',
+    this.sicrediPosto = '22',
     this.sicrediBeneficiario = '06985',
   });
 
@@ -101,7 +101,7 @@ class ConfigFiscalBancaria {
         sicrediApiKey: (m['sicredi_api_key'] ?? '').toString(),
         sicrediCodigoAcesso: ((m['sicredi_codigo_acesso'] == null || m['sicredi_codigo_acesso'].toString().trim().isEmpty) ? '4549C21FF91F7EDE5F3B754C925A6E9C2F006A8BB953F481DDE911ADA2516661' : m['sicredi_codigo_acesso']).toString(),
         sicrediCooperativa: ((m['sicredi_cooperativa'] == null || m['sicredi_cooperativa'].toString().trim().isEmpty) ? '2606' : m['sicredi_cooperativa']).toString(),
-        sicrediPosto: ((m['sicredi_posto'] == null || m['sicredi_posto'].toString().trim().isEmpty) ? '01' : m['sicredi_posto']).toString(),
+        sicrediPosto: ((m['sicredi_posto'] == null || m['sicredi_posto'].toString().trim().isEmpty || m['sicredi_posto'].toString().trim() == '01') ? '22' : m['sicredi_posto']).toString(),
         sicrediBeneficiario: ((m['sicredi_beneficiario'] == null || m['sicredi_beneficiario'].toString().trim().isEmpty) ? '06985' : m['sicredi_beneficiario']).toString(),
       );
 }
@@ -800,7 +800,7 @@ class ServicoFiscalBancario {
       final String userSicredi = ehSandbox ? '123456789' : '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}';
       final String passSicredi = ehSandbox ? 'teste123' : cfg.sicrediCodigoAcesso.trim();
       final String coopSicredi = ehSandbox ? '6789' : cfg.sicrediCooperativa.trim();
-      final String postoSicredi = ehSandbox ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '01');
+      final String postoSicredi = ehSandbox ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? (cfg.sicrediPosto.trim() == '01' ? '22' : cfg.sicrediPosto.trim()) : '22');
       final String benSicredi = ehSandbox ? '12345' : (cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985');
       final bodyAuthStr = 'grant_type=password&username=${Uri.encodeQueryComponent(userSicredi)}&password=${Uri.encodeQueryComponent(passSicredi)}&scope=cobranca';
       final authResp = await http
@@ -965,7 +965,7 @@ class ServicoFiscalBancario {
       final userSic = ehSb ? '123456789' : '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}';
       final passSic = ehSb ? 'teste123' : cfg.sicrediCodigoAcesso.trim();
       final coopSic = ehSb ? '6789' : cfg.sicrediCooperativa.trim();
-      final postoSic = ehSb ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '01');
+      final postoSic = ehSb ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? (cfg.sicrediPosto.trim() == '01' ? '22' : cfg.sicrediPosto.trim()) : '22');
       final benSic = ehSb ? '12345' : (cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985');
 
       try {

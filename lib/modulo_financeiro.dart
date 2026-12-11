@@ -2806,7 +2806,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         builder: (ctx, setM) {
           final double vTotal = double.tryParse(valorTotalCtrl.text.replaceAll(',', '.')) ?? totalOriginal;
           final double vEntrada = double.tryParse(entradaCtrl.text.replaceAll(',', '.')) ?? 0.0;
-          final double vAParcelar = (vTotal - vEntrada) > 0 ? (vTotal - vEntrada) : 0.0;
+          final double vAParcelar = (qtdP <= 1 || vEntrada >= vTotal) ? vTotal : ((vTotal - vEntrada) > 0 ? (vTotal - vEntrada) : vTotal);
           final int qtdP = int.tryParse(qtdParcelasCtrl.text.trim()) ?? 2;
           final int intervaloP = int.tryParse(intervaloDiasCtrl.text.trim()) ?? 30;
           final bool intervaloValido = intervaloP >= 1 && intervaloP <= 90;

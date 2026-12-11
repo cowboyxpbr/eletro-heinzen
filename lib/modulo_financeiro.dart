@@ -2738,7 +2738,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
     final valorTotalCtrl = TextEditingController(text: totalOriginal.toStringAsFixed(2));
     final entradaCtrl = TextEditingController(text: '0.00');
-    final qtdParcelasCtrl = TextEditingController(text: '2');
+    final qtdParcelasCtrl = TextEditingController(text: '1');
     final intervaloDiasCtrl = TextEditingController(text: '30');
     final Map<int, String> linhasSicrediGeradas = {};
     final Map<int, String> pixSicrediGerados = {};
@@ -2933,6 +2933,12 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       ],
                     ),
                     const SizedBox(height: 8),
+                    TextField(
+                      controller: endTomadorCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(labelText: 'Endereço Completo (Rua e Nº) *', isDense: true),
+                    ),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
@@ -2991,7 +2997,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       spacing: 6,
                       children: [
                         ChoiceChip(
-                          label: const Text('📄 Nota Fiscal (NFS-e A1)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          label: const Text('📄 NF', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           selected: tipoDoc == 'Nota Fiscal',
                           selectedColor: Colors.amberAccent,
                           onSelected: (_) {
@@ -3032,158 +3038,83 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: (cfgFiscal.temCertificado || cfgFiscal.temApiFiscal) ? corVerdeWhats : Colors.amberAccent),
                             ),
                             const SizedBox(height: 6),
-                            // CAIXA DE FACIL ACESSO: RETENCAO DE ISSQN PELO CONDOMINIO
+                            // PARÂMETROS FISCAIS RECOLHÍVEIS COM 1 CLIQUE
                             Container(
                               margin: const EdgeInsets.symmetric(vertical: 4),
                               decoration: BoxDecoration(
-                                color: reterIssqn ? const Color(0x26FF9800) : const Color(0xFF142030),
+                                color: const Color(0xFF142030),
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(color: reterIssqn ? Colors.orangeAccent : Colors.white12),
                               ),
-                              child: CheckboxListTile(
-                                value: reterIssqn,
-                                dense: true,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                                activeColor: Colors.orangeAccent,
-                                checkColor: Colors.black,
-                                title: const Text('Reter ISSQN pelo Condomínio?', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: corTextoClaro)),
-                                subtitle: Text(
-                                  reterIssqn
-                                      ? 'Desconto ISS (${aliqIssManualC.text}%): - ${moeda.format(vTotal * ((double.tryParse(aliqIssManualC.text.replaceAll(',', '.')) ?? 2.67) / 100.0))} | Líquido: ${moeda.format(vTotal - (vTotal * ((double.tryParse(aliqIssManualC.text.replaceAll(',', '.')) ?? 2.67) / 100.0)))}'
-                                      : 'Padrão: Não retido (condomínio paga valor bruto integral)',
-                                  style: TextStyle(fontSize: 10, color: reterIssqn ? Colors.orangeAccent : Colors.grey),
-                                ),
-                                onChanged: (v) => setM(() => reterIssqn = v ?? false),
-                              ),
-                            ),
-                            // CAIXA DE FACIL ACESSO: ENDERECO DA OBRA DIFERENTE DO CLIENTE
-                            Container(
-                              margin: const EdgeInsets.only(bottom: 6),
-                              decoration: BoxDecoration(
-                                color: obraEnderecoDiferente ? const Color(0x2600D4FF) : const Color(0xFF142030),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: obraEnderecoDiferente ? corCianoEletrico : Colors.white12),
-                              ),
-                              child: CheckboxListTile(
-                                value: obraEnderecoDiferente,
-                                dense: true,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                                activeColor: corCianoEletrico,
-                                checkColor: Colors.black,
-                                title: const Text('Editar Município / Endereço da Obra manualmente?', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: corTextoClaro)),
-                                subtitle: Text(
-                                  obraEnderecoDiferente
-                                      ? 'Edite abaixo o Município da Prestação, CEP, Bairro, Rua e Nº da Obra'
-                                      : 'Padrão: Usa o endereço do Cliente (${cidTomadorCtrl.text} • CEP ${cepTomadorCtrl.text})',
-                                  style: TextStyle(fontSize: 10, color: obraEnderecoDiferente ? corCianoSuave : Colors.grey),
-                                ),
-                                onChanged: (v) {
-                                  setM(() {
-                                    obraEnderecoDiferente = v ?? false;
-                                    if (obraEnderecoDiferente) {
-                                      if (obraCepC.text.trim().isEmpty) obraCepC.text = cepTomadorCtrl.text.trim();
-                                      if (obraBairroC.text.trim().isEmpty) obraBairroC.text = baiTomadorCtrl.text.trim();
-                                      if (obraCidC.text.trim().isEmpty) {
-                                        final cBruta = cidTomadorCtrl.text.trim();
-                                        if (cBruta.contains('-')) {
-                                          final sp = cBruta.split('-');
-                                          obraCidC.text = sp[0].trim();
-                                          if (sp[1].trim().length == 2) obraUfC.text = sp[1].trim().toUpperCase();
-                                        } else {
-                                          obraCidC.text = cBruta;
-                                        }
-                                      }
-                                      if (obraLogC.text.trim().isEmpty && endTomadorCtrl.text.trim().isNotEmpty) {
-                                        final eBruto = endTomadorCtrl.text.trim();
-                                        if (eBruto.contains(',')) {
-                                          final pts = eBruto.split(',');
-                                          obraNumC.text = pts.last.trim();
-                                          obraLogC.text = pts.sublist(0, pts.length - 1).join(',').trim();
-                                        } else {
-                                          obraLogC.text = eBruto;
-                                          if (obraNumC.text.trim().isEmpty) obraNumC.text = 'S/N';
-                                        }
-                                      }
-                                    }
-                                  });
-                                },
-                              ),
-                            ),
-                            if (obraEnderecoDiferente) ...[
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextField(
-                                      controller: obraCepC,
-                                      keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(labelText: 'CEP da Obra (8 dig) *', isDense: true),
-                                      onChanged: (v) async {
-                                        final cLimpo = v.replaceAll(RegExp(r'[^0-9]'), '');
-                                        if (cLimpo.length == 8) {
-                                          try {
-                                            final r = await http.get(Uri.parse('https://viacep.com.br/ws/$cLimpo/json/')).timeout(const Duration(seconds: 4));
-                                            if (r.statusCode == 200) {
-                                              final d = jsonDecode(r.body);
-                                              if (d is Map && d['erro'] != true) {
-                                                setM(() {
-                                                  if ((d['logradouro'] ?? '').toString().isNotEmpty) obraLogC.text = d['logradouro'].toString();
-                                                  if ((d['bairro'] ?? '').toString().isNotEmpty) obraBairroC.text = d['bairro'].toString();
-                                                  if ((d['localidade'] ?? '').toString().isNotEmpty) obraCidC.text = d['localidade'].toString();
-                                                  if ((d['uf'] ?? '').toString().isNotEmpty) obraUfC.text = d['uf'].toString();
-                                                });
-                                              }
-                                            }
-                                          } catch (_) {}
-                                        }
-                                      },
-                                    ),
+                              child: Theme(
+                                data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
+                                child: ExpansionTile(
+                                  dense: true,
+                                  visualDensity: VisualDensity.compact,
+                                  leading: Icon(Icons.settings_suggest_rounded, color: reterIssqn ? Colors.orangeAccent : corCianoSuave, size: 18),
+                                  title: Text(
+                                    'Parâmetros Fiscais & Obra ${reterIssqn ? "(ISS Retido)" : "(Padrão ${codTribManualC.text})"}',
+                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: reterIssqn ? Colors.orangeAccent : corCianoSuave),
                                   ),
-                                  const SizedBox(width: 6),
-                                  Expanded(child: TextField(controller: obraNumC, decoration: const InputDecoration(labelText: 'Número', isDense: true))),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              TextField(controller: obraLogC, decoration: const InputDecoration(labelText: 'Logradouro / Rua da Obra *', isDense: true)),
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  Expanded(flex: 2, child: TextField(controller: obraBairroC, decoration: const InputDecoration(labelText: 'Bairro *', isDense: true))),
-                                  const SizedBox(width: 6),
-                                  Expanded(flex: 2, child: TextField(controller: obraCidC, decoration: const InputDecoration(labelText: 'Cidade *', isDense: true))),
-                                  const SizedBox(width: 6),
-                                  Expanded(flex: 1, child: TextField(controller: obraUfC, decoration: const InputDecoration(labelText: 'UF', isDense: true))),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                            ],
-                            // EXPANSOR: AJUSTE MANUAL DE CODIGO TRIBUTARIO E NBS
-                            InkWell(
-                              onTap: () => setM(() => expandirParametrosFiscais = !expandirParametrosFiscais),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
-                                child: Row(
+                                  subtitle: const Text('Clique para abrir e escolher Retenção, Obra ou Códigos', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
                                   children: [
-                                    Icon(expandirParametrosFiscais ? Icons.arrow_drop_down : Icons.arrow_right, color: corCianoSuave, size: 18),
-                                    Text(
-                                      expandirParametrosFiscais ? 'Ocultar Parâmetros Fiscais' : '⚙️ Ajustar Códigos Fiscais (${codTribManualC.text} / ${itemNbsManualC.text})',
-                                      style: const TextStyle(fontSize: 10.5, color: corCianoSuave, fontWeight: FontWeight.w600),
+                                    CheckboxListTile(
+                                      value: reterIssqn,
+                                      dense: true,
+                                      activeColor: Colors.orangeAccent,
+                                      title: const Text('Reter ISSQN pelo Condomínio?', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corTextoClaro)),
+                                      subtitle: Text(reterIssqn ? 'Condomínio desconta o ISS na fonte' : 'Padrão: Não retido (valor bruto integral)', style: const TextStyle(fontSize: 9.5, color: Colors.grey)),
+                                      onChanged: (v) => setM(() => reterIssqn = v ?? false),
+                                    ),
+                                    CheckboxListTile(
+                                      value: obraEnderecoDiferente,
+                                      dense: true,
+                                      activeColor: corCianoEletrico,
+                                      title: const Text('Editar Município / Endereço da Obra manualmente?', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corTextoClaro)),
+                                      subtitle: const Text('Padrão: Usa endereço cadastrado do cliente', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                                      onChanged: (v) => setM(() => obraEnderecoDiferente = v ?? false),
+                                    ),
+                                    if (obraEnderecoDiferente)
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        child: Column(
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(child: TextField(controller: obraCepC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'CEP da Obra *', isDense: true))),
+                                                const SizedBox(width: 6),
+                                                Expanded(child: TextField(controller: obraNumC, decoration: const InputDecoration(labelText: 'Número', isDense: true))),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            TextField(controller: obraLogC, decoration: const InputDecoration(labelText: 'Rua da Obra *', isDense: true)),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              children: [
+                                                Expanded(child: TextField(controller: obraBairroC, decoration: const InputDecoration(labelText: 'Bairro *', isDense: true))),
+                                                const SizedBox(width: 6),
+                                                Expanded(child: TextField(controller: obraCidC, decoration: const InputDecoration(labelText: 'Cidade *', isDense: true))),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    Padding(
+                                      padding: const EdgeInsets.all(8),
+                                      child: Row(
+                                        children: [
+                                          Expanded(child: TextField(controller: codTribManualC, decoration: const InputDecoration(labelText: 'Cód. Trib. Nac.', isDense: true))),
+                                          const SizedBox(width: 6),
+                                          Expanded(child: TextField(controller: aliqIssManualC, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Alíquota ISS (%)', isDense: true), onChanged: (_) => setM(() {}))),
+                                          const SizedBox(width: 6),
+                                          Expanded(child: TextField(controller: itemNbsManualC, decoration: const InputDecoration(labelText: 'Item NBS', isDense: true))),
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ),
                               ),
                             ),
-                            if (expandirParametrosFiscais) ...[
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  Expanded(child: TextField(controller: codTribManualC, decoration: const InputDecoration(labelText: 'Cód. Trib. Nac.', isDense: true))),
-                                  const SizedBox(width: 6),
-                                  Expanded(child: TextField(controller: aliqIssManualC, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Alíquota ISS (%)', isDense: true), onChanged: (_) => setM(() {}))),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              TextField(controller: itemNbsManualC, decoration: const InputDecoration(labelText: 'Item da NBS (ex: 101061100)', isDense: true)),
-                            ],
                             const SizedBox(height: 6),
                             Builder(
                               builder: (_) {
@@ -3212,7 +3143,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                         label: Text(
                                           travadoContraDuplicidade
                                               ? '🔒 NFS-e Nº ${notaCtrl.text} já emitida nesta O.S. (Bloqueado)'
-                                              : 'Emitir NFS-e Oficial via Certificado A1',
+                                              : '⚡ Emitir NF de Produção',
                                           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                                         ),
                                         onPressed: (transmitindoNF || travadoContraDuplicidade)
@@ -3532,275 +3463,322 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     const SizedBox(height: 12),
                     const Text('2. FORMA DE PAGAMENTO & BOLETO SICREDI:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: corCianoEletrico)),
                     const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('💵 À Vista Dinheiro/Pix', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          selected: formaPagamento == 'À Vista',
-                          selectedColor: corVerdeWhats,
-                          onSelected: (_) => setM(() => formaPagamento = 'À Vista'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('🏦 Boleto Sicredi (1x à Vista ou Parcelado)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          selected: formaPagamento == 'Boleto Parcelado',
-                          selectedColor: Colors.orangeAccent,
-                          onSelected: (_) {
-                            if (!podeEmitirNfBoleto) {
-                              showDialog(
-                                context: ctx,
-                                builder: (aCtx) => AlertDialog(
-                                  backgroundColor: corCardFundo,
-                                  title: const Text('Acesso Restrito', style: TextStyle(color: Colors.amberAccent, fontSize: 14)),
-                                  content: const Text('Apenas Master ou Sênior autorizado pode emitir Boletos Sicredi.', style: TextStyle(color: corTextoClaro, fontSize: 12)),
-                                  actions: [TextButton(onPressed: () => Navigator.pop(aCtx), child: const Text('OK'))],
-                                ),
-                              );
-                              return;
-                            }
-                            setM(() => formaPagamento = 'Boleto Parcelado');
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    if (formaPagamento == 'À Vista') ...[
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          ChoiceChip(
-                            label: const Text('✅ Recebido Hoje (Quitar)', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                            selected: recebidoNaHora,
-                            selectedColor: corVerdeWhats,
-                            onSelected: (_) => setM(() => recebidoNaHora = true),
-                          ),
-                          ChoiceChip(
-                            label: const Text('📆 Prazo À Vista (1 a 7 dias)', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                            selected: !recebidoNaHora,
-                            selectedColor: Colors.amberAccent,
-                            onSelected: (_) => setM(() => recebidoNaHora = false),
-                          ),
-                        ],
+                    Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF142030),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: formaPagamento == 'Boleto Parcelado' ? Colors.orangeAccent : corVerdeWhats.withOpacity(0.6)),
                       ),
-                      if (!recebidoNaHora) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          children: [1, 3, 5, 7].map((d) {
-                            final dt = hoje.add(Duration(days: d));
-                            final sel = vencAVista.difference(hoje).inDays == d;
-                            return ChoiceChip(
-                              label: Text('+$d d', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                              selected: sel,
-                              selectedColor: corCianoEletrico,
-                              onSelected: (_) => setM(() => vencAVista = dt),
-                            );
-                          }).toList(),
-                        ),
-                        const SizedBox(height: 6),
-                        InkWell(
-                          onTap: () async {
-                            final esc = await showDatePicker(
-                              context: context,
-                              initialDate: vencAVista,
-                              firstDate: hoje,
-                              lastDate: hoje.add(const Duration(days: 7)),
-                              builder: (c, w) => Theme(data: ThemeData.dark().copyWith(colorScheme: const ColorScheme.dark(primary: corCianoEletrico, onPrimary: Colors.black, surface: corCardFundo)), child: w!),
-                            );
-                            if (esc != null) setM(() => vencAVista = esc);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.amberAccent.withOpacity(0.5))),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.calendar_month, color: Colors.amberAccent, size: 16),
-                                const SizedBox(width: 8),
-                                Expanded(child: Text("Vence em: ${fmtData.format(vencAVista)}", style: const TextStyle(color: Colors.amberAccent, fontSize: 12, fontWeight: FontWeight.bold))),
-                                const Text('Alterar (máx 7d)', style: TextStyle(color: corCianoSuave, fontSize: 10)),
-                              ],
+                      child: Theme(
+                        data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          leading: Icon(
+                            formaPagamento == 'Boleto Parcelado' ? Icons.account_balance_rounded : Icons.payments_rounded,
+                            color: formaPagamento == 'Boleto Parcelado' ? Colors.orangeAccent : corVerdeWhats,
+                            size: 20,
+                          ),
+                          title: Text(
+                            formaPagamento == 'À Vista'
+                                ? (recebidoNaHora ? '💵 À Vista Dinheiro/Pix (Recebido Hoje)' : '💵 À Vista Dinheiro/Pix (Vence ${fmtData.format(vencAVista)})')
+                                : '🏦 Boleto Sicredi (${qtdP}x • 1º Venc: ${fmtData.format(primeiroVencBoleto)})',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: formaPagamento == 'Boleto Parcelado' ? Colors.orangeAccent : corVerdeWhats,
                             ),
                           ),
-                        ),
-                      ],
-                    ] else ...[
-                      Row(
-                        children: [
-                          Expanded(child: TextField(controller: entradaCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Entrada Hoje (R\$)', isDense: true), onChanged: (_) => setM(() {}))),
-                          const SizedBox(width: 8),
-                          Expanded(child: TextField(controller: qtdParcelasCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qtd. Parcelas *', isDense: true), onChanged: (_) => setM(() {}))),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: intervaloDiasCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(labelText: 'Dias entre parcelas (máx 30)', isDense: true, errorText: !intervaloValido ? 'Máx 30 dias!' : null),
-                        onChanged: (_) => setM(() {}),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 5,
-                        children: [15, 28, 30, 45, 60].map((d) => ChoiceChip(
-                          label: Text('${d}d', style: const TextStyle(fontSize: 10)),
-                          selected: intervaloP == d,
-                          selectedColor: Colors.orangeAccent,
-                          onSelected: (_) => setM(() => intervaloDiasCtrl.text = d.toString()),
-                        )).toList(),
-                      ),
-                      const SizedBox(height: 8),
-                      InkWell(
-                        onTap: () async {
-                          final esc = await showDatePicker(
-                            context: context,
-                            initialDate: primeiroVencBoleto,
-                            firstDate: hoje,
-                            lastDate: DateTime(2035),
-                            builder: (c, w) => Theme(data: ThemeData.dark().copyWith(colorScheme: const ColorScheme.dark(primary: corCianoEletrico, onPrimary: Colors.black, surface: corCardFundo)), child: w!),
-                          );
-                          if (esc != null) setM(() => primeiroVencBoleto = esc);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.orangeAccent.withOpacity(0.5))),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.event, color: Colors.orangeAccent, size: 16),
-                              const SizedBox(width: 8),
-                              Expanded(child: Text("1º Vencimento: ${fmtData.format(primeiroVencBoleto)}", style: const TextStyle(color: Colors.orangeAccent, fontSize: 12, fontWeight: FontWeight.bold))),
-                              const Text('Alterar', style: TextStyle(color: corCianoSuave, fontSize: 10)),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (previewParcelas.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                          constraints: const BoxConstraints(maxHeight: 130),
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
-                          child: ListView.builder(
-                            shrinkWrap: true,
-                            itemCount: previewParcelas.length,
-                            itemBuilder: (_, idx) {
-                              final p = previewParcelas[idx];
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text("Parc. ${p.numero}/${previewParcelas.length} • ${p.vencimento}${p.linhaDigitavel.isNotEmpty ? ' ✅' : ''}", style: const TextStyle(fontSize: 11, color: corTextoClaro)),
-                                    Text(moeda.format(p.valor), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, visualDensity: VisualDensity.compact),
-                            icon: transmitindoSicredi
-                                ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                                : const Icon(Icons.account_balance_rounded, size: 15),
-                            label: const Text('Registrar Boletos Oficiais na API Sicredi', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                            onPressed: transmitindoSicredi
-                                ? null
-                                : () async {
-                                    setM(() => transmitindoSicredi = true);
-                                    String ultimoRetorno = '';
-                                    int registrados = 0;
-                                    for (final p in previewParcelas) {
-                                      DateTime dtVenc = primeiroVencBoleto;
-                                      try { dtVenc = fmtData.parseStrict(p.vencimento); } catch (_) {}
-                                      String cidFinal = 'Porto Belo';
-                                      String ufFinal = 'SC';
-                                      String cepFinal = '88210000';
-                                      try {
-                                        final cliNomeS = (servico['cliente'] ?? '').toString().trim().toLowerCase();
-                                        final locaisS = await CacheOffline.carregarClientesLocal();
-                                        final hS = locaisS.where((c) => c.nome.trim().toLowerCase() == cliNomeS).firstOrNull;
-                                        if (hS != null) {
-                                          if (hS.cidade.contains('/')) {
-                                            final sp = hS.cidade.split('/');
-                                            cidFinal = sp[0].trim();
-                                            ufFinal = sp[1].trim();
-                                          } else if (hS.cidade.trim().isNotEmpty) {
-                                            cidFinal = hS.cidade.trim();
-                                          }
-                                          final matchCep = RegExp(r'\b\d{5}-?\d{3}\b').firstMatch('${hS.endereco} ${hS.complemento}');
-                                          if (matchCep != null) {
-                                            cepFinal = matchCep.group(0)!.replaceAll('-', '');
-                                          }
-                                        }
-                                      } catch (_) {}
-
-                                      final retB = await ServicoFiscalBancario.emitirBoletoSicrediOficial(
-                                        cfg: cfgFiscal,
-                                        clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
-                                        clienteDoc: cpfCtrl.text.trim(),
-                                        clienteEndereco: (servico['endereco'] ?? '').toString(),
-                                        clienteCidade: cidFinal,
-                                        clienteUf: ufFinal,
-                                        clienteCep: cepFinal,
-                                        valor: p.valor,
-                                        vencimentoIso: fmtIso.format(dtVenc),
-                                        seuNumero: notaCtrl.text.trim().isNotEmpty ? (previewParcelas.length == 1 ? 'nf${notaCtrl.text.trim()}' : 'nf${notaCtrl.text.trim()}-${p.numero}') : '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}',
-                                      );
-                                      ultimoRetorno = retB.mensagem;
-                                      if (retB.sucesso) {
-                                        registrados++;
-                                        linhasSicrediGeradas[p.numero] = retB.codigoBarrasOuLinha;
-                                        if (retB.qrCodePix.isNotEmpty) pixSicrediGerados[p.numero] = retB.qrCodePix;
-                                        if (retB.numeroDocumento.isNotEmpty) nossoNumSicrediGerados[p.numero] = retB.numeroDocumento;
-                                        if (retB.pdfBytes != null && retB.pdfBytes!.isNotEmpty) {
-                                          boletosPdfCache[p.numero] = retB.pdfBytes!;
-                                        }
-                                      } else {
-                                        break;
-                                      }
-                                    }
-                                    setM(() => transmitindoSicredi = false);
-                                    if (ctx.mounted) {
-                                      showDialog(
-                                        context: ctx,
-                                        builder: (bCtx) => AlertDialog(
-                                          backgroundColor: corCardFundo,
-                                          title: Text(registrados > 0 ? '✅ Boletos Sicredi ($registrados/${previewParcelas.length})' : 'Retorno API Sicredi', style: TextStyle(color: registrados > 0 ? corVerdeWhats : Colors.orangeAccent, fontSize: 14.5, fontWeight: FontWeight.bold)),
-                                          content: SelectableText(ultimoRetorno, style: const TextStyle(color: corTextoClaro, fontSize: 12)),
-                                          actions: [
-                                            TextButton(onPressed: () => Navigator.pop(bCtx), child: const Text('Fechar', style: TextStyle(color: Colors.grey))),
-                                            if (registrados > 0)
-                                              ElevatedButton.icon(
-                                                style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
-                                                icon: const Icon(Icons.share_rounded, size: 15),
-                                                label: const Text('Enviar / Baixar Tudo', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                                onPressed: () {
-                                                  Navigator.pop(bCtx);
-                                                  _abrirCentralEnvioDownloadNFSe(
-                                                    servico: servico,
-                                                    numeroNota: notaCtrl.text.trim(),
-                                                    pdfUrl: notaPdfUrlRet,
-                                                    xmlUrl: notaXmlUrlRet,
-                                                    pdfBytesCache: pdfBytesRet,
-                                                    xmlBytesCache: xmlBytesRet,
-                                                    parcelasOverride: previewParcelas,
-                                                    boletosPdfCache: boletosPdfCache,
-                                                  );
-                                                },
-                                              ),
+                          subtitle: const Text('Clique aqui para abrir e escolher À Vista, Boleto 1x ou Parcelado e Datas', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      ChoiceChip(
+                                        label: const Text('💵 À Vista Dinheiro/Pix', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                        selected: formaPagamento == 'À Vista',
+                                        selectedColor: corVerdeWhats,
+                                        onSelected: (_) => setM(() => formaPagamento = 'À Vista'),
+                                      ),
+                                      ChoiceChip(
+                                        label: const Text('🏦 Boleto Sicredi (1x à Vista ou Parcelado)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                        selected: formaPagamento == 'Boleto Parcelado',
+                                        selectedColor: Colors.orangeAccent,
+                                        onSelected: (_) => setM(() => formaPagamento = 'Boleto Parcelado'),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  if (formaPagamento == 'À Vista') ...[
+                                    Wrap(
+                                      spacing: 6,
+                                      children: [
+                                        ChoiceChip(
+                                          label: const Text('✅ Recebido Hoje (Quitar)', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                          selected: recebidoNaHora,
+                                          selectedColor: corVerdeWhats,
+                                          onSelected: (_) => setM(() => recebidoNaHora = true),
+                                        ),
+                                        ChoiceChip(
+                                          label: const Text('📆 Prazo À Vista (1 a 7 dias)', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                          selected: !recebidoNaHora,
+                                          selectedColor: Colors.amberAccent,
+                                          onSelected: (_) => setM(() => recebidoNaHora = false),
+                                        ),
+                                      ],
+                                    ),
+                                    if (!recebidoNaHora) ...[
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        children: [1, 3, 5, 7].map((d) {
+                                          final dt = hoje.add(Duration(days: d));
+                                          final sel = vencAVista.difference(hoje).inDays == d;
+                                          return ChoiceChip(
+                                            label: Text('+$d d', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                            selected: sel,
+                                            selectedColor: corCianoEletrico,
+                                            onSelected: (_) => setM(() => vencAVista = dt),
+                                          );
+                                        }).toList(),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      InkWell(
+                                        onTap: () async {
+                                          final esc = await showDatePicker(
+                                            context: ctx,
+                                            initialDate: vencAVista,
+                                            firstDate: hoje,
+                                            lastDate: hoje.add(const Duration(days: 30)),
+                                          );
+                                          if (esc != null) setM(() => vencAVista = esc);
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                          decoration: BoxDecoration(color: const Color(0xFF0E1A2B), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.amberAccent.withOpacity(0.5))),
+                                          child: Row(
+                                            children: [
+                                              const Icon(Icons.calendar_month, color: Colors.amberAccent, size: 16),
+                                              const SizedBox(width: 8),
+                                              Expanded(child: Text("Vence em: ${fmtData.format(vencAVista)}", style: const TextStyle(color: Colors.amberAccent, fontSize: 12, fontWeight: FontWeight.bold))),
+                                              const Text('Alterar Data', style: TextStyle(color: corCianoSuave, fontSize: 10)),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ] else ...[
+                                    Wrap(
+                                      spacing: 6,
+                                      children: [1, 2, 3, 4, 5, 6].map((n) => ChoiceChip(
+                                        label: Text(n == 1 ? '1x À Vista' : '${n}x', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                        selected: qtdP == n,
+                                        selectedColor: Colors.orangeAccent,
+                                        onSelected: (_) => setM(() => qtdParcelasCtrl.text = n.toString()),
+                                      )).toList(),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Expanded(child: TextField(controller: entradaCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Entrada Hoje (R\$)', isDense: true), onChanged: (_) => setM(() {}))),
+                                        const SizedBox(width: 8),
+                                        Expanded(child: TextField(controller: qtdParcelasCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qtd. Parcelas *', isDense: true), onChanged: (_) => setM(() {}))),
+                                        const SizedBox(width: 8),
+                                        Expanded(child: TextField(controller: intervaloDiasCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Intervalo (dias)', isDense: true), onChanged: (_) => setM(() {}))),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    InkWell(
+                                      onTap: () async {
+                                        final esc = await showDatePicker(
+                                          context: ctx,
+                                          initialDate: primeiroVencBoleto,
+                                          firstDate: hoje,
+                                          lastDate: DateTime(2035),
+                                        );
+                                        if (esc != null) setM(() => primeiroVencBoleto = esc);
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                        decoration: BoxDecoration(color: const Color(0xFF0E1A2B), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.orangeAccent.withOpacity(0.5))),
+                                        child: Row(
+                                          children: [
+                                            const Icon(Icons.event, color: Colors.orangeAccent, size: 16),
+                                            const SizedBox(width: 8),
+                                            Expanded(child: Text("1º Vencimento do Boleto: ${fmtData.format(primeiroVencBoleto)}", style: const TextStyle(color: Colors.orangeAccent, fontSize: 12, fontWeight: FontWeight.bold))),
+                                            const Text('Alterar Data', style: TextStyle(color: corCianoSuave, fontSize: 10)),
                                           ],
                                         ),
-                                      );
-                                    }
-                                  },
-                          ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
+                    ),
+                    if (formaPagamento == 'Boleto Parcelado' && previewParcelas.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
+                        child: Column(
+                          children: previewParcelas.map((p) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text("Boleto ${p.numero}/${previewParcelas.length} • Venc: ${p.vencimento}${p.linhaDigitavel.isNotEmpty ? ' ✅ Emitido' : ''}", style: TextStyle(fontSize: 11, color: p.linhaDigitavel.isNotEmpty ? corVerdeWhats : corTextoClaro, fontWeight: p.linhaDigitavel.isNotEmpty ? FontWeight.bold : FontWeight.normal)),
+                                Text(moeda.format(p.valor), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
+                              ],
+                            ),
+                          )).toList(),
+                        ),
+                      ),
                     ],
+                    const SizedBox(height: 10),
+                    // BOTÃO DEDICADO DE EMISSÃO DE BOLETO SICREDI SEMPRE VISÍVEL
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.orangeAccent,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                        ),
+                        icon: transmitindoSicredi
+                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                            : const Icon(Icons.account_balance_rounded, size: 17),
+                        label: Text(
+                          formaPagamento == 'Boleto Parcelado'
+                              ? '🏦 Emitir Boleto(s) de Produção Sicredi (${previewParcelas.length}x)'
+                              : '🏦 Mudar p/ Boleto e Emitir no Sicredi (1x À Vista)',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
+                        onPressed: transmitindoSicredi
+                            ? null
+                            : () async {
+                                if (formaPagamento != 'Boleto Parcelado') {
+                                  setM(() {
+                                    formaPagamento = 'Boleto Parcelado';
+                                    qtdParcelasCtrl.text = '1';
+                                    primeiroVencBoleto = vencAVista;
+                                  });
+                                }
+                                final parcelasParaEmitir = (formaPagamento == 'Boleto Parcelado' && previewParcelas.isNotEmpty)
+                                    ? previewParcelas
+                                    : CobrancaHelper.gerarParcelas(
+                                        valorAParcelar: vAParcelar > 0 ? vAParcelar : vTotal,
+                                        qtdParcelas: qtdP >= 1 ? qtdP : 1,
+                                        primeiroVencimento: primeiroVencBoleto,
+                                        intervaloDias: intervaloP >= 1 ? intervaloP : 30,
+                                      );
+
+                                setM(() => transmitindoSicredi = true);
+                                String ultimoRetorno = '';
+                                int registrados = 0;
+
+                                String cidBol = 'Itapema';
+                                String ufBol = 'SC';
+                                final cidBrutaB = cidTomadorCtrl.text.trim();
+                                if (cidBrutaB.contains('-')) {
+                                  final sp = cidBrutaB.split('-');
+                                  cidBol = sp[0].trim();
+                                  if (sp[1].trim().length == 2) ufBol = sp[1].trim().toUpperCase();
+                                } else if (cidBrutaB.contains('/')) {
+                                  final sp = cidBrutaB.split('/');
+                                  cidBol = sp[0].trim();
+                                  if (sp[1].trim().length == 2) ufBol = sp[1].trim().toUpperCase();
+                                } else if (cidBrutaB.isNotEmpty) {
+                                  cidBol = cidBrutaB;
+                                }
+                                final String cepBol = cepTomadorCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+                                final String endBol = endTomadorCtrl.text.trim().isNotEmpty ? endTomadorCtrl.text.trim() : (servico['endereco'] ?? 'Centro').toString();
+
+                                for (final p in parcelasParaEmitir) {
+                                  DateTime dtVenc = primeiroVencBoleto;
+                                  try { dtVenc = fmtData.parseStrict(p.vencimento); } catch (_) {}
+
+                                  final retB = await ServicoFiscalBancario.emitirBoletoSicrediOficial(
+                                    cfg: cfgFiscal,
+                                    clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
+                                    clienteDoc: cpfCtrl.text.trim(),
+                                    clienteEndereco: endBol,
+                                    clienteCidade: cidBol,
+                                    clienteUf: ufBol,
+                                    clienteCep: cepBol,
+                                    valor: p.valor,
+                                    vencimentoIso: fmtIso.format(dtVenc),
+                                    seuNumero: notaCtrl.text.trim().isNotEmpty && notaCtrl.text.trim().length <= 8
+                                        ? (parcelasParaEmitir.length == 1 ? 'nf${notaCtrl.text.trim()}' : 'nf${notaCtrl.text.trim()}-${p.numero}')
+                                        : '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}',
+                                  );
+                                  ultimoRetorno = retB.mensagem;
+                                  if (retB.sucesso) {
+                                    registrados++;
+                                    p.linhaDigitavel = retB.codigoBarrasOuLinha;
+                                    p.qrCodePix = retB.qrCodePix;
+                                    p.nossoNumero = retB.numeroDocumento;
+                                    linhasSicrediGeradas[p.numero] = retB.codigoBarrasOuLinha;
+                                    if (retB.qrCodePix.isNotEmpty) pixSicrediGerados[p.numero] = retB.qrCodePix;
+                                    if (retB.numeroDocumento.isNotEmpty) nossoNumSicrediGerados[p.numero] = retB.numeroDocumento;
+                                    if (retB.pdfBytes != null && retB.pdfBytes!.isNotEmpty) {
+                                      boletosPdfCache[p.numero] = retB.pdfBytes!;
+                                    }
+                                  } else {
+                                    break;
+                                  }
+                                }
+                                setM(() => transmitindoSicredi = false);
+                                if (registrados > 0) {
+                                  await salvarVinculoNotaImediato();
+                                }
+                                if (ctx.mounted) {
+                                  showDialog(
+                                    context: ctx,
+                                    builder: (bCtx) => AlertDialog(
+                                      backgroundColor: corCardFundo,
+                                      title: Text(
+                                        registrados > 0 ? '✅ Boleto(s) Sicredi Emitido(s) ($registrados/${parcelasParaEmitir.length})' : '⚠️ Retorno API Sicredi',
+                                        style: TextStyle(color: registrados > 0 ? corVerdeWhats : Colors.orangeAccent, fontSize: 14.5, fontWeight: FontWeight.bold),
+                                      ),
+                                      content: SelectableText(ultimoRetorno, style: const TextStyle(color: corTextoClaro, fontSize: 12)),
+                                      actions: [
+                                        TextButton(onPressed: () => Navigator.pop(bCtx), child: const Text('Fechar', style: TextStyle(color: Colors.grey))),
+                                        if (registrados > 0)
+                                          ElevatedButton.icon(
+                                            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+                                            icon: const Icon(Icons.share_rounded, size: 15),
+                                            label: const Text('📤 Enviar / Baixar NF + Boleto(s)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                            onPressed: () {
+                                              Navigator.pop(bCtx);
+                                              _abrirCentralEnvioDownloadNFSe(
+                                                servico: servico,
+                                                numeroNota: notaCtrl.text.trim(),
+                                                pdfUrl: notaPdfUrlRet,
+                                                xmlUrl: notaXmlUrlRet,
+                                                pdfBytesCache: pdfBytesRet,
+                                                xmlBytesCache: xmlBytesRet,
+                                                parcelasOverride: parcelasParaEmitir,
+                                                boletosPdfCache: boletosPdfCache,
+                                              );
+                                            },
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                }
+                              },
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -4271,30 +4249,43 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     if (confirmar != true) return;
 
     try {
-      final descLimpa = CobrancaHelper.descricaoLimpa((servico['descricao'] ?? '').toString());
+      final descBruta = (servico['descricao'] ?? '').toString();
+      final planoExistente = CobrancaHelper.extrairPlano(descBruta);
       final numOS = _extrairNumeroOS(servico);
       final bool isOS = servico['id'].toString().startsWith('os_');
+
+      String descPreservada = CobrancaHelper.descricaoLimpa(descBruta);
+      if (planoExistente != null && (planoExistente.numeroNota.isNotEmpty || planoExistente.notaIdApi.isNotEmpty)) {
+        for (final p in planoExistente.parcelas) {
+          p.paga = false;
+          p.dataBaixa = '';
+          p.obsBaixa = '';
+        }
+        descPreservada = CobrancaHelper.injetarPlano(descPreservada, planoExistente);
+      }
 
       if (isOS) {
         await ServicoOS.atualizarCicloOS(
           id: servico['id_os_origem'] ?? servico['id'].toString().replaceFirst('os_', ''),
           numeroOS: numOS,
           novoStatus: CicloOSStatus.aguardandoFaturamento,
+          descricaoProblema: descPreservada,
           visualizadoPeloTecnico: false,
         );
       } else {
         final dynamic idReal = int.tryParse(servico['id'].toString()) ?? servico['id'];
         await supabase.from('servicos').update({
           'status': 'Pendente',
-          'descricao': descLimpa,
+          'descricao': descPreservada,
           'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-        }).eq('id', idReal).timeout(const Duration(seconds: 15));
+        }).eq('id', idReal).timeout(const Duration(seconds: 5));
       }
 
+      servico['descricao'] = descPreservada;
       await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarServico(
         id: servico['id'],
         numeroOS: numOS,
-        dados: {'status': 'Pendente', 'descricao': descLimpa},
+        dados: {'status': 'Pendente', 'descricao': descPreservada},
       );
 
       if (mounted) {

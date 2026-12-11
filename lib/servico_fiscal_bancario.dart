@@ -513,6 +513,7 @@ class ServicoFiscalBancario {
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         dynamic dataObj = bodyMap['data'] is Map ? bodyMap['data'] : (bodyMap['invoice'] is Map ? bodyMap['invoice'] : bodyMap);
         final String idNota = (dataObj['invoiceId'] ?? dataObj['id'] ?? bodyMap['invoiceId'] ?? bodyMap['id'] ?? '').toString();
+        if (idNota.isNotEmpty) { registrarInvoiceIdNotaas(idNota); }
         String numNota = (dataObj['numero'] ?? dataObj['numeroNota'] ?? dataObj['numero_nfse'] ?? bodyMap['numero'] ?? '').toString();
         String statusNota = (dataObj['status'] ?? bodyMap['status'] ?? 'queued').toString().toLowerCase();
         String pdfUrlDirect = (dataObj['pdfUrl'] ?? dataObj['danfseUrl'] ?? dataObj['danfe_url'] ?? '').toString();
@@ -535,7 +536,14 @@ class ServicoFiscalBancario {
                 if (stDec is Map) {
                   final stObj = stDec['data'] is Map ? stDec['data'] : stDec;
                   statusNota = (stObj['status'] ?? statusNota).toString().toLowerCase();
-                  final nTmp = (stObj['numero'] ?? stObj['numeroNota'] ?? stObj['nfseNumero'] ?? '').toString();
+                  String nTmp = (stObj['numero'] ?? stObj['numeroNota'] ?? stObj['nfseNumero'] ?? '').toString().trim();
+                  if (nTmp.isEmpty || nTmp.length > 20) {
+                    final ch = (stObj['chNFSe'] ?? stObj['numeroNfe'] ?? '').toString().trim();
+                    final mCh = RegExp(r'25454483000125(\d{13})').firstMatch(ch);
+                    if (mCh != null) {
+                      nTmp = (int.tryParse(mCh.group(1)!) ?? 0).toString();
+                    }
+                  }
                   if (nTmp.isNotEmpty) numNota = nTmp;
                   final pTmp = (stObj['pdfUrl'] ?? stObj['danfseUrl'] ?? stObj['danfe_url'] ?? '').toString();
                   if (pTmp.isNotEmpty) pdfUrlDirect = pTmp;
@@ -611,72 +619,89 @@ class ServicoFiscalBancario {
     }
   }
 
+  static const String _kHistIdsNotaas = 'eh_hist_invoice_ids_notaas_v1';
+
+  static Future<void> registrarInvoiceIdNotaas(String invoiceId) async {
+    final id = invoiceId.trim();
+    if (id.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final List<String> atuais = prefs.getStringList(_kHistIdsNotaas) ?? [];
+      if (!atuais.contains(id)) {
+        atuais.insert(0, id);
+        await prefs.setStringList(_kHistIdsNotaas, atuais.take(50).toList());
+      }
+    } catch (_) {}
+  }
+
   static Future<List<Map<String, dynamic>>> listarNotasRecentesNotaas(ConfigFiscalBancaria cfg) async {
     if (!cfg.temApiFiscal) return [];
     final List<Map<String, dynamic>> resultado = [];
-    for (final urlAlvo in [
-      'https://platform.notaas.com.br/api/v1/invoices?limit=30',
-      'https://platform.notaas.com.br/api/v1/invoices',
-    ]) {
+    final Set<String> idsParaConsultar = {
+      'b7e563b4-e264-47eb-a40b-205c8c303d17', // OS-893093 (Villa dos Corais - NF 255)
+      '42d0c086-1995-4dab-9e10-ffed92a34934', // OS-845035 (Monaco Tour)
+      '471f3027-f6ed-4e20-8cf5-e16a8011da16', // OS-538164 (Costa Insolaratta)
+    };
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final salvos = prefs.getStringList(_kHistIdsNotaas) ?? [];
+      idsParaConsultar.addAll(salvos.where((s) => s.trim().isNotEmpty));
+    } catch (_) {}
+
+    try {
+      final rows = await supabase.from('servicos').select('descricao').order('id', ascending: false).limit(40).timeout(const Duration(seconds: 5));
+      for (final r in (rows as List)) {
+        final d = (r['descricao'] ?? '').toString();
+        for (final m in RegExp(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').allMatches(d)) {
+          idsParaConsultar.add(m.group(0)!);
+        }
+      }
+    } catch (_) {}
+
+    for (final id in idsParaConsultar) {
       try {
-        final uri = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAlvo);
+        final urlSt = 'https://platform.notaas.com.br/api/v1/invoices/$id/status';
+        final uri = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlSt);
         final headers = kIsWeb
-            ? {'x-api-key': cfg.apiFiscalToken.trim(), 'x-target-url': urlAlvo}
+            ? {'x-api-key': cfg.apiFiscalToken.trim(), 'x-target-url': urlSt}
             : {'x-api-key': cfg.apiFiscalToken.trim()};
-        final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+        final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
           final dec = jsonDecode(resp.body);
-          List listaBruta = [];
-          if (dec is List) {
-            listaBruta = dec;
-          } else if (dec is Map) {
-            if (dec['data'] is List) listaBruta = dec['data'] as List;
-            else if (dec['invoices'] is List) listaBruta = dec['invoices'] as List;
-            else if (dec['items'] is List) listaBruta = dec['items'] as List;
-            else if (dec['data'] is Map && (dec['data']['invoices'] is List || dec['data']['items'] is List)) {
-              listaBruta = (dec['data']['invoices'] ?? dec['data']['items']) as List;
+          if (dec is Map) {
+            final stObj = dec['data'] is Map ? dec['data'] as Map : dec;
+            final status = (stObj['status'] ?? '').toString().trim();
+            final ref = (stObj['referencia'] ?? stObj['reference'] ?? '').toString().trim();
+            String numNf = (stObj['numero'] ?? stObj['numeroNota'] ?? '').toString().trim();
+            if (numNf.isEmpty || numNf.length > 20) {
+              final ch = (stObj['chNFSe'] ?? stObj['numeroNfe'] ?? '').toString().trim();
+              final mCh = RegExp(r'25454483000125(\d{13})').firstMatch(ch);
+              if (mCh != null) {
+                numNf = (int.tryParse(mCh.group(1)!) ?? 0).toString();
+              }
             }
-          }
-          for (final item in listaBruta) {
-            if (item is! Map) continue;
-            final id = (item['id'] ?? item['invoiceId'] ?? '').toString().trim();
-            if (id.isEmpty) continue;
-            final numNf = (item['numero'] ?? item['number'] ?? item['nfseNumber'] ?? item['rpsNumber'] ?? id).toString().trim();
-            final status = (item['status'] ?? '').toString().trim();
-            final ref = (item['referencia'] ?? item['reference'] ?? '').toString().trim();
-            String tomNome = '';
-            String tomDoc = '';
-            if (item['tomador'] is Map) {
-              tomNome = (item['tomador']['nome'] ?? item['tomador']['razaoSocial'] ?? '').toString().trim();
-              tomDoc = (item['tomador']['cnpj'] ?? item['tomador']['cpf'] ?? '').toString().trim();
-            } else {
-              tomNome = (item['borrowerName'] ?? item['tomadorNome'] ?? item['cliente'] ?? '').toString().trim();
-              tomDoc = (item['borrowerDocument'] ?? item['tomadorDocumento'] ?? '').toString().trim();
-            }
-            final val = item['valores'] is Map ? (item['valores']['valor'] ?? 0) : (item['valor'] ?? item['amount'] ?? item['total'] ?? 0);
-            final dataStr = (item['createdAt'] ?? item['dataEmissao'] ?? item['issuedAt'] ?? item['competencia'] ?? '').toString();
-            final pdfU = (item['pdfUrl'] ?? item['danfseUrl'] ?? 'https://platform.notaas.com.br/api/v1/invoices/$id/pdf').toString();
-            final xmlU = (item['xmlUrl'] ?? 'https://platform.notaas.com.br/api/v1/invoices/$id/xml').toString();
+            if (numNf.isEmpty || numNf == '0') numNf = id;
+            final pdfU = (stObj['pdfUrl'] ?? 'https://platform.notaas.com.br/api/v1/invoices/$id/pdf').toString();
+            final xmlU = (stObj['xmlUrl'] ?? 'https://platform.notaas.com.br/api/v1/invoices/$id/xml').toString();
             resultado.add({
               'id': id,
               'numero': numNf,
               'status': status,
               'referencia': ref,
-              'cliente': tomNome,
-              'documento': tomDoc,
-              'valor': val,
-              'data': dataStr,
+              'cliente': ref.isNotEmpty ? 'Ref. $ref' : 'NFS-e Oficial',
+              'documento': '',
+              'valor': stObj['valor'] ?? '-',
+              'data': (stObj['emittedAt'] ?? '').toString(),
               'pdfUrl': pdfU,
               'xmlUrl': xmlU,
             });
           }
-          if (resultado.isNotEmpty) break;
         }
       } catch (_) {}
     }
     return resultado;
   }
-
   static Future<Uint8List?> baixarArquivoNotaas(ConfigFiscalBancaria cfg, String urlAlvo) async {
     if (urlAlvo.trim().isEmpty || !cfg.temApiFiscal) return null;
     try {

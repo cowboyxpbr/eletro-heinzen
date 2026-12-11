@@ -1249,7 +1249,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
             novaDescricao: novaDesc,
             totalAtualizado: pl.valorTotal,
             novoStatusServico: novoStatus,
-            novoStatusOS: pl.todasPagas ? CicloOSStatus.faturada : null,
+            novoStatusOS: CicloOSStatus.faturada,
           );
 
           if (mounted) {

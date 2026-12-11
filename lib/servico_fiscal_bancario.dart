@@ -32,7 +32,7 @@ class ConfigFiscalBancaria {
   String sicrediBeneficiario;
 
   ConfigFiscalBancaria({
-    this.ambiente = 'homologacao',
+    this.ambiente = 'producao',
     this.cnpjPrestador = '25454483000125',
     this.inscricaoMunicipal = '164724',
     this.codigoTributacaoNac = '14.01.01',
@@ -46,7 +46,7 @@ class ConfigFiscalBancaria {
     this.provedorFiscal = 'Notaas',
     this.apiFiscalUrl = 'https://platform.notaas.com.br/api/v1/emitir',
     this.apiFiscalToken = '',
-    this.sicrediApiKey = 'f718229f-7290-4677-a13f-26022ed89626',
+    this.sicrediApiKey = '680312cc-975e-4460-9a00-f862935bb894',
     this.sicrediCodigoAcesso = '4549C21FF91F7EDE5F3B754C925A6E9C2F006A8BB953F481DDE911ADA2516661',
     this.sicrediCooperativa = '2606',
     this.sicrediPosto = '01',

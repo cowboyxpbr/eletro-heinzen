@@ -92,7 +92,14 @@ export default async function handler(req, res) {
     };
 
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.body) {
-      fetchOpts.body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+      const ct = String(req.headers['content-type'] || '').toLowerCase();
+      if (typeof req.body === 'string') {
+        fetchOpts.body = req.body;
+      } else if (ct.includes('x-www-form-urlencoded')) {
+        fetchOpts.body = new URLSearchParams(req.body).toString();
+      } else {
+        fetchOpts.body = JSON.stringify(req.body);
+      }
     }
 
     const upstream = await fetch(targetUrl, fetchOpts);

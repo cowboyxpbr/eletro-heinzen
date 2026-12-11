@@ -2403,6 +2403,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                 ),
               ),
             ),
+            ),
           );
         },
       ),
@@ -2832,23 +2833,37 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
             }
           }
 
-          return AlertDialog(
-            backgroundColor: corCardFundo,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corVerdeWhats, width: 1.5)),
-            title: const Row(
-              children: [
-                Icon(Icons.receipt_long_rounded, color: corVerdeWhats, size: 22),
-                SizedBox(width: 8),
-                Expanded(child: Text('Emitir Faturamento & Cobrança', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold))),
-              ],
-            ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+          return Dialog.fullscreen(
+            child: Scaffold(
+              backgroundColor: corFundoApp,
+              appBar: AppBar(
+                backgroundColor: corCardFundo,
+                elevation: 2,
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new, color: corCianoEletrico, size: 18),
+                  tooltip: 'Voltar',
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                title: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const Text('Emitir Faturamento & Cobrança', style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.bold)),
+                    Text('Cliente: ${servico['cliente'] ?? ''} ${numOS.isNotEmpty ? "• #$numOS" : ""}', style: const TextStyle(color: corCianoSuave, fontSize: 11)),
+                  ],
+                ),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.grey, size: 20),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              body: SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                     Row(
                       children: [
                         Expanded(
@@ -3391,9 +3406,49 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                     final notas = await ServicoFiscalBancario.listarNotasRecentesNotaas(cfgFiscal);
                                     setM(() => buscandoHistoricoNotaas = false);
                                     if (!ctx.mounted) return;
+                                    
+                                    // Tenta auto-vincular se achar uma nota recente desse CNPJ ou O.S.
+                                    final docAlvo = cpfCtrl.text.replaceAll(RegExp(r'\D'), '').trim();
+                                    final osDigits = numOS.replaceAll(RegExp(r'\D'), '').trim();
+                                    Map<String, dynamic>? notaEncontrada;
+                                    for (final n in notas) {
+                                      final nDoc = (n['documento'] ?? '').toString().replaceAll(RegExp(r'\D'), '').trim();
+                                      final nRef = (n['referencia'] ?? '').toString().replaceAll(RegExp(r'\D'), '').trim();
+                                      if ((docAlvo.isNotEmpty && nDoc == docAlvo) || (osDigits.isNotEmpty && nRef == osDigits)) {
+                                        notaEncontrada = n;
+                                        break;
+                                      }
+                                    }
+
+                                    if (notaEncontrada != null) {
+                                      setM(() {
+                                        final numReal = (notaEncontrada!['numero'] ?? '').toString().trim();
+                                        notaCtrl.text = (numReal.isNotEmpty && numReal.length < 20) ? numReal : (notaEncontrada!['id'] ?? '').toString();
+                                        notaIdApiRet = (notaEncontrada!['id'] ?? '').toString();
+                                        notaPdfUrlRet = (notaEncontrada!['pdfUrl'] ?? '').toString();
+                                        notaXmlUrlRet = (notaEncontrada!['xmlUrl'] ?? '').toString();
+                                      });
+                                      showDialog(
+                                        context: ctx,
+                                        builder: (cCtx) => AlertDialog(
+                                          backgroundColor: corCardFundo,
+                                          title: const Row(children: [Icon(Icons.check_circle, color: corVerdeWhats, size: 20), SizedBox(width: 8), Text('Nota Recuperada!', style: TextStyle(color: corVerdeWhats, fontSize: 14))]),
+                                          content: Text('NFS-e Nº ${notaCtrl.text} localizada e vinculada à O.S. com sucesso!', style: const TextStyle(color: corTextoClaro, fontSize: 12)),
+                                          actions: [TextButton(onPressed: () => Navigator.pop(cCtx), child: const Text('OK', style: TextStyle(color: corCianoEletrico)))],
+                                        ),
+                                      );
+                                      return;
+                                    }
+
                                     if (notas.isEmpty) {
-                                      ScaffoldMessenger.of(ctx).showSnackBar(
-                                        const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Nenhuma nota encontrada no histórico recente da Notaas.')),
+                                      showDialog(
+                                        context: ctx,
+                                        builder: (cCtx) => AlertDialog(
+                                          backgroundColor: corCardFundo,
+                                          title: const Text('Aviso Notaas', style: TextStyle(color: Colors.amberAccent, fontSize: 14)),
+                                          content: const Text('Nenhuma nota recente encontrada na API. Verifique se o token de produção está ativo.', style: TextStyle(color: corTextoClaro, fontSize: 12)),
+                                          actions: [TextButton(onPressed: () => Navigator.pop(cCtx), child: const Text('OK', style: TextStyle(color: corCianoEletrico)))],
+                                        ),
                                       );
                                       return;
                                     }
@@ -3480,21 +3535,28 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
+                      runSpacing: 4,
                       children: [
                         ChoiceChip(
-                          label: const Text('💵 À Vista (até 7d)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          label: const Text('💵 À Vista Dinheiro/Pix', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           selected: formaPagamento == 'À Vista',
                           selectedColor: corVerdeWhats,
                           onSelected: (_) => setM(() => formaPagamento = 'À Vista'),
                         ),
                         ChoiceChip(
-                          label: const Text('🏦 Boleto Sicredi Parcelado', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          label: const Text('🏦 Boleto Sicredi (1x à Vista ou Parcelado)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           selected: formaPagamento == 'Boleto Parcelado',
                           selectedColor: Colors.orangeAccent,
                           onSelected: (_) {
                             if (!podeEmitirNfBoleto) {
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Restrito: apenas Master ou Sênior autorizado pode emitir Boletos Sicredi!')),
+                              showDialog(
+                                context: ctx,
+                                builder: (aCtx) => AlertDialog(
+                                  backgroundColor: corCardFundo,
+                                  title: const Text('Acesso Restrito', style: TextStyle(color: Colors.amberAccent, fontSize: 14)),
+                                  content: const Text('Apenas Master ou Sênior autorizado pode emitir Boletos Sicredi.', style: TextStyle(color: corTextoClaro, fontSize: 12)),
+                                  actions: [TextButton(onPressed: () => Navigator.pop(aCtx), child: const Text('OK'))],
+                                ),
                               );
                               return;
                             }

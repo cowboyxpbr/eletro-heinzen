@@ -3938,8 +3938,11 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           if (ctx.mounted) setM(() => salvando = false);
                         }
                       },
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
           );
         },
       ),

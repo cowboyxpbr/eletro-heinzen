@@ -770,9 +770,14 @@ class ServicoFiscalBancario {
       if (ufPag.length != 2) ufPag = 'SC';
       if (endPag.isEmpty) endPag = 'Centro';
 
-      // 1. Autenticacao OAuth2 Sicredi (via proxy na Web para evitar CORS)
+      // 1. Autenticacao OAuth2 Sicredi (Pág. 16 do Manual: Sandbox usa 123456789 / teste123; Produção usa Beneficiario+Coop / Codigo de Acesso)
       final urlAuth = '$baseUrl/auth/openapi/token';
-      final bodyAuthStr = 'grant_type=password&username=${Uri.encodeQueryComponent('${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}')}&password=${Uri.encodeQueryComponent(cfg.sicrediCodigoAcesso.trim())}&scope=cobranca';
+      final String userSicredi = ehSandbox ? '123456789' : '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}';
+      final String passSicredi = ehSandbox ? 'teste123' : cfg.sicrediCodigoAcesso.trim();
+      final String coopSicredi = ehSandbox ? '6789' : cfg.sicrediCooperativa.trim();
+      final String postoSicredi = ehSandbox ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '01');
+      final String benSicredi = ehSandbox ? '12345' : (cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985');
+      final bodyAuthStr = 'grant_type=password&username=${Uri.encodeQueryComponent(userSicredi)}&password=${Uri.encodeQueryComponent(passSicredi)}&scope=cobranca';
       final authResp = await http
           .post(
             kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAuth),
@@ -800,7 +805,7 @@ class ServicoFiscalBancario {
       final seuNumLimpo = seuNumero.trim().isEmpty ? 'nf001' : (seuNumero.trim().length > 10 ? seuNumero.trim().substring(0, 10) : seuNumero.trim());
       final payloadBoleto = {
         'tipoCobranca': 'HIBRIDO',
-        'codigoBeneficiario': cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985',
+        'codigoBeneficiario': benSicredi,
         'especieDocumento': 'DUPLICATA_MERCANTIL_INDICACAO',
         'seuNumero': seuNumLimpo,
         'dataVencimento': vencimentoIso,
@@ -824,8 +829,8 @@ class ServicoFiscalBancario {
               'Content-Type': 'application/json',
               'Authorization': 'Bearer $accessToken',
               'x-api-key': cfg.sicrediApiKey.trim(),
-              'cooperativa': cfg.sicrediCooperativa.trim(),
-              'posto': cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '01',
+              'cooperativa': coopSicredi,
+              'posto': postoSicredi,
               if (kIsWeb) 'x-target-url': urlBol,
             },
             body: jsonEncode(payloadBoleto),
@@ -856,7 +861,7 @@ class ServicoFiscalBancario {
               if (kIsWeb) 'x-target-url': urlPdfBol,
             },
           ).timeout(const Duration(seconds: 20));
-          if (pdfResp.statusCode == 200 && pdfResp.bodyBytes.isNotEmpty) {
+          if (pdfResp.statusCode >= 200 && pdfResp.statusCode < 300 && pdfResp.bodyBytes.isNotEmpty) {
             pdfBytes = pdfResp.bodyBytes;
           }
         } catch (_) {}
@@ -882,21 +887,21 @@ class ServicoFiscalBancario {
     if (!cfg.temSicredi || linhaDigitavel.trim().isEmpty) return null;
     final bool ehSandbox = cfg.ambiente != 'producao';
     final baseUrl = ehSandbox ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
+    final String userSicredi = ehSandbox ? '123456789' : '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}';
+    final String passSicredi = ehSandbox ? 'teste123' : cfg.sicrediCodigoAcesso.trim();
     try {
+      final urlAuth = '$baseUrl/auth/openapi/token';
+      final bodyAuthStr = 'grant_type=password&username=${Uri.encodeQueryComponent(userSicredi)}&password=${Uri.encodeQueryComponent(passSicredi)}&scope=cobranca';
       final authResp = await http
           .post(
-            Uri.parse('$baseUrl/auth/openapi/token'),
+            kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAuth),
             headers: {
               'Content-Type': 'application/x-www-form-urlencoded',
               'x-api-key': cfg.sicrediApiKey.trim(),
               'context': 'COBRANCA',
+              if (kIsWeb) 'x-target-url': urlAuth,
             },
-            body: {
-              'grant_type': 'password',
-              'username': '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}',
-              'password': cfg.sicrediCodigoAcesso.trim(),
-              'scope': 'cobranca',
-            },
+            body: bodyAuthStr,
           )
           .timeout(const Duration(seconds: 20));
       if (authResp.statusCode < 200 || authResp.statusCode >= 300) return null;
@@ -904,21 +909,23 @@ class ServicoFiscalBancario {
       final accessToken = (tokenJson['access_token'] ?? '').toString();
       if (accessToken.isEmpty) return null;
 
+      final urlPdf = '$baseUrl/cobranca/boleto/v1/boletos/pdf?linhaDigitavel=${Uri.encodeQueryComponent(linhaDigitavel.trim())}';
       final pdfResp = await http.get(
-        Uri.parse('$baseUrl/cobranca/boleto/v1/boletos/pdf?linhaDigitavel=${Uri.encodeQueryComponent(linhaDigitavel.trim())}'),
+        kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlPdf),
         headers: {
           'Authorization': 'Bearer $accessToken',
           'x-api-key': cfg.sicrediApiKey.trim(),
+          if (kIsWeb) 'x-target-url': urlPdf,
         },
       ).timeout(const Duration(seconds: 20));
-      if (pdfResp.statusCode == 200 && pdfResp.bodyBytes.isNotEmpty) {
+      if (pdfResp.statusCode >= 200 && pdfResp.statusCode < 300 && pdfResp.bodyBytes.isNotEmpty) {
         return pdfResp.bodyBytes;
       }
     } catch (_) {}
     return null;
   }
 
-  /// Consulta se o boleto foi pago/liquidado na Open API - Cobranca - Parceiros 1.0.0 do Sicredi
+  /// Consulta se o boleto foi pago/liquidado conforme Manual API da Cobrança v3.9.1 (Págs. 150 a 162)
   static Future<Map<String, dynamic>?> consultarLiquidacaoBoletoSicredi(
     ConfigFiscalBancaria cfg,
     String nossoNumero,
@@ -926,14 +933,19 @@ class ServicoFiscalBancario {
     final nnLimpo = nossoNumero.replaceAll(RegExp(r'[^0-9]'), '').trim();
     if (!cfg.temSicredi || nnLimpo.isEmpty) return null;
 
-    final urlsTeste = cfg.ambiente == 'producao'
-        ? ['https://api-parceiro.sicredi.com.br', 'https://api-parceiro.sicredi.com.br/sb']
-        : ['https://api-parceiro.sicredi.com.br/sb', 'https://api-parceiro.sicredi.com.br'];
+    final modosTeste = cfg.ambiente == 'producao' ? [false, true] : [true, false];
 
-    for (final baseUrl in urlsTeste) {
+    for (final ehSb in modosTeste) {
+      final baseUrl = ehSb ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
+      final userSic = ehSb ? '123456789' : '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}';
+      final passSic = ehSb ? 'teste123' : cfg.sicrediCodigoAcesso.trim();
+      final coopSic = ehSb ? '6789' : cfg.sicrediCooperativa.trim();
+      final postoSic = ehSb ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '01');
+      final benSic = ehSb ? '12345' : (cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985');
+
       try {
         final urlAuth = '$baseUrl/auth/openapi/token';
-        final bodyAuthStr = 'grant_type=password&username=${Uri.encodeQueryComponent('${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}')}&password=${Uri.encodeQueryComponent(cfg.sicrediCodigoAcesso.trim())}&scope=cobranca';
+        final bodyAuthStr = 'grant_type=password&username=${Uri.encodeQueryComponent(userSic)}&password=${Uri.encodeQueryComponent(passSic)}&scope=cobranca';
         final authResp = await http
             .post(
               kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAuth),
@@ -952,8 +964,7 @@ class ServicoFiscalBancario {
         final accessToken = (tokenJson['access_token'] ?? '').toString();
         if (accessToken.isEmpty) continue;
 
-        final ben = cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985';
-        final urlConsulta = '$baseUrl/cobranca/boleto/v1/boletos?codigoBeneficiario=${Uri.encodeQueryComponent(ben)}&nossoNumero=${Uri.encodeQueryComponent(nnLimpo)}';
+        final urlConsulta = '$baseUrl/cobranca/boleto/v1/boletos?codigoBeneficiario=${Uri.encodeQueryComponent(benSic)}&nossoNumero=${Uri.encodeQueryComponent(nnLimpo)}';
 
         final resp = await http
             .get(
@@ -961,8 +972,9 @@ class ServicoFiscalBancario {
               headers: {
                 'Authorization': 'Bearer $accessToken',
                 'x-api-key': cfg.sicrediApiKey.trim(),
-                'cooperativa': cfg.sicrediCooperativa.trim(),
-                'posto': cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '01',
+                'cooperativa': coopSic,
+                'posto': postoSic,
+                'Content-Type': 'application/x-www-form-urlencoded',
                 if (kIsWeb) 'x-target-url': urlConsulta,
               },
             )
@@ -972,12 +984,18 @@ class ServicoFiscalBancario {
           final dec = jsonDecode(resp.body);
           if (dec is Map) {
             final situacao = (dec['situacao'] ?? '').toString().toUpperCase().trim();
-            final bool pago = situacao.contains('LIQUIDADO') || situacao == 'PAGO' || situacao == 'BAIXADO POR LIQUIDACAO';
+            final bool pago = situacao.contains('LIQUIDADO') || situacao == 'PAGO';
+            final Map? dadosLiq = dec['dadosLiquidacao'] is Map ? dec['dadosLiquidacao'] as Map : null;
+            String dtBruta = (dadosLiq?['data'] ?? dec['dataMovimento'] ?? dec['dataPagamento'] ?? '').toString().trim();
+            if (dtBruta.length >= 10 && dtBruta.contains('-')) {
+              final pDt = dtBruta.substring(0, 10).split('-');
+              if (pDt.length == 3) dtBruta = '${pDt[2]}/${pDt[1]}/${pDt[0]}';
+            }
             return {
               'pago': pago,
               'situacao': situacao,
-              'dataPagamento': (dec['dataPagamento'] ?? dec['dataLiquidacao'] ?? '').toString(),
-              'valorLiquidado': dec['valorLiquidado'] ?? dec['valor'],
+              'dataPagamento': dtBruta,
+              'valorLiquidado': dadosLiq?['valor'] ?? dec['valorLiquidado'] ?? dec['valorNominal'],
             };
           }
         }

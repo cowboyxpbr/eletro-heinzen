@@ -13,7 +13,9 @@ export default async function handler(req, res) {
       const cfgJson = JSON.parse(Buffer.from(String(req.query.s), 'base64').toString('utf8'));
       const ehSandbox = cfgJson.amb !== 'producao';
       const baseUrl = ehSandbox ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
-      const bodyAuth = `grant_type=password&username=${encodeURIComponent(String(cfgJson.ben) + String(cfgJson.coop))}&password=${encodeURIComponent(String(cfgJson.cod))}&scope=cobranca`;
+      const userAuth = ehSandbox ? '123456789' : (String(cfgJson.ben) + String(cfgJson.coop));
+      const passAuth = ehSandbox ? 'teste123' : String(cfgJson.cod);
+      const bodyAuth = `grant_type=password&username=${encodeURIComponent(userAuth)}&password=${encodeURIComponent(passAuth)}&scope=cobranca`;
 
       const authResp = await fetch(`${baseUrl}/auth/openapi/token`, {
         method: 'POST',
@@ -41,7 +43,7 @@ export default async function handler(req, res) {
       const bufBol = Buffer.from(await pdfResp.arrayBuffer());
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', 'inline; filename="Boleto_Sicredi.pdf"');
-      return res.status(pdfResp.status).send(bufBol);
+      return res.status(pdfResp.ok ? 200 : pdfResp.status).send(bufBol);
     } catch (e) {
       return res.status(502).send(`Erro ao gerar PDF do boleto: ${e.message}`);
     }

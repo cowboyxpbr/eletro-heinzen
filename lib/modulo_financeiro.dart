@@ -4432,12 +4432,22 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           );
         } else {
           final dynamic idReal = int.tryParse(servico['id'].toString()) ?? servico['id'];
-          final descLimpa = CobrancaHelper.descricaoLimpa((servico['descricao'] ?? '').toString());
+          final descBruta = (servico['descricao'] ?? '').toString();
+          final planoPres = CobrancaHelper.extrairPlano(descBruta);
+          String descPres = CobrancaHelper.descricaoLimpa(descBruta);
+          if (planoPres != null && (planoPres.numeroNota.isNotEmpty || planoPres.notaIdApi.isNotEmpty || planoPres.parcelas.any((p) => p.linhaDigitavel.isNotEmpty || p.nossoNumero.isNotEmpty))) {
+            for (final p in planoPres.parcelas) {
+              p.paga = false;
+              p.dataBaixa = '';
+              p.obsBaixa = '';
+            }
+            descPres = CobrancaHelper.injetarPlano(descPres, planoPres);
+          }
           await supabase.from('servicos').update({
             'status': 'Pendente',
-            'descricao': descLimpa,
+            'descricao': descPres,
             'data': DateFormat('dd/MM/yyyy').format(DateTime.now()),
-          }).eq('id', idReal).timeout(const Duration(seconds: 15));
+          }).eq('id', idReal).timeout(const Duration(seconds: 5));
 
           if (numOS.isNotEmpty) {
             final numLimpo = numOS.replaceAll(RegExp(r'[^\d]'), '');
@@ -5361,6 +5371,431 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                 );
               },
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+// ============================================================================
+// TELA DEDICADA: CANCELAMENTO DE NF & EDIÇÃO / CANCELAMENTO DE BOLETOS
+// ============================================================================
+class TelaCancelamentosFiscaisBancarios extends StatefulWidget {
+  final UsuarioApp? usuarioLogado;
+  const TelaCancelamentosFiscaisBancarios({super.key, this.usuarioLogado});
+
+  @override
+  State<TelaCancelamentosFiscaisBancarios> createState() => _TelaCancelamentosFiscaisBancariosState();
+}
+
+class _TelaCancelamentosFiscaisBancariosState extends State<TelaCancelamentosFiscaisBancarios> {
+  int _abaIdx = 0; // 0 = Cancelamento de NF | 1 = Edição / Cancelamento de Boleto
+  String _busca = '';
+  bool _carregando = true;
+  bool _processando = false;
+  List<Map<String, dynamic>> _servicos = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarDados();
+  }
+
+  Future<void> _carregarDados() async {
+    setState(() => _carregando = true);
+    try {
+      final res = await supabase.from('servicos').select().order('id', ascending: false).limit(100).timeout(const Duration(seconds: 8));
+      if (mounted) {
+        setState(() {
+          _servicos = List<Map<String, dynamic>>.from(res as List);
+          _carregando = false;
+        });
+      }
+    } catch (_) {
+      final loc = await ServicoLicencaBugs.lerCacheTabelaLocal('servicos');
+      if (mounted) {
+        setState(() {
+          _servicos = loc;
+          _carregando = false;
+        });
+      }
+    }
+  }
+
+  String _extrairOS(Map<String, dynamic> s) {
+    final d = (s['numero_os'] ?? '').toString().trim();
+    if (d.isNotEmpty) return d;
+    final m = RegExp(r'\[?(?:OS|O\.S\.)[-\s#]*(\d+)[^\]]*\]?', caseSensitive: false).firstMatch((s['descricao'] ?? '').toString());
+    return m != null ? (m.group(1) ?? '') : '';
+  }
+
+  Future<void> _dialogCancelarNF(Map<String, dynamic>? servico, PlanoCobranca? plano) async {
+    final cfg = await ServicoFiscalBancario.carregarConfig();
+    final idCtrl = TextEditingController(text: plano?.notaIdApi ?? '');
+    final motivoCtrl = TextEditingController(text: 'Erro nos dados da emissao original');
+    int codMotivo = 1;
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.redAccent)),
+          title: const Row(
+            children: [
+              Icon(Icons.cancel_rounded, color: Colors.redAccent, size: 22),
+              SizedBox(width: 8),
+              Expanded(child: Text('Cancelar NFS-e na Receita', style: TextStyle(color: Colors.redAccent, fontSize: 15, fontWeight: FontWeight.bold))),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (servico != null) ...[
+                  Text('Cliente: ${servico['cliente'] ?? ''}', style: const TextStyle(color: corTextoClaro, fontWeight: FontWeight.bold, fontSize: 13)),
+                  if (plano != null && plano.numeroNota.isNotEmpty)
+                    Text('Nota Fiscal Nº: ${plano.numeroNota}', style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold, fontSize: 12)),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: idCtrl,
+                  decoration: const InputDecoration(labelText: 'ID da Nota na Notaas (UUID) *', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  value: codMotivo,
+                  dropdownColor: const Color(0xFF142030),
+                  decoration: const InputDecoration(labelText: 'Motivo Legal do Cancelamento', isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 1, child: Text('1 - Erro na emissão', style: TextStyle(fontSize: 12, color: corTextoClaro))),
+                    DropdownMenuItem(value: 2, child: Text('2 - Serviço não prestado', style: TextStyle(fontSize: 12, color: corTextoClaro))),
+                    DropdownMenuItem(value: 9, child: Text('9 - Outros', style: TextStyle(fontSize: 12, color: corTextoClaro))),
+                  ],
+                  onChanged: (v) => setD(() => codMotivo = v ?? 1),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: motivoCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Justificativa (obrigatória)', isDense: true),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Voltar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+              icon: const Icon(Icons.delete_forever_rounded, size: 16),
+              label: const Text('Confirmar Cancelamento', style: TextStyle(fontWeight: FontWeight.bold)),
+              onPressed: () async {
+                if (idCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx);
+                setState(() => _processando = true);
+                final ret = await ServicoFiscalBancario.cancelarNFSeNacionalOficial(
+                  cfg: cfg,
+                  invoiceId: idCtrl.text.trim(),
+                  codigoMotivo: codMotivo,
+                  motivo: motivoCtrl.text.trim(),
+                );
+                if (ret.sucesso && servico != null && plano != null) {
+                  plano.numeroNota = '';
+                  plano.notaIdApi = '';
+                  plano.notaPdfUrl = '';
+                  plano.notaXmlUrl = '';
+                  final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
+                  try {
+                    await supabase.from('servicos').update({'descricao': novaDesc}).eq('id', servico['id']).timeout(const Duration(seconds: 6));
+                  } catch (_) {}
+                  await _carregarDados();
+                }
+                if (mounted) {
+                  setState(() => _processando = false);
+                  showDialog(
+                    context: context,
+                    builder: (rCtx) => AlertDialog(
+                      backgroundColor: corCardFundo,
+                      title: Text(ret.sucesso ? '✅ NFS-e Cancelada' : '⚠️ Retorno Notaas', style: TextStyle(color: ret.sucesso ? corVerdeWhats : Colors.orangeAccent, fontSize: 15, fontWeight: FontWeight.bold)),
+                      content: SelectableText(ret.mensagem, style: const TextStyle(color: corTextoClaro, fontSize: 12.5)),
+                      actions: [TextButton(onPressed: () => Navigator.pop(rCtx), child: const Text('OK'))],
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _dialogAlterarVencimentoBoleto(Map<String, dynamic> servico, PlanoCobranca plano, ParcelaCobranca p) async {
+    DateTime novaData = DateTime.now().add(const Duration(days: 7));
+    try {
+      novaData = DateFormat('dd/MM/yyyy').parseStrict(p.vencimento);
+    } catch (_) {}
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: novaData.isBefore(DateTime.now()) ? DateTime.now().add(const Duration(days: 1)) : novaData,
+      firstDate: DateTime.now(),
+      lastDate: DateTime(2035),
+      builder: (c, w) => Theme(data: ThemeData.dark().copyWith(colorScheme: const ColorScheme.dark(primary: Colors.orangeAccent, onPrimary: Colors.black, surface: corCardFundo)), child: w!),
+    );
+    if (picked == null || !mounted) return;
+
+    final cfg = await ServicoFiscalBancario.carregarConfig();
+    final dataIso = DateFormat('yyyy-MM-dd').format(picked);
+    final dataBr = DateFormat('dd/MM/yyyy').format(picked);
+
+    setState(() => _processando = true);
+    final ret = await ServicoFiscalBancario.alterarVencimentoBoletoSicredi(
+      cfg: cfg,
+      nossoNumero: p.nossoNumero,
+      novaDataIso: dataIso,
+    );
+    if (ret.sucesso) {
+      p.vencimento = dataBr;
+      final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
+      try {
+        await supabase.from('servicos').update({'descricao': novaDesc}).eq('id', servico['id']).timeout(const Duration(seconds: 6));
+      } catch (_) {}
+      await _carregarDados();
+    }
+    if (mounted) {
+      setState(() => _processando = false);
+      showDialog(
+        context: context,
+        builder: (rCtx) => AlertDialog(
+          backgroundColor: corCardFundo,
+          title: Text(ret.sucesso ? '✅ Vencimento Atualizado' : '⚠️ Retorno Sicredi', style: TextStyle(color: ret.sucesso ? corVerdeWhats : Colors.orangeAccent, fontSize: 15, fontWeight: FontWeight.bold)),
+          content: SelectableText(ret.sucesso ? 'Novo vencimento ($dataBr) registrado no Sicredi com sucesso!' : ret.mensagem, style: const TextStyle(color: corTextoClaro, fontSize: 12.5)),
+          actions: [TextButton(onPressed: () => Navigator.pop(rCtx), child: const Text('OK'))],
+        ),
+      );
+    }
+  }
+
+  Future<void> _dialogBaixarCancelarBoleto(Map<String, dynamic> servico, PlanoCobranca plano, ParcelaCobranca p) async {
+    final conf = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: corCardFundo,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Colors.redAccent)),
+        title: const Text('Cancelar / Baixar Boleto no Sicredi?', style: TextStyle(color: Colors.redAccent, fontSize: 15, fontWeight: FontWeight.bold)),
+        content: Text('Confirma o pedido de BAIXA definitiva do boleto Nosso Número ${p.nossoNumero} (${servico['cliente']}) no banco Sicredi?', style: const TextStyle(color: corTextoClaro, fontSize: 12.5)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Voltar', style: TextStyle(color: Colors.grey))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sim, Baixar Boleto'),
+          ),
+        ],
+      ),
+    );
+    if (conf != true || !mounted) return;
+
+    final cfg = await ServicoFiscalBancario.carregarConfig();
+    setState(() => _processando = true);
+    final ret = await ServicoFiscalBancario.baixarCancelarBoletoSicredi(cfg: cfg, nossoNumero: p.nossoNumero);
+    if (ret.sucesso) {
+      p.linhaDigitavel = '';
+      p.qrCodePix = '';
+      p.nossoNumero = '';
+      final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
+      try {
+        await supabase.from('servicos').update({'descricao': novaDesc}).eq('id', servico['id']).timeout(const Duration(seconds: 6));
+      } catch (_) {}
+      await _carregarDados();
+    }
+    if (mounted) {
+      setState(() => _processando = false);
+      showDialog(
+        context: context,
+        builder: (rCtx) => AlertDialog(
+          backgroundColor: corCardFundo,
+          title: Text(ret.sucesso ? '✅ Boleto Cancelado/Baixado' : '⚠️ Retorno Sicredi', style: TextStyle(color: ret.sucesso ? corVerdeWhats : Colors.orangeAccent, fontSize: 15, fontWeight: FontWeight.bold)),
+          content: SelectableText(ret.mensagem, style: const TextStyle(color: corTextoClaro, fontSize: 12.5)),
+          actions: [TextButton(onPressed: () => Navigator.pop(rCtx), child: const Text('OK'))],
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
+    final listaNFs = <Map<String, dynamic>>[];
+    final listaBoletos = <Map<String, dynamic>>[];
+
+    for (final s in _servicos) {
+      final pl = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
+      if (pl == null) continue;
+      final cli = (s['cliente'] ?? '').toString().toLowerCase();
+      final os = _extrairOS(s).toLowerCase();
+      if (_busca.isNotEmpty && !cli.contains(_busca) && !os.contains(_busca) && !pl.numeroNota.toLowerCase().contains(_busca)) {
+        continue;
+      }
+      if (pl.numeroNota.isNotEmpty || pl.notaIdApi.isNotEmpty) {
+        listaNFs.add({'s': s, 'p': pl});
+      }
+      for (final parc in pl.parcelas) {
+        if (!parc.paga && (parc.nossoNumero.isNotEmpty || parc.linhaDigitavel.isNotEmpty)) {
+          listaBoletos.add({'s': s, 'p': pl, 'parc': parc});
+        }
+      }
+    }
+
+    return Scaffold(
+      backgroundColor: corFundoApp,
+      appBar: AppBar(
+        backgroundColor: corCardFundo,
+        title: const Text('Cancelamentos NF & Boletos', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+        leading: IconButton(icon: const Icon(Icons.arrow_back_ios_new, color: corCianoEletrico, size: 18), onPressed: () => Navigator.pop(context)),
+        actions: [
+          IconButton(icon: const Icon(Icons.refresh_rounded, color: corCianoEletrico), onPressed: _carregarDados),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (_processando) const LinearProgressIndicator(color: Colors.redAccent),
+          // 2 BOTÕES SUPERIORES DE SELEÇÃO
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _abaIdx == 0 ? Colors.redAccent : const Color(0xFF142030),
+                      foregroundColor: _abaIdx == 0 ? Colors.white : Colors.white70,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: _abaIdx == 0 ? Colors.redAccent : Colors.white12)),
+                    ),
+                    icon: const Icon(Icons.receipt_long_rounded, size: 17),
+                    label: Text('Cancelamento NF (${listaNFs.length})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                    onPressed: () => setState(() => _abaIdx = 0),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _abaIdx == 1 ? Colors.orangeAccent : const Color(0xFF142030),
+                      foregroundColor: _abaIdx == 1 ? Colors.black : Colors.white70,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: _abaIdx == 1 ? Colors.orangeAccent : Colors.white12)),
+                    ),
+                    icon: const Icon(Icons.account_balance_rounded, size: 17),
+                    label: Text('Editar / Cancelar Boleto (${listaBoletos.length})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                    onPressed: () => setState(() => _abaIdx = 1),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: TextField(
+              decoration: const InputDecoration(hintText: 'Filtrar por cliente, O.S. ou Nº da NF...', prefixIcon: Icon(Icons.search, color: corCianoEletrico, size: 18), isDense: true),
+              onChanged: (v) => setState(() => _busca = v.trim().toLowerCase()),
+            ),
+          ),
+          if (_abaIdx == 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.redAccent), foregroundColor: Colors.redAccent),
+                  icon: const Icon(Icons.add_circle_outline, size: 16),
+                  label: const Text('Cancelar Nota Informando o ID Manualmente', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                  onPressed: () => _dialogCancelarNF(null, null),
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: _carregando
+                ? const Center(child: CircularProgressIndicator(color: corCianoEletrico))
+                : (_abaIdx == 0
+                    ? (listaNFs.isEmpty
+                        ? const Center(child: Text('Nenhuma Nota Fiscal emitida encontrada.', style: TextStyle(color: Colors.grey)))
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(12),
+                            itemCount: listaNFs.length,
+                            itemBuilder: (_, idx) {
+                              final item = listaNFs[idx];
+                              final s = item['s'] as Map<String, dynamic>;
+                              final pl = item['p'] as PlanoCobranca;
+                              final os = _extrairOS(s);
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: ListTile(
+                                  title: Text('${s['cliente'] ?? ''}', style: const TextStyle(color: corTextoClaro, fontWeight: FontWeight.bold, fontSize: 13.5)),
+                                  subtitle: Text('NF Nº ${pl.numeroNota.isNotEmpty ? pl.numeroNota : pl.notaIdApi} • ${os.isNotEmpty ? 'O.S. #$os • ' : ''}${moeda.format(pl.valorTotal)}', style: const TextStyle(color: Colors.amberAccent, fontSize: 11.5)),
+                                  trailing: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white, visualDensity: VisualDensity.compact),
+                                    child: const Text('Cancelar NF', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                    onPressed: () => _dialogCancelarNF(s, pl),
+                                  ),
+                                ),
+                              );
+                            },
+                          ))
+                    : (listaBoletos.isEmpty
+                        ? const Center(child: Text('Nenhum Boleto Sicredi em aberto encontrado.', style: TextStyle(color: Colors.grey)))
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(12),
+                            itemCount: listaBoletos.length,
+                            itemBuilder: (_, idx) {
+                              final item = listaBoletos[idx];
+                              final s = item['s'] as Map<String, dynamic>;
+                              final pl = item['p'] as PlanoCobranca;
+                              final parc = item['parc'] as ParcelaCobranca;
+                              final os = _extrairOS(s);
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('${s['cliente'] ?? ''} ${os.isNotEmpty ? "(#$os)" : ""}', style: const TextStyle(color: corTextoClaro, fontWeight: FontWeight.bold, fontSize: 13.5)),
+                                      const SizedBox(height: 3),
+                                      Text('Parcela ${parc.numero}/${pl.totalParcelas} • Valor: ${moeda.format(parc.valor)} • Vencimento: ${parc.vencimento}', style: const TextStyle(color: Colors.orangeAccent, fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                      if (parc.nossoNumero.isNotEmpty) Text('Nosso Número Sicredi: ${parc.nossoNumero}', style: const TextStyle(color: corCianoSuave, fontSize: 11)),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: OutlinedButton.icon(
+                                              style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.orangeAccent), foregroundColor: Colors.orangeAccent, visualDensity: VisualDensity.compact),
+                                              icon: const Icon(Icons.calendar_month_rounded, size: 14),
+                                              label: const Text('Alterar Vencimento', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                              onPressed: parc.nossoNumero.isNotEmpty ? () => _dialogAlterarVencimentoBoleto(s, pl, parc) : null,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: ElevatedButton.icon(
+                                              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white, visualDensity: VisualDensity.compact),
+                                              icon: const Icon(Icons.cancel_rounded, size: 14),
+                                              label: const Text('Cancelar Boleto', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                              onPressed: parc.nossoNumero.isNotEmpty ? () => _dialogBaixarCancelarBoleto(s, pl, parc) : null,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ))),
           ),
         ],
       ),

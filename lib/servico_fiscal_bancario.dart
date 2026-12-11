@@ -1082,4 +1082,171 @@ class ServicoFiscalBancario {
     }
     return null;
   }
+
+  /// Cancelamento oficial de NFS-e Nacional via Notaas (POST /api/v1/cancelar)
+  static Future<RetornoEmissaoOficial> cancelarNFSeNacionalOficial({
+    required ConfigFiscalBancaria cfg,
+    required String invoiceId,
+    int codigoMotivo = 1,
+    String motivo = 'Erro na emissao da nota fiscal',
+  }) async {
+    final idLimpo = invoiceId.trim();
+    if (!cfg.temApiFiscal || idLimpo.isEmpty) {
+      return RetornoEmissaoOficial(sucesso: false, mensagem: 'API Key da Notaas ou ID da nota não informado.');
+    }
+    try {
+      const urlCanc = 'https://platform.notaas.com.br/api/v1/cancelar';
+      final uri = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlCanc);
+      final headers = {
+        'Content-Type': 'application/json',
+        'x-api-key': cfg.apiFiscalToken.trim(),
+        if (kIsWeb) 'x-target-url': urlCanc,
+      };
+      final body = jsonEncode({
+        'invoiceId': idLimpo,
+        'codigoMotivo': codigoMotivo,
+        'motivo': motivo.trim().isNotEmpty ? motivo.trim() : 'Erro na emissao',
+      });
+      final resp = await http.post(uri, headers: headers, body: body).timeout(const Duration(seconds: 25));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final String urlStatus = 'https://platform.notaas.com.br/api/v1/invoices/$idLimpo/status';
+        final Uri uriSt = kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlStatus);
+        final Map<String, String> hSt = {'x-api-key': cfg.apiFiscalToken.trim(), if (kIsWeb) 'x-target-url': urlStatus};
+        String statusFinal = 'cancelling';
+        String erroMsg = '';
+        for (int i = 0; i < 8; i++) {
+          await Future.delayed(const Duration(milliseconds: 2200));
+          try {
+            final rSt = await http.get(uriSt, headers: hSt).timeout(const Duration(seconds: 10));
+            if (rSt.statusCode >= 200 && rSt.statusCode < 300) {
+              final dSt = jsonDecode(rSt.body);
+              if (dSt is Map) {
+                final stObj = dSt['data'] is Map ? dSt['data'] : dSt;
+                statusFinal = (stObj['status'] ?? statusFinal).toString().toLowerCase();
+                if (statusFinal == 'cancelled' || statusFinal == 'canceled' || statusFinal == 'cancelada') {
+                  return RetornoEmissaoOficial(sucesso: true, mensagem: 'NFS-e Cancelada Oficialmente na Receita / Prefeitura!');
+                }
+                if (statusFinal == 'error' || statusFinal == 'rejected') {
+                  erroMsg = (stObj['errorMessage'] ?? stObj['message'] ?? rSt.body).toString();
+                  return RetornoEmissaoOficial(sucesso: false, mensagem: 'Cancelamento rejeitado: $erroMsg');
+                }
+              }
+            }
+          } catch (_) {}
+        }
+        return RetornoEmissaoOficial(sucesso: true, mensagem: 'Solicitação de cancelamento enviada ($statusFinal).');
+      } else {
+        return RetornoEmissaoOficial(sucesso: false, mensagem: 'Notaas recusou cancelamento (HTTP ${resp.statusCode}): ${resp.body}');
+      }
+    } catch (e) {
+      return RetornoEmissaoOficial(sucesso: false, mensagem: 'Falha ao cancelar NFS-e: $e');
+    }
+  }
+
+  /// Altera a data de vencimento de boleto registrado no Sicredi (PATCH .../data-vencimento)
+  static Future<RetornoEmissaoOficial> alterarVencimentoBoletoSicredi({
+    required ConfigFiscalBancaria cfg,
+    required String nossoNumero,
+    required String novaDataIso,
+  }) async {
+    final nnLimpo = nossoNumero.replaceAll(RegExp(r'[^0-9]'), '').trim();
+    if (!cfg.temSicredi || nnLimpo.isEmpty) {
+      return RetornoEmissaoOficial(sucesso: false, mensagem: 'Credenciais Sicredi ou Nosso Número ausentes.');
+    }
+    final bool ehSb = cfg.ambiente != 'producao';
+    final baseUrl = ehSb ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
+    final userSic = ehSb ? '123456789' : '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}';
+    final passSic = ehSb ? 'teste123' : cfg.sicrediCodigoAcesso.trim();
+    final coopSic = ehSb ? '6789' : cfg.sicrediCooperativa.trim();
+    final postoSic = ehSb ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? (cfg.sicrediPosto.trim() == '01' ? '22' : cfg.sicrediPosto.trim()) : '22');
+    final benSic = ehSb ? '12345' : (cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985');
+
+    try {
+      final urlAuth = '$baseUrl/auth/openapi/token';
+      final bodyAuth = 'grant_type=password&username=${Uri.encodeQueryComponent(userSic)}&password=${Uri.encodeQueryComponent(passSic)}&scope=cobranca';
+      final authResp = await http.post(
+        kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAuth),
+        headers: {'Content-Type': 'application/x-www-form-urlencoded', 'x-api-key': cfg.sicrediApiKey.trim(), 'context': 'COBRANCA', if (kIsWeb) 'x-target-url': urlAuth},
+        body: bodyAuth,
+      ).timeout(const Duration(seconds: 15));
+      if (authResp.statusCode < 200 || authResp.statusCode >= 300) {
+        return RetornoEmissaoOficial(sucesso: false, mensagem: 'Erro autenticação Sicredi (HTTP ${authResp.statusCode})');
+      }
+      final token = (jsonDecode(authResp.body)['access_token'] ?? '').toString();
+      final urlPatch = '$baseUrl/cobranca/boleto/v1/boletos/$nnLimpo/data-vencimento';
+      final pResp = await http.patch(
+        kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlPatch),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'x-api-key': cfg.sicrediApiKey.trim(),
+          'Content-Type': 'application/json',
+          'cooperativa': coopSic,
+          'posto': postoSic,
+          'codigoBeneficiario': benSic,
+          if (kIsWeb) 'x-target-url': urlPatch,
+        },
+        body: jsonEncode({'dataVencimento': novaDataIso}),
+      ).timeout(const Duration(seconds: 20));
+      if (pResp.statusCode >= 200 && pResp.statusCode < 300) {
+        return RetornoEmissaoOficial(sucesso: true, mensagem: 'Vencimento alterado no Sicredi com sucesso (HTTP ${pResp.statusCode})!');
+      } else {
+        return RetornoEmissaoOficial(sucesso: false, mensagem: 'Sicredi recusou alteração (HTTP ${pResp.statusCode}): ${pResp.body}');
+      }
+    } catch (e) {
+      return RetornoEmissaoOficial(sucesso: false, mensagem: 'Erro ao alterar vencimento: $e');
+    }
+  }
+
+  /// Solicita baixa / cancelamento de boleto no Sicredi (PATCH .../baixa)
+  static Future<RetornoEmissaoOficial> baixarCancelarBoletoSicredi({
+    required ConfigFiscalBancaria cfg,
+    required String nossoNumero,
+  }) async {
+    final nnLimpo = nossoNumero.replaceAll(RegExp(r'[^0-9]'), '').trim();
+    if (!cfg.temSicredi || nnLimpo.isEmpty) {
+      return RetornoEmissaoOficial(sucesso: false, mensagem: 'Credenciais Sicredi ou Nosso Número ausentes.');
+    }
+    final bool ehSb = cfg.ambiente != 'producao';
+    final baseUrl = ehSb ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
+    final userSic = ehSb ? '123456789' : '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}';
+    final passSic = ehSb ? 'teste123' : cfg.sicrediCodigoAcesso.trim();
+    final coopSic = ehSb ? '6789' : cfg.sicrediCooperativa.trim();
+    final postoSic = ehSb ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? (cfg.sicrediPosto.trim() == '01' ? '22' : cfg.sicrediPosto.trim()) : '22');
+    final benSic = ehSb ? '12345' : (cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985');
+
+    try {
+      final urlAuth = '$baseUrl/auth/openapi/token';
+      final bodyAuth = 'grant_type=password&username=${Uri.encodeQueryComponent(userSic)}&password=${Uri.encodeQueryComponent(passSic)}&scope=cobranca';
+      final authResp = await http.post(
+        kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAuth),
+        headers: {'Content-Type': 'application/x-www-form-urlencoded', 'x-api-key': cfg.sicrediApiKey.trim(), 'context': 'COBRANCA', if (kIsWeb) 'x-target-url': urlAuth},
+        body: bodyAuth,
+      ).timeout(const Duration(seconds: 15));
+      if (authResp.statusCode < 200 || authResp.statusCode >= 300) {
+        return RetornoEmissaoOficial(sucesso: false, mensagem: 'Erro autenticação Sicredi (HTTP ${authResp.statusCode})');
+      }
+      final token = (jsonDecode(authResp.body)['access_token'] ?? '').toString();
+      final urlPatch = '$baseUrl/cobranca/boleto/v1/boletos/$nnLimpo/baixa';
+      final pResp = await http.patch(
+        kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlPatch),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'x-api-key': cfg.sicrediApiKey.trim(),
+          'Content-Type': 'application/json',
+          'cooperativa': coopSic,
+          'posto': postoSic,
+          'codigoBeneficiario': benSic,
+          if (kIsWeb) 'x-target-url': urlPatch,
+        },
+        body: '{}',
+      ).timeout(const Duration(seconds: 20));
+      if (pResp.statusCode >= 200 && pResp.statusCode < 300) {
+        return RetornoEmissaoOficial(sucesso: true, mensagem: 'Boleto baixado/cancelado no Sicredi com sucesso!');
+      } else {
+        return RetornoEmissaoOficial(sucesso: false, mensagem: 'Sicredi recusou baixa (HTTP ${pResp.statusCode}): ${pResp.body}');
+      }
+    } catch (e) {
+      return RetornoEmissaoOficial(sucesso: false, mensagem: 'Erro ao baixar boleto: $e');
+    }
+  }
 }

@@ -1538,6 +1538,16 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
                                     MaterialPageRoute(builder: (_) => TelaRelatoriosCondominio(usuarioLogado: widget.usuarioLogado)),
                                   ),
                                 ),
+                                if (widget.usuarioLogado.temAcessoNfBoleto) ...[
+                                  const SizedBox(height: 8),
+                                  _cardHorizontal(
+                                    "Cancelamento NF & Boletos",
+                                    "Cancelar NFS-e, Alterar Vencimento e Baixar Boletos Sicredi",
+                                    Icons.cancel_schedule_send_rounded,
+                                    Colors.redAccent,
+                                    () => _navegarSeguro(() => TelaCancelamentosFiscaisBancarios(usuarioLogado: widget.usuarioLogado)),
+                                  ),
+                                ],
                                 _tituloSecao("CADASTROS & CONTROLE"),
                                 Row(
                                   children: [

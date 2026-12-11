@@ -1,7 +1,7 @@
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key, x-target-url, Authorization, cooperativa, posto, context');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key, x-target-url, Authorization, cooperativa, posto, context, codigobeneficiario');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -86,6 +86,7 @@ export default async function handler(req, res) {
     if (req.headers['cooperativa']) headersOut['cooperativa'] = req.headers['cooperativa'];
     if (req.headers['posto']) headersOut['posto'] = req.headers['posto'];
     if (req.headers['context']) headersOut['context'] = req.headers['context'];
+    if (req.headers['codigobeneficiario']) headersOut['codigoBeneficiario'] = req.headers['codigobeneficiario'];
 
     const fetchOpts = {
       method: req.method,

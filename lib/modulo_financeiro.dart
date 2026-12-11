@@ -2403,7 +2403,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                 ),
               ),
             ),
-            ),
           );
         },
       ),
@@ -3806,14 +3805,22 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                 ),
               ),
             ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
-                icon: salvando
-                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Icon(Icons.check_circle, size: 16),
-                label: const Text('Confirmar Emissão', style: TextStyle(fontWeight: FontWeight.bold)),
+              bottomNavigationBar: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: const BoxDecoration(
+                  color: corCardFundo,
+                  border: Border(top: BorderSide(color: Colors.white12)),
+                ),
+                child: Row(
+                  children: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+                    const Spacer(),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11)),
+                      icon: salvando
+                          ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                          : const Icon(Icons.check_circle, size: 16),
+                      label: const Text('Confirmar Emissão', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 onPressed: salvando
                     ? null
                     : () async {

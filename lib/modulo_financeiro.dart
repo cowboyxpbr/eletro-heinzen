@@ -497,7 +497,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final String cliNome = (servico['cliente'] ?? 'Cliente').toString().trim();
     final String numOS = _extrairNumeroOS(servico);
 
-    if (cliCad == null) {
+    if (cliCad == null || (cliCad.email.isEmpty && cliCad.administradoraEmail.isEmpty)) {
       try {
         final locais = await CacheOffline.carregarClientesLocal();
         final docLimpo = (servico['cpf_cnpj'] ?? plano?.cpfCnpj ?? '').toString().replaceAll(RegExp(r'\D'), '').trim();
@@ -607,7 +607,53 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       } catch (_) {}
     }
 
-    final List<ParcelaCobranca> todasParcelas = parcelasOverride ?? plano?.parcelas ?? [];
+    // Garante busca ao vivo do cliente no Supabase se ainda faltarem contatos (mantém Mobile 100% atualizado com Web)
+    if (cliCad == null || (cliCad.email.isEmpty && cliCad.administradoraEmail.isEmpty && cliCad.telefone.isEmpty && cliCad.zeladorWhatsapp.isEmpty && cliCad.administradoraWhatsapp.isEmpty)) {
+      try {
+        final docB = (servico['cpf_cnpj'] ?? plano?.cpfCnpj ?? '').toString().trim();
+        dynamic cliDb;
+        if (docB.isNotEmpty) {
+          cliDb = await supabase.from('clientes').select().eq('cpf_cnpj', docB).maybeSingle().timeout(const Duration(seconds: 4));
+        }
+        if (cliDb == null && cliNome.isNotEmpty) {
+          cliDb = await supabase.from('clientes').select().ilike('nome', '%${cliNome.split(' ').last}%').limit(1).maybeSingle().timeout(const Duration(seconds: 4));
+        }
+        if (cliDb is Map) {
+          cliCad = DadosCliente.fromMap(Map<String, dynamic>.from(cliDb));
+        }
+      } catch (_) {}
+    }
+
+    final List<ParcelaCobranca> todasParcelas = List<ParcelaCobranca>.from(parcelasOverride ?? plano?.parcelas ?? []);
+
+    // Auto-recuperacao de boleto ja emitido no Sicredi caso o banco local/nuvem tenha perdido a linha digitavel
+    if (todasParcelas.every((p) => p.linhaDigitavel.trim().isEmpty) && cfgAtual.temSicredi) {
+      final osDig = numOS.replaceAll(RegExp(r'[^0-9]'), '');
+      final candidatosSn = <String>[
+        if (!RegExp(r'-').hasMatch(nfNumLimpo) && nfNumLimpo.isNotEmpty) ...['nf$nfNumLimpo', 'nf$nfNumLimpo-1'],
+        if (osDig.isNotEmpty) '${osDig}P1',
+      ];
+      for (final sn in candidatosSn) {
+        final achado = await ServicoFiscalBancario.consultarBoletoPorSeuNumero(cfgAtual, sn);
+        if (achado != null && (achado['linhaDigitavel'] ?? '').toString().trim().isNotEmpty) {
+          if (todasParcelas.isEmpty) {
+            todasParcelas.add(ParcelaCobranca(
+              numero: 1,
+              valor: double.tryParse((achado['valorNominal'] ?? servico['valor_unitario'] ?? 0).toString()) ?? 0.0,
+              vencimento: DateFormat('dd/MM/yyyy').format(DateTime.now().add(const Duration(days: 7))),
+              linhaDigitavel: achado['linhaDigitavel'].toString().trim(),
+              qrCodePix: (achado['qrCode'] ?? '').toString().trim(),
+            ));
+          } else {
+            todasParcelas.first.linhaDigitavel = achado['linhaDigitavel'].toString().trim();
+            if ((achado['qrCode'] ?? '').toString().trim().isNotEmpty) {
+              todasParcelas.first.qrCodePix = achado['qrCode'].toString().trim();
+            }
+          }
+          break;
+        }
+      }
+    }
     final Map<int, Uint8List> boletosEmMem = Map<int, Uint8List>.from(boletosPdfCache ?? const {});
     final List<ParcelaCobranca> parcelasComBoleto = todasParcelas
         .where((p) => p.linhaDigitavel.trim().isNotEmpty || boletosEmMem.containsKey(p.numero))
@@ -731,19 +777,19 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
     String montarTextoWhats({String? nomeDest}) {
       final saudacao = nomeDest != null && nomeDest.isNotEmpty ? 'Olá, $nomeDest! ' : 'Olá! ';
-      final sb = StringBuffer('${saudacao}Segue o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' (O.S. #$numOS)' : ''}:');
+      final sb = StringBuffer('${saudacao}Segue o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' ($numOS)' : ''}:');
       if (incluirNF) {
         final rotuloNota = (!numEhUuid && nfNumLimpo.isNotEmpty) ? 'Nº $nfNumLimpo' : 'Oficial';
-        sb.write('\n\n📄 *Nota Fiscal NFS-e $rotuloNota*');
-        if (linkPublicoPdf.isNotEmpty) sb.write('\n📥 Abrir / Baixar PDF: $linkPublicoPdf');
+        sb.write('\n\n\u{1F4C4} *Nota Fiscal NFS-e $rotuloNota*');
+        if (linkPublicoPdf.isNotEmpty) sb.write('\n\u{1F4E5} Abrir / Baixar PDF da Nota: $linkPublicoPdf');
       }
       if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
         final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
         for (final p in parcelasComBoleto) {
           final vStr = p.valor.toStringAsFixed(2).replaceAll('.', ',');
           final linkBolPdf = gerarLinkPdfBoleto(p.linhaDigitavel);
-          sb.write('\n\n🏦 *Boleto ${p.numero}/$totP* • Vencimento: ${p.vencimento} • Valor: R\$ $vStr');
-          if (linkBolPdf.isNotEmpty) sb.write('\n📥 Abrir / Baixar Boleto em PDF: $linkBolPdf');
+          sb.write('\n\n\u{1F3E6} *Boleto ${p.numero}/$totP* • Vencimento: ${p.vencimento} • Valor: R\$ $vStr');
+          if (linkBolPdf.isNotEmpty) sb.write('\n\u{1F4E5} Abrir / Baixar Boleto em PDF: $linkBolPdf');
         }
       }
       return sb.toString();
@@ -1164,10 +1210,45 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                     }
 
                                     if (!kIsWeb && arquivosZap.isNotEmpty) {
-                                      for (final dest in listaDestinatarios) {
-                                        final textoZap = montarTextoWhats(nomeDest: dest['nome']);
-                                        await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
-                                        await Future.delayed(const Duration(milliseconds: 600));
+                                      if (dCtx.mounted) {
+                                        showDialog(
+                                          context: dCtx,
+                                          builder: (mCtx) => AlertDialog(
+                                            backgroundColor: corCardFundo,
+                                            title: const Text('Como deseja enviar no Celular?', style: TextStyle(color: corVerdeWhats, fontSize: 14, fontWeight: FontWeight.bold)),
+                                            content: const Text(
+                                              'No Android, enviar o arquivo PDF direto abre a lista geral de contatos do WhatsApp. Já abrir a conversa direta já abre direto no número selecionado com os links do PDF.',
+                                              style: TextStyle(color: corTextoClaro, fontSize: 12),
+                                            ),
+                                            actions: [
+                                              TextButton(
+                                                child: const Text('💬 Abrir Direto no(s) Número(s)', style: TextStyle(color: corCianoEletrico, fontWeight: FontWeight.bold)),
+                                                onPressed: () async {
+                                                  Navigator.pop(mCtx);
+                                                  for (final dest in listaDestinatarios) {
+                                                    final dig = dest['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
+                                                    if (dig.isNotEmpty) {
+                                                      final fone = dig.startsWith('55') ? dig : '55$dig';
+                                                      final textoZap = montarTextoWhats(nomeDest: dest['nome']);
+                                                      await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
+                                                      await Future.delayed(const Duration(milliseconds: 700));
+                                                    }
+                                                  }
+                                                },
+                                              ),
+                                              ElevatedButton.icon(
+                                                style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+                                                icon: const Icon(Icons.attach_file, size: 15),
+                                                label: const Text('📎 Enviar PDF Anexado', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                                onPressed: () async {
+                                                  Navigator.pop(mCtx);
+                                                  final textoZap = montarTextoWhats(nomeDest: listaDestinatarios.first['nome']);
+                                                  await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        );
                                       }
                                     } else {
                                       for (final a in arquivosZap) {
@@ -2743,6 +2824,17 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final Map<int, String> linhasSicrediGeradas = {};
     final Map<int, String> pixSicrediGerados = {};
     final Map<int, String> nossoNumSicrediGerados = {};
+    if (planoJaSalvo != null && planoJaSalvo.parcelas.isNotEmpty) {
+      if (planoJaSalvo.formaPagamento == 'Boleto Parcelado' || planoJaSalvo.parcelas.any((p) => p.linhaDigitavel.isNotEmpty)) {
+        formaPagamento = 'Boleto Parcelado';
+        qtdParcelasCtrl.text = planoJaSalvo.parcelas.length.toString();
+      }
+      for (final p in planoJaSalvo.parcelas) {
+        if (p.linhaDigitavel.isNotEmpty) linhasSicrediGeradas[p.numero] = p.linhaDigitavel;
+        if (p.qrCodePix.isNotEmpty) pixSicrediGerados[p.numero] = p.qrCodePix;
+        if (p.nossoNumero.isNotEmpty) nossoNumSicrediGerados[p.numero] = p.nossoNumero;
+      }
+    }
     final Map<int, Uint8List> boletosPdfCache = {};
     String notaIdApiRet = planoJaSalvo?.notaIdApi ?? '';
     String notaPdfUrlRet = planoJaSalvo?.notaPdfUrl ?? '';
@@ -2753,23 +2845,26 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     bool buscandoHistoricoNotaas = false;
     bool salvando = false;
 
-    Future<void> salvarVinculoNotaImediato() async {
+    Future<void> salvarVinculoNotaImediato({List<ParcelaCobranca>? parcelasOverride}) async {
       try {
         final vTotTmp = double.tryParse(valorTotalCtrl.text.replaceAll(',', '.')) ?? totalOriginal;
+        final List<ParcelaCobranca> parcsFinais = (parcelasOverride != null && parcelasOverride.isNotEmpty)
+            ? parcelasOverride
+            : ((planoJaSalvo != null && planoJaSalvo.parcelas.isNotEmpty)
+                ? planoJaSalvo.parcelas
+                : [ParcelaCobranca(numero: 1, valor: vTotTmp, vencimento: fmtData.format(vencAVista))]);
         final plAuto = PlanoCobranca(
-          tipoDoc: 'Nota Fiscal',
+          tipoDoc: tipoDoc,
           numeroNota: notaCtrl.text.trim(),
-          formaPagamento: planoJaSalvo?.formaPagamento ?? formaPagamento,
+          formaPagamento: formaPagamento,
           valorTotal: vTotTmp,
-          valorEntrada: planoJaSalvo?.valorEntrada ?? 0.0,
+          valorEntrada: double.tryParse(entradaCtrl.text.replaceAll(',', '.')) ?? 0.0,
           cpfCnpj: cpfCtrl.text.trim(),
           emailCliente: emailCtrl.text.trim(),
           notaIdApi: notaIdApiRet,
           notaPdfUrl: notaPdfUrlRet,
           notaXmlUrl: notaXmlUrlRet,
-          parcelas: (planoJaSalvo != null && planoJaSalvo.parcelas.isNotEmpty)
-              ? planoJaSalvo.parcelas
-              : [ParcelaCobranca(numero: 1, valor: vTotTmp, vencimento: fmtData.format(vencAVista))],
+          parcelas: parcsFinais,
         );
         final descAuto = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plAuto);
         servico['descricao'] = descAuto;
@@ -3739,7 +3834,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 }
                                 setM(() => transmitindoSicredi = false);
                                 if (registrados > 0) {
-                                  await salvarVinculoNotaImediato();
+                                  await salvarVinculoNotaImediato(parcelasOverride: parcelasParaEmitir);
                                 }
                                 if (ctx.mounted) {
                                   showDialog(

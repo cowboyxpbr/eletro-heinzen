@@ -37,6 +37,7 @@ class ServicoArquivoUniversal {
         (a['mime'] ?? 'application/octet-stream').toString(),
         texto,
       );
+      await Future.delayed(const Duration(milliseconds: 450));
     }
   }
 

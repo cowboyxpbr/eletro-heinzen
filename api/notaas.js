@@ -70,7 +70,8 @@ export default async function handler(req, res) {
   const permitido =
     targetUrl.startsWith('https://platform.notaas.com.br/') ||
     targetUrl.startsWith('https://api.notaas.com.br/') ||
-    targetUrl.startsWith('https://api-parceiro.sicredi.com.br/');
+    targetUrl.startsWith('https://api-parceiro.sicredi.com.br/') ||
+    targetUrl.startsWith('https://storage.notaas.com.br/');
 
   if (!permitido) {
     return res.status(403).json({ error: 'Dominio de destino nao permitido no proxy.' });

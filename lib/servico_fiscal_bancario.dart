@@ -950,6 +950,60 @@ class ServicoFiscalBancario {
     return null;
   }
 
+  /// Recupera boleto ja cadastrado no Sicredi pelo seuNumero (Pág. 176 do Manual v3.9.1)
+  static Future<Map<String, dynamic>?> consultarBoletoPorSeuNumero(
+    ConfigFiscalBancaria cfg,
+    String seuNumero,
+  ) async {
+    final snLimpo = seuNumero.trim();
+    if (!cfg.temSicredi || snLimpo.isEmpty) return null;
+    final bool ehSb = cfg.ambiente != 'producao';
+    final baseUrl = ehSb ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
+    final userSic = ehSb ? '123456789' : '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}';
+    final passSic = ehSb ? 'teste123' : cfg.sicrediCodigoAcesso.trim();
+    final coopSic = ehSb ? '6789' : cfg.sicrediCooperativa.trim();
+    final postoSic = ehSb ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '22');
+    final benSic = ehSb ? '12345' : (cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985');
+
+    try {
+      final urlAuth = '$baseUrl/auth/openapi/token';
+      final bodyAuthStr = 'grant_type=password&username=${Uri.encodeQueryComponent(userSic)}&password=${Uri.encodeQueryComponent(passSic)}&scope=cobranca';
+      final authResp = await http.post(
+        kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlAuth),
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'x-api-key': cfg.sicrediApiKey.trim(),
+          'context': 'COBRANCA',
+          if (kIsWeb) 'x-target-url': urlAuth,
+        },
+        body: bodyAuthStr,
+      ).timeout(const Duration(seconds: 12));
+      if (authResp.statusCode < 200 || authResp.statusCode >= 300) return null;
+      final accessToken = (jsonDecode(authResp.body)['access_token'] ?? '').toString();
+      if (accessToken.isEmpty) return null;
+
+      final urlCad = '$baseUrl/cobranca/boleto/v1/boletos/cadastrados?codigoBeneficiario=${Uri.encodeQueryComponent(benSic)}&seuNumero=${Uri.encodeQueryComponent(snLimpo)}';
+      final resp = await http.get(
+        kIsWeb ? Uri.parse('/api/notaas') : Uri.parse(urlCad),
+        headers: {
+          'Authorization': 'Bearer $accessToken',
+          'x-api-key': cfg.sicrediApiKey.trim(),
+          'cooperativa': coopSic,
+          'posto': postoSic,
+          'Content-Type': 'application/json',
+          if (kIsWeb) 'x-target-url': urlCad,
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final dec = jsonDecode(resp.body);
+        if (dec is List && dec.isNotEmpty && dec.first is Map) {
+          return Map<String, dynamic>.from(dec.first as Map);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Consulta se o boleto foi pago/liquidado conforme Manual API da Cobrança v3.9.1 (Págs. 150 a 162)
   static Future<Map<String, dynamic>?> consultarLiquidacaoBoletoSicredi(
     ConfigFiscalBancaria cfg,

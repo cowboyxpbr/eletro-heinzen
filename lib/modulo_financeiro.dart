@@ -967,7 +967,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       padding: EdgeInsets.symmetric(vertical: 8),
                       child: LinearProgressIndicator(color: corCianoEletrico),
                     ),
-                  const SizedBox(height: 10),
+                  const if (formaPagamento == 'Boleto Parcelado') SizedBox(height: 10),
                   // BOTÃO DIRETO PARA BAIXAR NO COMPUTADOR / CELULAR
                   SizedBox(
                     width: double.infinity,
@@ -2771,7 +2771,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final numOS = _extrairNumeroOS(servico);
 
     String tipoDoc = podeEmitirNfBoleto ? 'Nota Fiscal' : 'Recibo';
-    String formaPagamento = 'À Vista';
+    String formaPagamento = 'Boleto Parcelado';
     bool recebidoNaHora = false;
     DateTime vencAVista = hoje.add(const Duration(days: 7));
     DateTime primeiroVencBoleto = hoje.add(const Duration(days: 30));
@@ -3551,6 +3551,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       child: Theme(
                         data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
                         child: ExpansionTile(
+                          initiallyExpanded: true,
                           dense: true,
                           visualDensity: VisualDensity.compact,
                           leading: Icon(
@@ -3559,16 +3560,16 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                             size: 20,
                           ),
                           title: Text(
-                            formaPagamento == 'À Vista'
-                                ? (recebidoNaHora ? '💵 À Vista Dinheiro/Pix (Recebido Hoje)' : '💵 À Vista Dinheiro/Pix (Vence ${fmtData.format(vencAVista)})')
-                                : '🏦 Boleto Sicredi (${qtdP}x • 1º Venc: ${fmtData.format(primeiroVencBoleto)})',
+                            formaPagamento == 'Boleto Parcelado'
+                                ? '🏦 Boleto Sicredi (${qtdP}x • 1º Venc: ${fmtData.format(primeiroVencBoleto)})'
+                                : '💵 À Vista Dinheiro/Pix (A Receber • Baixa Manual)',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                               color: formaPagamento == 'Boleto Parcelado' ? Colors.orangeAccent : corVerdeWhats,
                             ),
                           ),
-                          subtitle: const Text('Clique aqui para abrir e escolher À Vista, Boleto 1x ou Parcelado e Datas', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
+                          subtitle: const Text('Boleto Sicredi via API (padrão) ou À Vista Dinheiro/Pix', style: TextStyle(fontSize: 9.5, color: Colors.grey)),
                           children: [
                             Padding(
                               padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
@@ -3580,79 +3581,43 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                     runSpacing: 4,
                                     children: [
                                       ChoiceChip(
-                                        label: const Text('💵 À Vista Dinheiro/Pix', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                        selected: formaPagamento == 'À Vista',
-                                        selectedColor: corVerdeWhats,
-                                        onSelected: (_) => setM(() => formaPagamento = 'À Vista'),
-                                      ),
-                                      ChoiceChip(
                                         label: const Text('🏦 Boleto Sicredi (1x à Vista ou Parcelado)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                         selected: formaPagamento == 'Boleto Parcelado',
                                         selectedColor: Colors.orangeAccent,
                                         onSelected: (_) => setM(() => formaPagamento = 'Boleto Parcelado'),
                                       ),
+                                      ChoiceChip(
+                                        label: const Text('💵 À Vista Dinheiro/Pix', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                        selected: formaPagamento == 'À Vista',
+                                        selectedColor: corVerdeWhats,
+                                        onSelected: (_) => setM(() => formaPagamento = 'À Vista'),
+                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: 8),
-                                  if (formaPagamento == 'À Vista') ...[
-                                    Wrap(
-                                      spacing: 6,
-                                      children: [
-                                        ChoiceChip(
-                                          label: const Text('✅ Recebido Hoje (Quitar)', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                                          selected: recebidoNaHora,
-                                          selectedColor: corVerdeWhats,
-                                          onSelected: (_) => setM(() => recebidoNaHora = true),
-                                        ),
-                                        ChoiceChip(
-                                          label: const Text('📆 Prazo À Vista (1 a 7 dias)', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                                          selected: !recebidoNaHora,
-                                          selectedColor: Colors.amberAccent,
-                                          onSelected: (_) => setM(() => recebidoNaHora = false),
-                                        ),
-                                      ],
-                                    ),
-                                    if (!recebidoNaHora) ...[
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                        spacing: 6,
-                                        children: [1, 3, 5, 7].map((d) {
-                                          final dt = hoje.add(Duration(days: d));
-                                          final sel = vencAVista.difference(hoje).inDays == d;
-                                          return ChoiceChip(
-                                            label: Text('+$d d', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                                            selected: sel,
-                                            selectedColor: corCianoEletrico,
-                                            onSelected: (_) => setM(() => vencAVista = dt),
-                                          );
-                                        }).toList(),
+                                  if (formaPagamento == 'À Vista')
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: corVerdeWhats.withOpacity(0.12),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: corVerdeWhats.withOpacity(0.45)),
                                       ),
-                                      const SizedBox(height: 6),
-                                      InkWell(
-                                        onTap: () async {
-                                          final esc = await showDatePicker(
-                                            context: ctx,
-                                            initialDate: vencAVista,
-                                            firstDate: hoje,
-                                            lastDate: hoje.add(const Duration(days: 30)),
-                                          );
-                                          if (esc != null) setM(() => vencAVista = esc);
-                                        },
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                          decoration: BoxDecoration(color: const Color(0xFF0E1A2B), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.amberAccent.withOpacity(0.5))),
-                                          child: Row(
-                                            children: [
-                                              const Icon(Icons.calendar_month, color: Colors.amberAccent, size: 16),
-                                              const SizedBox(width: 8),
-                                              Expanded(child: Text("Vence em: ${fmtData.format(vencAVista)}", style: const TextStyle(color: Colors.amberAccent, fontSize: 12, fontWeight: FontWeight.bold))),
-                                              const Text('Alterar Data', style: TextStyle(color: corCianoSuave, fontSize: 10)),
-                                            ],
+                                      child: const Row(
+                                        children: [
+                                          Icon(Icons.info_outline_rounded, color: corVerdeWhats, size: 16),
+                                          SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              'Ao confirmar a emissão, a O.S. será enviada para "A Receber (À Vista)" aguardando baixa manual.',
+                                              style: TextStyle(color: corTextoClaro, fontSize: 11, fontWeight: FontWeight.bold),
+                                            ),
                                           ),
-                                        ),
+                                        ],
                                       ),
-                                    ],
-                                  ] else ...[
+                                    )
+                                  else ...[
                                     Wrap(
                                       spacing: 6,
                                       children: [1, 2, 3, 4, 5, 6].map((n) => ChoiceChip(
@@ -3935,39 +3900,28 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           late String novoStatusSrv;
 
                           if (formaPagamento == 'À Vista') {
-                            if (recebidoNaHora) {
-                              plano = PlanoCobranca(
-                                tipoDoc: tipoDoc,
-                                numeroNota: numNota,
-                                formaPagamento: 'À Vista',
-                                valorTotal: vTotal,
-                                valorEntrada: vTotal,
-                                cpfCnpj: cpfCtrl.text.trim(),
-                                emailCliente: emailCtrl.text.trim(),
-                                notaIdApi: notaIdApiRet,
-                                notaPdfUrl: notaPdfUrlRet,
-                                notaXmlUrl: notaXmlUrlRet,
-                                parcelas: [
-                                  ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(hoje), paga: true, dataBaixa: fmtData.format(hoje), obsBaixa: 'Recebido na emissão', origemBoleto: 'A_VISTA'),
-                                ],
-                              );
-                              novoStatusSrv = tipoDoc == 'Nota Fiscal' ? 'Faturado (NF)' : 'Faturado (Recibo)';
-                            } else {
-                              plano = PlanoCobranca(
-                                tipoDoc: tipoDoc,
-                                numeroNota: numNota,
-                                formaPagamento: 'À Vista',
-                                valorTotal: vTotal,
-                                valorEntrada: 0.0,
-                                cpfCnpj: cpfCtrl.text.trim(),
-                                emailCliente: emailCtrl.text.trim(),
-                                notaIdApi: notaIdApiRet,
-                                notaPdfUrl: notaPdfUrlRet,
-                                notaXmlUrl: notaXmlUrlRet,
-                                parcelas: [ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(vencAVista), origemBoleto: 'A_VISTA')],
-                              );
-                              novoStatusSrv = 'A Receber (À Vista)';
-                            }
+                            plano = PlanoCobranca(
+                              tipoDoc: tipoDoc,
+                              numeroNota: numNota,
+                              formaPagamento: 'À Vista',
+                              valorTotal: vTotal,
+                              valorEntrada: 0.0,
+                              cpfCnpj: cpfCtrl.text.trim(),
+                              emailCliente: emailCtrl.text.trim(),
+                              notaIdApi: notaIdApiRet,
+                              notaPdfUrl: notaPdfUrlRet,
+                              notaXmlUrl: notaXmlUrlRet,
+                              parcelas: [
+                                ParcelaCobranca(
+                                  numero: 1,
+                                  valor: vTotal,
+                                  vencimento: fmtData.format(hoje),
+                                  paga: false,
+                                  origemBoleto: 'A_VISTA',
+                                ),
+                              ],
+                            );
+                            novoStatusSrv = 'A Receber (À Vista)';
                           } else {
                             plano = PlanoCobranca(
                               tipoDoc: tipoDoc,
@@ -3985,7 +3939,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                             novoStatusSrv = 'A Receber (0/${previewParcelas.length})';
                           }
 
-                          final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
+                                                    final novaDesc = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plano);
 
                           await _salvarOuAtualizarServicoDeOS(
                             servico: servico,

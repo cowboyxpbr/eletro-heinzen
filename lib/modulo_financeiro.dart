@@ -967,7 +967,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       padding: EdgeInsets.symmetric(vertical: 8),
                       child: LinearProgressIndicator(color: corCianoEletrico),
                     ),
-                  const if (formaPagamento == 'Boleto Parcelado') SizedBox(height: 10),
+                  const SizedBox(height: 10),
                   // BOTÃO DIRETO PARA BAIXAR NO COMPUTADOR / CELULAR
                   SizedBox(
                     width: double.infinity,
@@ -3690,6 +3690,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     ],
                     const SizedBox(height: 10),
                     // BOTÃO DEDICADO DE EMISSÃO DE BOLETO SICREDI SEMPRE VISÍVEL
+                    if (formaPagamento == 'Boleto Parcelado')
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(

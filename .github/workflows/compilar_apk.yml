@@ -62,10 +62,23 @@ jobs:
       - name: 5. Compilar e Assinar APK Oficial
         run: |
           mkdir -p apks_prontos
-          flutter build apk --release --build-number=100${{ github.run_number }} --dart-define=APP_BUILD_NUMBER=${{ github.run_number }}
+          RUN_NUM=${{ github.run_number }}
+          BUILD_CODE=$((1000000 + RUN_NUM))
+          APK_NAME="Eletro-Heinzen-v${RUN_NUM}.apk"
+          flutter build apk --release --build-name="1.0.${RUN_NUM}" --build-number="${BUILD_CODE}" --dart-define="APP_BUILD_NUMBER=${RUN_NUM}"
           APK_BASE="build/app/outputs/flutter-apk/app-release.apk"
           APKSIGNER=$(find $ANDROID_SDK_ROOT/build-tools -name apksigner | sort -V | tail -n 1)
-          $APKSIGNER sign --ks chave_assinatura.keystore --ks-pass "pass:android" --ks-key-alias "androiddebugkey" --key-pass "pass:android" --out apks_prontos/Eletro-Heinzen-v${{ github.run_number }}.apk "$APK_BASE"
+          $APKSIGNER sign --ks chave_assinatura.keystore --ks-pass "pass:android" --ks-key-alias "androiddebugkey" --key-pass "pass:android" --out "apks_prontos/${APK_NAME}" "$APK_BASE"
+          cat <<EOF > apks_prontos/version.json
+          {
+            "version_code": ${RUN_NUM},
+            "android_build_code": ${BUILD_CODE},
+            "tag": "v${RUN_NUM}",
+            "name": "Eletro Heinzen v${RUN_NUM}",
+            "apk_name": "${APK_NAME}",
+            "apk_url": "https://github.com/cowboyxpbr/eletro-heinzen/releases/download/v${RUN_NUM}/${APK_NAME}"
+          }
+          EOF
 
       - name: 6. Compilar Versão Web para Escritório
         run: |
@@ -91,7 +104,9 @@ jobs:
           name: Eletro Heinzen v${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           make_latest: "true"
-          files: apks_prontos/*.apk
+          files: |
+            apks_prontos/*.apk
+            apks_prontos/version.json
           draft: false
           prerelease: false
         env:

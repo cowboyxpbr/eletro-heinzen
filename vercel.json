@@ -2,9 +2,15 @@
   "installCommand": "if cd flutter; then git pull && cd .. ; else git clone https://github.com/flutter/flutter.git --depth 1 -b stable; fi && flutter/bin/flutter config --enable-web",
   "buildCommand": "flutter/bin/flutter create . --platforms web && flutter/bin/flutter build web --release",
   "outputDirectory": "build/web",
+  "crons": [
+    {
+      "path": "/api/cron-agenda",
+      "schedule": "0 9 * * *"
+    }
+  ],
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|OneSignalSDKWorker\\.js|manifest\\.json|favicon\\.png|icons/).*)",
       "destination": "/index.html"
     }
   ]

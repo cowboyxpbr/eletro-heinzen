@@ -77,7 +77,8 @@ class CicloOSHelper {
         .replaceAll(RegExp(r'\[SEG_MASTER\].*?\[/SEG_MASTER\]', dotAll: true), '')
         .replaceAll(RegExp(r'\[CFG_FISCAL\].*?\[/CFG_FISCAL\]', dotAll: true), '')
         .replaceAll(RegExp(r'\[PERM\].*?\[/PERM\]', dotAll: true), '')
-        .replaceAll(RegExp(r'\[HIST_LOCAL\].*?\[/HIST_LOCAL\]', dotAll: true), '');
+        .replaceAll(RegExp(r'\[HIST_LOCAL\].*?\[/HIST_LOCAL\]', dotAll: true), '')
+        .replaceAll(RegExp(r'\[AG_JSON\].*?\[/AG_JSON\]', dotAll: true), '');
 
     // Remove mensagens automáticas de sistema de despacho / torre / orçamento
     s = s
@@ -167,7 +168,7 @@ class CicloOSHelper {
 
   /// Extrai de forma limpa Solicitação/Parecer, Peças/Serviços e Etapa Atual
   static SecoesDescricaoOS parsearDescricao(String descricaoCompleta, {bool ocultarValores = false}) {
-    var txt = _removerBlocosParalelos(descricaoCompleta).trim();
+    var txt = _removerBlocosParalelos(descricaoCompleta).replaceAll(RegExp(r'\[AG_JSON\].*?\[/AG_JSON\]', dotAll: true), '').trim();
     if (ocultarValores) {
       txt = ocultarValoresParaTecnico(txt);
     }
@@ -380,7 +381,7 @@ class OrdemServico {
     List<EquipamentoRelatorio>? equipamentos,
   }) : equipamentos = equipamentos ?? [];
 
-  Map<String, dynamic> toMap() => {
+  Map<String, dynamic> toMap({bool incluirEquipamentos = true}) => {
         if (id != null) 'id': id,
         'numero_os': numeroOS,
         'cliente': cliente,
@@ -393,6 +394,7 @@ class OrdemServico {
         'data_abertura': dataAbertura,
         'observacao_tecnico': observacaoTecnico ?? '',
         'visualizado_pelo_tecnico': visualizadoPeloTecnico,
+        if (incluirEquipamentos) 'equipamentos': equipamentos.map((e) => e.toMap()).toList(),
       };
 
   factory OrdemServico.fromMap(Map<String, dynamic> m) {
@@ -402,13 +404,8 @@ class OrdemServico {
         final raw = m['equipamentos'];
         final List list = raw is String ? jsonDecode(raw) : raw;
         eqs = list
-            .map((e) => EquipamentoRelatorio(
-                  tipo: (e['tipo'] ?? '').toString(),
-                  marca: (e['marca'] ?? '').toString(),
-                  modelo: (e['modelo'] ?? '').toString(),
-                  potencia: (e['potencia'] ?? '').toString(),
-                  tensao: (e['tensao'] ?? '').toString(),
-                ))
+            .whereType<Map>()
+            .map((e) => EquipamentoRelatorio.fromMap(Map<String, dynamic>.from(e)))
             .toList();
       } catch (_) {}
     }
@@ -566,6 +563,10 @@ class ServicoOS {
       await _supabase.from('ordens_servico').insert(os.toMap()).timeout(const Duration(seconds: 4));
       return true;
     } catch (_) {
+      try {
+        await _supabase.from('ordens_servico').insert(os.toMap(incluirEquipamentos: false)).timeout(const Duration(seconds: 4));
+        return true;
+      } catch (_) {}
       await _enfileirarUpdateOffline({
         'numero_os': os.numeroOS,
         'dados': os.toMap(),
@@ -600,6 +601,10 @@ class ServicoOS {
       if (observacaoTecnico != null) 'observacao_tecnico': observacaoTecnico,
       if (visualizadoPeloTecnico != null) 'visualizado_pelo_tecnico': visualizadoPeloTecnico,
     };
+    final dadosComEquip = Map<String, dynamic>.from(dados);
+    if (equipamentos != null) {
+      dadosComEquip['equipamentos'] = equipamentos.map((e) => e.toMap()).toList();
+    }
 
     // 1. SALVA IMEDIATAMENTE NO CACHE LOCAL (0ms de latência para o técnico!)
     await _atualizarNoArquivoLocal(
@@ -615,29 +620,42 @@ class ServicoOS {
       try {
         if (id != null && id.toString().trim().isNotEmpty) {
           final idNum = int.tryParse(id.toString()) ?? id;
-          final up = await _supabase
-              .from('ordens_servico')
-              .update(dados)
-              .eq('id', idNum)
-              .select('id')
-              .timeout(const Duration(seconds: 3));
-          subiuNuvem = up.isNotEmpty;
+          try {
+            final up = await _supabase
+                .from('ordens_servico')
+                .update(dadosComEquip)
+                .eq('id', idNum)
+                .select('id')
+                .timeout(const Duration(seconds: 4));
+            subiuNuvem = up.isNotEmpty;
+          } catch (_) {
+            final up = await _supabase
+                .from('ordens_servico')
+                .update(dados)
+                .eq('id', idNum)
+                .select('id')
+                .timeout(const Duration(seconds: 4));
+            subiuNuvem = up.isNotEmpty;
+          }
         }
         if (!subiuNuvem && numeroOS != null && numeroOS.trim().isNotEmpty) {
-          final up2 = await _supabase
-              .from('ordens_servico')
-              .update(dados)
-              .eq('numero_os', numeroOS.trim())
-              .select('id')
-              .timeout(const Duration(seconds: 3));
-          subiuNuvem = up2.isNotEmpty;
-        }
-
-        if (equipamentos != null && id != null) {
           try {
-            final idNum = int.tryParse(id.toString()) ?? id;
-            await _supabase.from('ordens_servico').update({'equipamentos': equipamentos.map((e) => e.toMap()).toList()}).eq('id', idNum).timeout(const Duration(seconds: 3));
-          } catch (_) {}
+            final up2 = await _supabase
+                .from('ordens_servico')
+                .update(dadosComEquip)
+                .eq('numero_os', numeroOS.trim())
+                .select('id')
+                .timeout(const Duration(seconds: 4));
+            subiuNuvem = up2.isNotEmpty;
+          } catch (_) {
+            final up2 = await _supabase
+                .from('ordens_servico')
+                .update(dados)
+                .eq('numero_os', numeroOS.trim())
+                .select('id')
+                .timeout(const Duration(seconds: 4));
+            subiuNuvem = up2.isNotEmpty;
+          }
         }
       } catch (_) {}
 
@@ -645,7 +663,7 @@ class ServicoOS {
         await _enfileirarUpdateOffline({
           'id': id,
           'numero_os': numeroOS,
-          'dados': dados,
+          'dados': dadosComEquip,
         });
       }
     });

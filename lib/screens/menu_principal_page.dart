@@ -1,4 +1,6 @@
 import '../servico_atualizador.dart';
+import 'central_agenda_os_page.dart';
+import '../services/servico_agenda_notificacoes.dart';
 import 'config_fiscal_page.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -75,9 +77,10 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
     _verificarLicenca();
     _renovarPushOneSignal();
     _iniciarRelogioAlarmesNotas();
+    _escutarDeepLinkNotificacao();
     _verificarAtualizacaoApp();
     WidgetsBinding.instance.addObserver(this);
-    _timerCheckAtualizacao = Timer.periodic(const Duration(seconds: 60), (_) => _verificarAtualizacaoApp());
+    _timerCheckAtualizacao = Timer.periodic(const Duration(minutes: 15), (_) => _verificarAtualizacaoApp());
   }
 
   @override
@@ -88,11 +91,34 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
     }
   }
 
-  Future<void> _verificarAtualizacaoApp() async {
+  void _escutarDeepLinkNotificacao() {
+    void abrirSePendente() {
+      final osNum = ServicoPushApp.osPendenteAbertura.value;
+      if (osNum != null && osNum.trim().isNotEmpty && mounted) {
+        ServicoPushApp.osPendenteAbertura.value = null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => TelaCentralAgendaOS(
+                usuarioLogado: widget.usuarioLogado,
+                numeroOSInicial: osNum.trim(),
+              ),
+            ),
+          ).then((_) => _sincronizar());
+        });
+      }
+    }
+    ServicoPushApp.osPendenteAbertura.addListener(abrirSePendente);
+    abrirSePendente();
+  }
+
+    Future<void> _verificarAtualizacaoApp() async {
     try {
       final info = await ServicoAtualizadorApp.verificarAtualizacao();
-      if (mounted && info.temAtualizacao) {
-        setState(() => _infoAtualizacao = info);
+      if (mounted) {
+        setState(() => _infoAtualizacao = info.temAtualizacao ? info : null);
       }
     } catch (_) {}
   }
@@ -106,8 +132,6 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
 
   void _iniciarRelogioAlarmesNotas() {
     _timerAlarmeGlobal?.cancel();
-    _timerCheckAtualizacao?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
     _timerAlarmeGlobal = Timer.periodic(const Duration(seconds: 5), (_) async {
       if (!mounted) return;
       try {

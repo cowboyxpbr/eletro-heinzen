@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_base.dart';
 import '../models/os_model.dart';
+import '../widgets/equipamentos_os_widget.dart';
 
 // ============================================================================
 // OFICINA PRIME: BANCADA, SUPORTE A FRENTE PARALELA E RETORNO AO CICLO DE O.S.
@@ -213,10 +214,15 @@ class _TelaOficinaState extends State<TelaOficina> {
               onPressed: enviando
                   ? null
                   : () async {
-                      final txt = obsCtrl.text.trim();
+                                            final temItensEquip = os.equipamentos.any((e) => e.itens.isNotEmpty);
+                      final resumoEq = os.equipamentos.isNotEmpty ? resumirEquipamentosEItensTexto(os.equipamentos) : '';
+                      final txtDigitado = obsCtrl.text.trim();
+                      final txt = txtDigitado.isNotEmpty
+                          ? txtDigitado
+                          : (temItensEquip ? resumoEq : '');
                       if (txt.isEmpty) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Preencha as peças / laudo!')),
+                          const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Preencha o laudo ou lance itens nos equipamentos da bancada!')),
                         );
                         return;
                       }
@@ -252,6 +258,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                             novoStatus: CicloOSStatus.aguardandoEscritorio,
                             observacaoTecnico: "[BANCADA - ${widget.usuarioLogado.nome}]: $txt",
                             visualizadoPeloTecnico: false,
+                            equipamentos: os.equipamentos,
                           );
                         }
 
@@ -338,19 +345,12 @@ class _TelaOficinaState extends State<TelaOficina> {
                   style: const TextStyle(fontSize: 12.5, color: corVerdeWhats, fontWeight: FontWeight.bold),
                 ),
                 const Divider(color: Colors.white24, height: 20),
-                if (os.equipamentos.isNotEmpty) ...[
-                  const Text("Equipamentos Avaliados:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: os.equipamentos
-                        .map((e) => Chip(
-                              visualDensity: VisualDensity.compact,
-                              backgroundColor: const Color(0xFF142030),
-                              label: Text("${e.tipo} • ${e.marca} ${e.modelo}".trim(), style: const TextStyle(fontSize: 10.5, color: corTextoClaro)),
-                            ))
-                        .toList(),
+                                if (os.equipamentos.isNotEmpty) ...[
+                  SecaoEquipamentosOS(
+                    equipamentos: os.equipamentos,
+                    podeEditar: false,
+                    exibirValores: ehGestor,
+                    onAlterar: (_) async {},
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -674,6 +674,23 @@ class _TelaOficinaState extends State<TelaOficina> {
                                     ],
                                   ],
                                 ),
+                              ),
+                                                            const SizedBox(height: 8),
+                              SecaoEquipamentosOS(
+                                equipamentos: os.equipamentos,
+                                podeEditar: !bloqueadoEdicao,
+                                exibirValores: ehGestor,
+                                onAlterar: (atualizados) async {
+                                  setState(() {
+                                    os.equipamentos = atualizados;
+                                  });
+                                  await ServicoOS.atualizarCicloOS(
+                                    id: os.id,
+                                    numeroOS: os.numeroOS,
+                                    novoStatus: os.status,
+                                    equipamentos: atualizados,
+                                  );
+                                },
                               ),
                               if (obsVisivel.isNotEmpty) ...[
                                 const SizedBox(height: 6),

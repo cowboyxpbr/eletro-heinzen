@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../app_base.dart';
 import '../models/os_model.dart';
+import '../widgets/equipamentos_os_widget.dart';
 import '../modulo_cadastros.dart';
 import '../servico_licenca_bugs.dart';
 
@@ -643,69 +644,6 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
     );
   }
 
-  void _modalAdicionarEquipamento(OrdemServico os) {
-    final tipoC = TextEditingController();
-    final marcaC = TextEditingController();
-    final modeloC = TextEditingController();
-    final potenciaC = TextEditingController();
-    final tensaoC = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: corCardFundo,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corCianoEletrico)),
-        title: const Text('⚙️ Adicionar Equipamento', style: TextStyle(color: corCianoEletrico, fontSize: 16, fontWeight: FontWeight.bold)),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: tipoC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Tipo (Ex: Motobomba, Inversor, Sauna) *', isDense: true)),
-              const SizedBox(height: 8),
-              TextField(controller: marcaC, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Marca (Ex: Dancor, WEG, Jacuzzi)', isDense: true)),
-              const SizedBox(height: 8),
-              TextField(controller: modeloC, decoration: const InputDecoration(labelText: 'Modelo', isDense: true)),
-              const SizedBox(height: 8),
-              TextField(controller: potenciaC, decoration: const InputDecoration(labelText: 'Potência (Ex: 1.5 CV, 2.0 HP)', isDense: true)),
-              const SizedBox(height: 8),
-              TextField(controller: tensaoC, decoration: const InputDecoration(labelText: 'Tensão (Ex: 220V Bifásico, 380V)', isDense: true)),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black),
-            child: const Text('Adicionar', style: TextStyle(fontWeight: FontWeight.bold)),
-            onPressed: () async {
-              final t = tipoC.text.trim();
-              if (t.isEmpty) return;
-              final novoEq = EquipamentoRelatorio(
-                tipo: t,
-                marca: marcaC.text.trim(),
-                modelo: modeloC.text.trim(),
-                potencia: potenciaC.text.trim(),
-                tensao: tensaoC.text.trim(),
-              );
-
-              setState(() {
-                os.equipamentos.add(novoEq);
-              });
-
-              await ServicoOS.atualizarCicloOS(
-                id: os.id,
-                numeroOS: os.numeroOS,
-                novoStatus: os.status,
-                equipamentos: os.equipamentos,
-              );
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
   void _confirmarAcaoComModal({
     required String titulo,
     required String mensagem,
@@ -1212,48 +1150,22 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                     ),
                                   ),
                                 ),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text("Equipamentos vinculados (${os.equipamentos.length}):", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: corCianoEletrico)),
-                                  if (pendente || emAndamento)
-                                    ElevatedButton.icon(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: corCianoEletrico,
-                                        foregroundColor: Colors.black,
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                      ),
-                                      icon: const Icon(Icons.add, size: 13),
-                                      label: const Text('+ Equipamento', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                                      onPressed: () => _modalAdicionarEquipamento(os),
-                                    ),
-                                ],
+                              SecaoEquipamentosOS(
+                                equipamentos: os.equipamentos,
+                                podeEditar: pendente || emAndamento,
+                                exibirValores: false,
+                                onAlterar: (atualizados) async {
+                                  setState(() {
+                                    os.equipamentos = atualizados;
+                                  });
+                                  await ServicoOS.atualizarCicloOS(
+                                    id: os.id,
+                                    numeroOS: os.numeroOS,
+                                    novoStatus: os.status,
+                                    equipamentos: atualizados,
+                                  );
+                                },
                               ),
-                              if (os.equipamentos.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  children: os.equipamentos.map((eq) => Chip(
-                                    backgroundColor: corCardFundo,
-                                    side: const BorderSide(color: corCianoSuave, width: 0.8),
-                                    label: Text("${eq.tipo} - ${eq.marca}", style: const TextStyle(fontSize: 10, color: corTextoClaro)),
-                                    deleteIcon: (pendente || emAndamento) ? const Icon(Icons.close, size: 12, color: Colors.redAccent) : null,
-                                    onDeleted: (pendente || emAndamento) ? () async {
-                                      setState(() {
-                                        os.equipamentos.remove(eq);
-                                      });
-                                      await ServicoOS.atualizarCicloOS(
-                                        id: os.id,
-                                        numeroOS: os.numeroOS,
-                                        novoStatus: os.status,
-                                        equipamentos: os.equipamentos,
-                                      );
-                                    } : null,
-                                  )).toList(),
-                                ),
-                              ],
                               const SizedBox(height: 8),
                               if (_abaSelecionada == 'Ativas' && emAndamento)
                                 SizedBox(

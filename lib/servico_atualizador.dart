@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'app_base.dart';
 import 'universal_io.dart';
@@ -28,60 +29,136 @@ class InfoAtualizacaoApp {
 }
 
 class ServicoAtualizadorApp {
-  static const int versaoInstalada = int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 0);
+  static const int _versaoDefine = int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 0);
+  static int? _versaoInstaladaCache;
+  static DateTime? _ultimaConsulta;
+  static InfoAtualizacaoApp? _ultimoResultado;
 
-  static Future<InfoAtualizacaoApp> verificarAtualizacao() async {
-    if (kIsWeb) {
-      return InfoAtualizacaoApp(temAtualizacao: false, versaoRemota: 0, versaoInstalada: versaoInstalada);
+  /// Identifica com precisao a versao instalada combinando APP_BUILD_NUMBER e PackageInfo real do Android
+  static Future<int> obterVersaoInstalada() async {
+    if (_versaoInstaladaCache != null && _versaoInstaladaCache! > 0) {
+      return _versaoInstaladaCache!;
     }
+    if (_versaoDefine > 0) {
+      _versaoInstaladaCache = _versaoDefine;
+      return _versaoDefine;
+    }
+    if (kIsWeb) return 0;
 
     try {
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      final uri = Uri.parse('https://api.github.com/repos/cowboyxpbr/eletro-heinzen/releases/latest?t=$ts');
-      final resp = await http.get(uri, headers: {
-        'Accept': 'application/vnd.github.v3+json',
+      final pkg = await PackageInfo.fromPlatform();
+      final bn = int.tryParse(pkg.buildNumber.trim()) ?? 0;
+      if (bn >= 1000000) {
+        _versaoInstaladaCache = bn - 1000000;
+      } else if (pkg.buildNumber.trim().startsWith('100') && pkg.buildNumber.trim().length > 3) {
+        final sufixo = int.tryParse(pkg.buildNumber.trim().substring(3)) ?? 0;
+        _versaoInstaladaCache = sufixo > 0 ? sufixo : bn;
+      } else {
+        // Tambem verifica se versionName segue 1.0.<run_number>
+        final partes = pkg.version.split('.');
+        final patch = partes.length >= 3 ? (int.tryParse(partes[2]) ?? 0) : 0;
+        _versaoInstaladaCache = patch > bn ? patch : bn;
+      }
+      return _versaoInstaladaCache ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static Future<InfoAtualizacaoApp> verificarAtualizacao({bool forcar = false}) async {
+    if (kIsWeb) {
+      return InfoAtualizacaoApp(temAtualizacao: false, versaoRemota: 0, versaoInstalada: 0);
+    }
+
+    final agora = DateTime.now();
+    if (!forcar &&
+        _ultimoResultado != null &&
+        _ultimaConsulta != null &&
+        agora.difference(_ultimaConsulta!).inSeconds < 90) {
+      return _ultimoResultado!;
+    }
+
+    final int versaoAtual = await obterVersaoInstalada();
+    final ts = agora.millisecondsSinceEpoch;
+    int versaoRemota = 0;
+    String urlApk = '';
+    String nomeVersao = '';
+
+    // 1) Fonte primaria SEM rate limit: version.json publicado na Release oficial
+    try {
+      final uriJson = Uri.parse(
+        'https://github.com/cowboyxpbr/eletro-heinzen/releases/latest/download/version.json?t=$ts',
+      );
+      final respJson = await http.get(uriJson, headers: {
         'User-Agent': 'EletroHeinzen-App',
         'Cache-Control': 'no-cache, no-store, must-revalidate',
         'Pragma': 'no-cache',
-      }).timeout(const Duration(seconds: 6));
+      }).timeout(const Duration(seconds: 8));
 
-      if (resp.statusCode == 200) {
-        final Map<String, dynamic> data = jsonDecode(resp.body);
-        final tag = (data['tag_name'] ?? '').toString().trim(); // Ex: "v85"
-        final match = RegExp(r'(\d+)').firstMatch(tag);
-        final int versaoRemota = match != null ? (int.tryParse(match.group(1)!) ?? 0) : 0;
-
-        String urlApk = '';
-        final assets = data['assets'];
-        if (assets is List && assets.isNotEmpty) {
-          for (final a in assets) {
-            final name = (a['name'] ?? '').toString().toLowerCase();
-            if (name.endsWith('.apk')) {
-              urlApk = (a['browser_download_url'] ?? '').toString();
-              break;
-            }
-          }
-        }
-
-        final bool precisaAtualizar = versaoRemota > 0 && (versaoInstalada == 0 || versaoRemota > versaoInstalada) && urlApk.isNotEmpty;
-
-        return InfoAtualizacaoApp(
-          temAtualizacao: precisaAtualizar,
-          versaoRemota: versaoRemota,
-          versaoInstalada: versaoInstalada,
-          urlDownloadApk: urlApk,
-          nomeVersao: (data['name'] ?? tag).toString(),
-        );
+      if (respJson.statusCode == 200) {
+        final Map<String, dynamic> data = jsonDecode(respJson.body);
+        final rawCode = data['version_code'];
+        versaoRemota = rawCode is int ? rawCode : (int.tryParse((rawCode ?? '').toString()) ?? 0);
+        urlApk = (data['apk_url'] ?? '').toString().trim();
+        nomeVersao = (data['name'] ?? data['tag'] ?? 'v$versaoRemota').toString().trim();
       }
     } catch (_) {}
 
-    return InfoAtualizacaoApp(temAtualizacao: false, versaoRemota: 0, versaoInstalada: versaoInstalada);
+    // 2) Fallback seguro para GitHub Releases API (para releases anteriores a existencia do version.json)
+    if (versaoRemota <= 0 || urlApk.isEmpty) {
+      try {
+        final uriApi = Uri.parse('https://api.github.com/repos/cowboyxpbr/eletro-heinzen/releases/latest?t=$ts');
+        final resp = await http.get(uriApi, headers: {
+          'Accept': 'application/vnd.github.v3+json',
+          'User-Agent': 'EletroHeinzen-App',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
+        }).timeout(const Duration(seconds: 8));
+
+        if (resp.statusCode == 200) {
+          final Map<String, dynamic> data = jsonDecode(resp.body);
+          final tag = (data['tag_name'] ?? '').toString().trim();
+          final match = RegExp(r'(\d+)').firstMatch(tag);
+          versaoRemota = match != null ? (int.tryParse(match.group(1)!) ?? 0) : 0;
+
+          final assets = data['assets'];
+          if (assets is List && assets.isNotEmpty) {
+            for (final a in assets) {
+              final name = (a['name'] ?? '').toString().toLowerCase();
+              if (name.endsWith('.apk')) {
+                urlApk = (a['browser_download_url'] ?? '').toString().trim();
+                break;
+              }
+            }
+          }
+          nomeVersao = (data['name'] ?? tag).toString().trim();
+        }
+      } catch (_) {}
+    }
+
+    // Regra estrita: botao Atualizar so aparece quando existe versao REALMENTE mais recente e APK valido
+    final bool precisaAtualizar = versaoRemota > 0 &&
+        versaoAtual > 0 &&
+        versaoRemota > versaoAtual &&
+        urlApk.isNotEmpty;
+
+    final res = InfoAtualizacaoApp(
+      temAtualizacao: precisaAtualizar,
+      versaoRemota: versaoRemota,
+      versaoInstalada: versaoAtual,
+      urlDownloadApk: urlApk,
+      nomeVersao: nomeVersao,
+    );
+
+    _ultimaConsulta = agora;
+    _ultimoResultado = res;
+    return res;
   }
 
   static void exibirModalAtualizacao(BuildContext context, InfoAtualizacaoApp info) {
     int progresso = 0;
     bool baixando = false;
-    String statusTexto = 'Pronto para baixar a nova versão (${info.nomeVersao})';
+    String statusTexto = 'Pronto para baixar a nova versão (${info.nomeVersao}).';
 
     showDialog(
       context: context,
@@ -111,7 +188,12 @@ class ServicoAtualizadorApp {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Uma nova versão oficial foi publicada no GitHub (${info.nomeVersao}).',
+                  'Versão instalada: v${info.versaoInstalada}  →  Nova versão: v${info.versaoRemota}',
+                  style: const TextStyle(color: corCianoSuave, fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Uma nova versão oficial está disponível (${info.nomeVersao}).',
                   style: const TextStyle(color: corTextoClaro, fontSize: 13),
                 ),
                 const SizedBox(height: 12),
@@ -150,16 +232,20 @@ class ServicoAtualizadorApp {
                     : () async {
                         setD(() {
                           baixando = true;
+                          progresso = 0;
                           statusTexto = 'Iniciando download seguro...';
                         });
 
+                        final client = http.Client();
                         try {
-                          final dir = await getTemporaryDirectory();
-                          final caminhoApk = '${dir.path}/eletro_heinzen_v${info.versaoRemota}.apk';
-                          final file = File(caminhoApk);
-
                           final req = http.Request('GET', Uri.parse(info.urlDownloadApk));
-                          final streamedResp = await http.Client().send(req);
+                          req.headers['User-Agent'] = 'EletroHeinzen-App';
+                          final streamedResp = await client.send(req).timeout(const Duration(seconds: 30));
+
+                          if (streamedResp.statusCode != 200) {
+                            throw Exception('Servidor retornou HTTP ${streamedResp.statusCode}');
+                          }
+
                           final total = streamedResp.contentLength ?? 0;
                           int recebidos = 0;
                           final List<int> bytesList = [];
@@ -168,17 +254,30 @@ class ServicoAtualizadorApp {
                             bytesList.addAll(chunk);
                             recebidos += chunk.length;
                             if (total > 0) {
-                              final pct = ((recebidos / total) * 100).toInt();
-                              setD(() {
-                                progresso = pct;
-                                statusTexto = 'Baixando APK ($pct%)...';
-                              });
+                              final pct = ((recebidos / total) * 100).clamp(0, 100).toInt();
+                              if (pct != progresso) {
+                                setD(() {
+                                  progresso = pct;
+                                  statusTexto = 'Baixando APK ($pct%)...';
+                                });
+                              }
                             }
                           }
 
-                          await file.writeAsBytes(bytesList);
-                          setD(() => statusTexto = 'Abrindo instalador oficial...');
+                          if (total > 0 && recebidos != total) {
+                            throw Exception('Download incompleto ($recebidos de $total bytes). Tente novamente.');
+                          }
+                          if (bytesList.length < 1024 * 1024) {
+                            throw Exception('Arquivo APK inválido ou corrompido (${bytesList.length} bytes).');
+                          }
 
+                          setD(() => statusTexto = 'Salvando instalador validado...');
+                          final dir = await getTemporaryDirectory();
+                          final caminhoApk = '${dir.path}/eletro_heinzen_v${info.versaoRemota}.apk';
+                          final file = File(caminhoApk);
+                          await file.writeAsBytes(bytesList);
+
+                          setD(() => statusTexto = 'Abrindo instalador oficial do Android...');
                           final resultado = await OpenFilex.open(
                             caminhoApk,
                             type: 'application/vnd.android.package-archive',
@@ -190,15 +289,22 @@ class ServicoAtualizadorApp {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 backgroundColor: Colors.amber,
-                                content: Text('APK salvo em: $caminhoApk (${resultado.message})'),
+                                duration: const Duration(seconds: 7),
+                                content: Text(
+                                  'Permita "Instalar apps desconhecidos" para o Eletro Heinzen nas Configurações do Android. (${resultado.message})',
+                                ),
                               ),
                             );
                           }
                         } catch (e) {
-                          setD(() {
-                            baixando = false;
-                            statusTexto = 'Erro ao baixar: $e';
-                          });
+                          if (ctx.mounted) {
+                            setD(() {
+                              baixando = false;
+                              statusTexto = 'Falha ao baixar atualização: $e';
+                            });
+                          }
+                        } finally {
+                          client.close();
                         }
                       },
               ),

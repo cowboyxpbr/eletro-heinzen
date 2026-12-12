@@ -14,6 +14,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'app_base.dart';
+import 'widgets/equipamentos_os_widget.dart';
 import 'models/os_model.dart';
 
 // ============================================================================
@@ -1588,6 +1589,19 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
           }
         }
       }
+      if (_itens.isEmpty && _equipamentos.any((eq) => eq.itens.isNotEmpty)) {
+        for (final eq in _equipamentos) {
+          for (final it in eq.itens) {
+            _itens.add(ItemServico(
+              descricao: it.descricao,
+              quantidade: it.quantidade,
+              valorUnitario: it.valorUnitario,
+              equipamentoId: eq.id,
+              equipamentoNome: eq.tituloResumo,
+            ));
+          }
+        }
+      }
     }
   }
 
@@ -1768,9 +1782,27 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     }
     final numOSOficial = _numeroOSOrigem!.trim();
 
+    for (final eq in _equipamentos) {
+      eq.itens = _itens
+          .where((it) =>
+              (it.equipamentoId.trim().isNotEmpty && it.equipamentoId.trim() == eq.id.trim()) ||
+              (it.equipamentoId.trim().isEmpty &&
+                  it.equipamentoNome.trim().isNotEmpty &&
+                  it.equipamentoNome.trim().toLowerCase() == eq.tituloResumo.trim().toLowerCase()))
+          .map((it) => ItemServico(
+                descricao: it.descricao,
+                quantidade: it.quantidade,
+                valorUnitario: it.valorUnitario,
+                equipamentoId: eq.id,
+                equipamentoNome: eq.tituloResumo,
+              ))
+          .toList();
+    }
+
     final descricaoItens = _itens.map((e) {
       final qStr = (e.quantidade % 1 == 0) ? e.quantidade.toInt().toString() : e.quantidade.toString();
-      return "$qStr" + "x ${e.descricao} (R\$ ${e.valorUnitario.toStringAsFixed(2)})";
+      final prefEq = e.equipamentoNome.trim().isNotEmpty ? "[${e.equipamentoNome.trim()}] " : "";
+      return "$prefEq${qStr}x ${e.descricao} (R\$ ${e.valorUnitario.toStringAsFixed(2)})";
     }).join(' | ');
 
     final statusAnterior = (widget.orcamentoParaEditar?['status'] ?? 'Pendente').toString();
@@ -1791,7 +1823,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
       'cliente_endereco': _clienteAtual!.enderecoCompleto,
       'titulo_destaque': tituloDestaqueFinal,
       'descricao_itens': descricaoItens,
-      'itens_lista': _itens.map((e) => {'descricao': e.descricao, 'quantidade': e.quantidade, 'valor_unitario': e.valorUnitario}).toList(),
+      'itens_lista': _itens.map((e) => e.toMap()).toList(),
       'laudo_descritivo': _laudoCampoCtrl.text.trim(),
       'obs': _obsCtrl.text.trim(),
       'valor_total': _totalGeral,
@@ -1802,7 +1834,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
       'numero_os_origem': numOSOficial,
     };
 
-    await ServicoOrcamentosSalvos.salvarOuAtualizar(orc);
+        await ServicoOrcamentosSalvos.salvarOuAtualizar(orc);
     _idOrcamentoEditando = orc['id']?.toString();
     _idOSOrigem = orc['id_os_origem'];
 
@@ -2061,6 +2093,34 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                                       }
                                     }
 
+                                    final List<ItemServico> itensCarregadosOS = [];
+                                    final Set<String> chavesDuplicidade = {};
+                                    for (final eq in novosEquips) {
+                                      for (final it in eq.itens) {
+                                        final descLimpa = it.descricao.trim();
+                                        if (descLimpa.isEmpty) continue;
+                                        final chave = '${eq.id.trim().toLowerCase()}|${descLimpa.toLowerCase()}|${it.quantidade}';
+                                        if (chavesDuplicidade.add(chave)) {
+                                          itensCarregadosOS.add(ItemServico(
+                                            descricao: descLimpa,
+                                            quantidade: it.quantidade > 0 ? it.quantidade : 1.0,
+                                            valorUnitario: it.valorUnitario,
+                                            equipamentoId: eq.id,
+                                            equipamentoNome: eq.tituloResumo,
+                                          ));
+                                        }
+                                      }
+                                    }
+                                    if (sec.itensPecas.isNotEmpty) {
+                                      for (final pTxt in sec.itensPecas) {
+                                        for (final itLeg in _converterDescricaoEmItens(pTxt, 0)) {
+                                          final dLow = itLeg.descricao.trim().toLowerCase();
+                                          if (dLow.isNotEmpty && !itensCarregadosOS.any((x) => x.descricao.trim().toLowerCase() == dLow)) {
+                                            itensCarregadosOS.add(itLeg);
+                                          }
+                                        }
+                                      }
+                                    }
                                     setState(() {
                                       _idOSOrigem = s['id'];
                                       _numeroOSOrigem = numOS;
@@ -2074,14 +2134,13 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                                       _laudoCampoCtrl.text = laudo;
                                       _equipamentos.clear();
                                       _equipamentos.addAll(novosEquips);
-                                      if (_itens.isEmpty && sec.itensPecas.isNotEmpty) {
-                                        for (final pTxt in sec.itensPecas) {
-                                          _itens.addAll(_converterDescricaoEmItens(pTxt, 0));
-                                        }
+                                      if (itensCarregadosOS.isNotEmpty) {
+                                        _itens.clear();
+                                        _itens.addAll(itensCarregadosOS);
                                       }
                                     });
 
-                                    if (ctx.mounted) Navigator.pop(ctx);
+                                                                        if (ctx.mounted) Navigator.pop(ctx);
                                     if (mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
@@ -2316,65 +2375,97 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     );
   }
 
-  void _abrirPopupItem([int? indexEdit]) {
+  void _abrirPopupItem([int? indexEdit, String? equipamentoIdInicial]) {
     final bool isEd = indexEdit != null;
     final dCtrl = TextEditingController(text: isEd ? _itens[indexEdit].descricao : '');
     final qCtrl = TextEditingController(text: isEd ? (_itens[indexEdit].quantidade % 1 == 0 ? _itens[indexEdit].quantidade.toInt().toString() : _itens[indexEdit].quantidade.toString()) : '1');
-    final vCtrl = TextEditingController(text: isEd ? _itens[indexEdit].valorUnitario.toStringAsFixed(2) : '');
+    final vCtrl = TextEditingController(text: isEd && _itens[indexEdit].valorUnitario > 0 ? _itens[indexEdit].valorUnitario.toStringAsFixed(2) : '');
+    String eqIdSel = isEd ? _itens[indexEdit].equipamentoId.trim() : (equipamentoIdInicial ?? '').trim();
+    if (eqIdSel.isNotEmpty && !_equipamentos.any((e) => e.id.trim() == eqIdSel)) eqIdSel = '';
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: corCardFundo,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corCianoEletrico)),
-        title: Text(isEd ? '✏️ Editar Item' : '➕ Adicionar Item / Peça', style: const TextStyle(color: corCianoEletrico, fontSize: 15)),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: dCtrl,
-                minLines: 3,
-                maxLines: 5,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: 'Descrição Completa / Peça / Serviço', alignLabelWithHint: true),
-              ),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(child: TextField(controller: qCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Qtd', isDense: true))),
-                const SizedBox(width: 8),
-                Expanded(child: TextField(controller: vCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Valor Unit.', isDense: true))),
-              ]),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: corCianoEletrico)),
+          title: Text(isEd ? '✏️ Editar Item' : '➕ Adicionar Item / Peça', style: const TextStyle(color: corCianoEletrico, fontSize: 15)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_equipamentos.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    value: eqIdSel,
+                    dropdownColor: corCardFundo,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Vincular ao Equipamento', isDense: true),
+                    items: [
+                      const DropdownMenuItem<String>(value: '', child: Text('Geral / Sem equipamento específico', style: TextStyle(fontSize: 12, color: Colors.grey))),
+                      ..._equipamentos.asMap().entries.map((entry) => DropdownMenuItem<String>(
+                            value: entry.value.id.trim(),
+                            child: Text('${entry.key + 1}. ${entry.value.tituloResumo}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                          )),
+                    ],
+                    onChanged: (v) => setD(() => eqIdSel = (v ?? '').trim()),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                TextField(
+                  controller: dCtrl,
+                  minLines: 3,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Descrição Completa / Peça / Serviço', alignLabelWithHint: true),
+                ),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: TextField(controller: qCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Qtd', isDense: true))),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextField(controller: vCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Valor Unit.', isDense: true))),
+                ]),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
+              child: const Text('Salvar'),
+              onPressed: () {
+                if (dCtrl.text.trim().isEmpty) return;
+                final q = double.tryParse(qCtrl.text.replaceAll(',', '.')) ?? 1;
+                final v = double.tryParse(vCtrl.text.replaceAll(',', '.')) ?? 0;
+                final eqMatches = eqIdSel.isNotEmpty ? _equipamentos.where((e) => e.id.trim() == eqIdSel).toList() : <EquipamentoRelatorio>[];
+                final EquipamentoRelatorio? eqMatch = eqMatches.isNotEmpty ? eqMatches.first : null;
+                final eqNomeFinal = eqMatch?.tituloResumo ?? '';
+                setState(() {
+                  if (isEd) {
+                    _itens[indexEdit].descricao = dCtrl.text.trim();
+                    _itens[indexEdit].quantidade = q > 0 ? q : 1;
+                    _itens[indexEdit].valorUnitario = v;
+                    _itens[indexEdit].equipamentoId = eqMatch?.id ?? '';
+                    _itens[indexEdit].equipamentoNome = eqNomeFinal;
+                  } else {
+                    _itens.add(ItemServico(
+                      descricao: dCtrl.text.trim(),
+                      quantidade: q > 0 ? q : 1,
+                      valorUnitario: v,
+                      equipamentoId: eqMatch?.id ?? '',
+                      equipamentoNome: eqNomeFinal,
+                    ));
+                  }
+                });
+                Navigator.pop(ctx);
+              },
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
-            child: const Text('Salvar'),
-            onPressed: () {
-              if (dCtrl.text.trim().isEmpty) return;
-              final q = double.tryParse(qCtrl.text.replaceAll(',', '.')) ?? 1;
-              final v = double.tryParse(vCtrl.text.replaceAll(',', '.')) ?? 0;
-              setState(() {
-                if (isEd) {
-                  _itens[indexEdit].descricao = dCtrl.text.trim();
-                  _itens[indexEdit].quantidade = q;
-                  _itens[indexEdit].valorUnitario = v;
-                } else {
-                  _itens.add(ItemServico(descricao: dCtrl.text.trim(), quantidade: q, valorUnitario: v));
-                }
-              });
-              Navigator.pop(ctx);
-            },
-          ),
-        ],
       ),
     );
   }
 
-  void _buscarClientes() async {
+    void _buscarClientes() async {
     final lista = await ServicoClientes.carregarClientes();
     if (!mounted) return;
     showModalBottomSheet(
@@ -2632,15 +2723,13 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                       children: [
                         const Text('Equipamentos Avaliados:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corCianoEletrico)),
                         ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: corCianoEletrico,
-                            foregroundColor: Colors.black,
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          ),
+                          style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
                           icon: const Icon(Icons.add, size: 14),
                           label: const Text('+ Equipamento', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
-                          onPressed: () => _modalEquipamentoDialog(),
+                          onPressed: () async {
+                            final novo = await abrirModalEquipamentoOS(context);
+                            if (novo != null) setState(() => _equipamentos.add(novo));
+                          },
                         ),
                       ],
                     ),
@@ -2649,27 +2738,83 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(color: corCardFundo, borderRadius: BorderRadius.circular(8)),
-                        child: const Center(
-                          child: Text('Nenhum equipamento vinculado (opcional).', style: TextStyle(color: Colors.grey, fontSize: 11)),
-                        ),
+                        child: const Center(child: Text('Nenhum equipamento vinculado (opcional).', style: TextStyle(color: Colors.grey, fontSize: 11))),
                       )
                     else
                       ..._equipamentos.asMap().entries.map((entry) {
                         final i = entry.key;
                         final eq = entry.value;
+                        final itensDoEq = _itens.where((it) =>
+                            (it.equipamentoId.trim().isNotEmpty && it.equipamentoId.trim() == eq.id.trim()) ||
+                            (it.equipamentoId.trim().isEmpty && it.equipamentoNome.trim().isNotEmpty && it.equipamentoNome.trim().toLowerCase() == eq.tituloResumo.trim().toLowerCase())).toList();
+                        final subEq = itensDoEq.fold(0.0, (acc, x) => acc + x.subtotal);
                         return Card(
                           margin: const EdgeInsets.only(bottom: 6),
                           color: const Color(0xFF142030),
-                          child: ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.settings, color: corCianoEletrico, size: 18),
-                            title: Text(eq.tipo, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: corTextoClaro)),
-                            subtitle: Text("${eq.marca} • ${eq.modelo} • ${eq.potencia} • ${eq.tensao}", style: const TextStyle(color: corCianoSuave, fontSize: 10.5)),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.edit, size: 15, color: corCianoSuave), onPressed: () => _modalEquipamentoDialog(i)),
-                                IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.delete, size: 15, color: Colors.redAccent), onPressed: () => setState(() => _equipamentos.removeAt(i))),
+                                Row(
+                                  children: [
+                                    const Icon(Icons.settings, color: corCianoEletrico, size: 18),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text('${i + 1}. ${eq.tituloResumo}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: corTextoClaro)),
+                                          if (eq.fichaTecnicaResumo.isNotEmpty)
+                                            Text(eq.fichaTecnicaResumo, style: const TextStyle(color: corCianoSuave, fontSize: 10.5)),
+                                        ],
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () => _abrirPopupItem(null, eq.id),
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                        decoration: BoxDecoration(color: Colors.amberAccent.withOpacity(0.18), borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.amberAccent, width: 0.8)),
+                                        child: const Text('+ Item', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.edit, size: 15, color: corCianoSuave),
+                                      onPressed: () async {
+                                        final ed = await abrirModalEquipamentoOS(context, equipamentoEdit: eq);
+                                        if (ed != null) {
+                                          setState(() {
+                                            _equipamentos[i] = ed;
+                                            for (final it in _itens) {
+                                              if (it.equipamentoId.trim() == ed.id.trim()) it.equipamentoNome = ed.tituloResumo;
+                                            }
+                                          });
+                                        }
+                                      },
+                                    ),
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.delete, size: 15, color: Colors.redAccent),
+                                      onPressed: () => setState(() {
+                                        final idRem = eq.id.trim();
+                                        _equipamentos.removeAt(i);
+                                        for (final it in _itens) {
+                                          if (it.equipamentoId.trim() == idRem) {
+                                            it.equipamentoId = '';
+                                            it.equipamentoNome = '';
+                                          }
+                                        }
+                                      }),
+                                    ),
+                                  ],
+                                ),
+                                if (itensDoEq.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4, left: 26),
+                                    child: Text('${itensDoEq.length} item(ns) vinculado(s)${subEq > 0 ? " • Subtotal: ${moeda.format(subEq)}" : ""}', style: const TextStyle(color: Colors.amberAccent, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                  ),
                               ],
                             ),
                           ),
@@ -2680,11 +2825,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                       controller: _laudoCampoCtrl,
                       minLines: 2,
                       maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Parecer Técnico / Laudo Descritivo',
-                        hintText: 'Descreva a análise técnica e o diagnóstico...',
-                        alignLabelWithHint: true,
-                      ),
+                      decoration: const InputDecoration(labelText: 'Parecer Técnico / Laudo Descritivo', hintText: 'Descreva a análise técnica e o diagnóstico...', alignLabelWithHint: true),
                     ),
                   ],
                   const SizedBox(height: 12),
@@ -2693,12 +2834,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                     children: [
                       const Text('Peças & Serviços:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: corCianoEletrico)),
                       ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: corCianoEletrico,
-                          foregroundColor: Colors.black,
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        ),
+                        style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black, visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4)),
                         icon: const Icon(Icons.add, size: 14),
                         label: const Text('Adicionar Item', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                         onPressed: () => _abrirPopupItem(),
@@ -2710,9 +2846,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(color: corCardFundo, borderRadius: BorderRadius.circular(8)),
-                      child: const Center(
-                        child: Text('Nenhum item adicionado ainda.\nToque em "+ Adicionar Item" para lançar peças ou mão de obra.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 11)),
-                      ),
+                      child: const Center(child: Text('Nenhum item adicionado ainda.\nToque em "+ Adicionar Item" para lançar peças ou mão de obra.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 11))),
                     )
                   else
                     ..._itens.asMap().entries.map((entry) {
@@ -2722,11 +2856,20 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                         margin: const EdgeInsets.only(bottom: 6),
                         child: ListTile(
                           dense: true,
-                          title: Text(it.descricao, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: corTextoClaro)),
-                          subtitle: Text(
-                            "${it.quantidade % 1 == 0 ? it.quantidade.toInt() : it.quantidade}x • Unit: R\$ ${it.valorUnitario.toStringAsFixed(2)} • Subtotal: R\$ ${it.subtotal.toStringAsFixed(2)}",
-                            style: const TextStyle(color: corCianoSuave, fontSize: 11),
+                          title: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (it.equipamentoNome.trim().isNotEmpty)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 3),
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                  decoration: BoxDecoration(color: corCianoEletrico.withOpacity(0.15), borderRadius: BorderRadius.circular(4), border: Border.all(color: corCianoEletrico.withOpacity(0.45), width: 0.7)),
+                                  child: Text('⚙️ ${it.equipamentoNome}', style: const TextStyle(fontSize: 9.8, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                                ),
+                              Text(it.descricao, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: corTextoClaro)),
+                            ],
                           ),
+                          subtitle: Text("${it.quantidade % 1 == 0 ? it.quantidade.toInt() : it.quantidade}x • Unit: R\$ ${it.valorUnitario.toStringAsFixed(2)} • Subtotal: R\$ ${it.subtotal.toStringAsFixed(2)}", style: const TextStyle(color: corCianoSuave, fontSize: 11)),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -2737,7 +2880,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                         ),
                       );
                     }),
-                  const SizedBox(height: 10),
+                                    const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(

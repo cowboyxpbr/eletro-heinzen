@@ -18,6 +18,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'app_base.dart';
 import 'models/os_model.dart';
+import 'models/agenda_os_model.dart';
+import 'services/servico_agenda_notificacoes.dart';
 import 'modulo_documentos.dart';
 import 'servico_licenca_bugs.dart';
 
@@ -34,6 +36,13 @@ class ParcelaCobranca {
   String linhaDigitavel;
   String qrCodePix;
   String nossoNumero;
+  String origemBoleto; // API_SICREDI | MANUAL_LEGADO | A_VISTA
+  String seuNumero;
+  String situacaoBancaria;
+  String ultimaConsultaApi;
+  String erroUltimaConsulta;
+  List<String> alertasEmitidos;
+  List<String> historicoEventos;
 
   ParcelaCobranca({
     required this.numero,
@@ -45,7 +54,42 @@ class ParcelaCobranca {
     this.linhaDigitavel = '',
     this.qrCodePix = '',
     this.nossoNumero = '',
-  });
+    this.origemBoleto = '',
+    this.seuNumero = '',
+    this.situacaoBancaria = '',
+    this.ultimaConsultaApi = '',
+    this.erroUltimaConsulta = '',
+    List<String>? alertasEmitidos,
+    List<String>? historicoEventos,
+  })  : alertasEmitidos = alertasEmitidos != null ? List<String>.from(alertasEmitidos) : <String>[],
+        historicoEventos = historicoEventos != null ? List<String>.from(historicoEventos) : <String>[];
+
+  /// Classificacao individual boleto por boleto usando registros e identificadores (sem depender de data)
+  bool get ehBoletoApi =>
+      origemBoleto == 'API_SICREDI' ||
+      nossoNumero.trim().isNotEmpty ||
+      linhaDigitavel.trim().isNotEmpty;
+
+  bool get ehAVista => origemBoleto == 'A_VISTA';
+
+  bool get ehBoletoManualLegado => !ehBoletoApi && !ehAVista;
+
+  String get rotuloOrigem => ehBoletoApi ? 'API Sicredi' : (ehAVista ? 'À Vista' : 'Manual Legado');
+
+  String get identificadorExibicao => nossoNumero.trim().isNotEmpty
+      ? 'Boleto NN ${nossoNumero.trim()}'
+      : (seuNumero.trim().isNotEmpty ? 'Boleto ${seuNumero.trim()}' : 'Parcela $numero');
+
+  void registrarEvento(String descricao) {
+    final ts = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
+    final linha = '[$ts] $descricao';
+    if (historicoEventos.isEmpty || historicoEventos.last != linha) {
+      historicoEventos.add(linha);
+      if (historicoEventos.length > 30) {
+        historicoEventos.removeRange(0, historicoEventos.length - 30);
+      }
+    }
+  }
 
   Map<String, dynamic> toMap() => {
         'numero': numero,
@@ -57,21 +101,44 @@ class ParcelaCobranca {
         'linha_digitavel': linhaDigitavel,
         'qr_code_pix': qrCodePix,
         'nosso_numero': nossoNumero,
+        'origem_boleto': ehBoletoApi ? 'API_SICREDI' : (ehAVista ? 'A_VISTA' : 'MANUAL_LEGADO'),
+        if (seuNumero.trim().isNotEmpty) 'seu_numero': seuNumero.trim(),
+        if (situacaoBancaria.trim().isNotEmpty) 'situacao_bancaria': situacaoBancaria.trim(),
+        if (ultimaConsultaApi.trim().isNotEmpty) 'ultima_consulta_api': ultimaConsultaApi.trim(),
+        if (erroUltimaConsulta.trim().isNotEmpty) 'erro_ultima_consulta': erroUltimaConsulta.trim(),
+        if (alertasEmitidos.isNotEmpty) 'alertas_emitidos': alertasEmitidos,
+        if (historicoEventos.isNotEmpty) 'historico_eventos': historicoEventos,
       };
 
-  factory ParcelaCobranca.fromMap(Map<String, dynamic> m) => ParcelaCobranca(
-        numero: (m['numero'] is num) ? (m['numero'] as num).toInt() : 1,
-        valor: (m['valor'] is num) ? (m['valor'] as num).toDouble() : 0.0,
-        vencimento: (m['vencimento'] ?? '').toString(),
-        paga: m['paga'] == true,
-        dataBaixa: (m['data_baixa'] ?? '').toString(),
-        obsBaixa: (m['obs_baixa'] ?? '').toString(),
-        linhaDigitavel: (m['linha_digitavel'] ?? '').toString(),
-        qrCodePix: (m['qr_code_pix'] ?? '').toString(),
-        nossoNumero: (m['nosso_numero'] ?? '').toString(),
-      );
+  factory ParcelaCobranca.fromMap(Map<String, dynamic> m) {
+    final nn = (m['nosso_numero'] ?? '').toString().trim();
+    final ld = (m['linha_digitavel'] ?? '').toString().trim();
+    String orig = (m['origem_boleto'] ?? '').toString().trim();
+    if (orig.isEmpty) {
+      orig = (nn.isNotEmpty || ld.isNotEmpty) ? 'API_SICREDI' : 'MANUAL_LEGADO';
+    }
+    final rawAl = m['alertas_emitidos'];
+    final rawHist = m['historico_eventos'];
+    return ParcelaCobranca(
+      numero: (m['numero'] is num) ? (m['numero'] as num).toInt() : 1,
+      valor: (m['valor'] is num) ? (m['valor'] as num).toDouble() : 0.0,
+      vencimento: (m['vencimento'] ?? '').toString(),
+      paga: m['paga'] == true,
+      dataBaixa: (m['data_baixa'] ?? '').toString(),
+      obsBaixa: (m['obs_baixa'] ?? '').toString(),
+      linhaDigitavel: ld,
+      qrCodePix: (m['qr_code_pix'] ?? '').toString(),
+      nossoNumero: nn,
+      origemBoleto: orig,
+      seuNumero: (m['seu_numero'] ?? '').toString(),
+      situacaoBancaria: (m['situacao_bancaria'] ?? '').toString(),
+      ultimaConsultaApi: (m['ultima_consulta_api'] ?? '').toString(),
+      erroUltimaConsulta: (m['erro_ultima_consulta'] ?? '').toString(),
+      alertasEmitidos: rawAl is List ? rawAl.map((e) => e.toString()).toList() : <String>[],
+      historicoEventos: rawHist is List ? rawHist.map((e) => e.toString()).toList() : <String>[],
+    );
+  }
 }
-
 class PlanoCobranca {
   String tipoDoc; // Recibo | Nota Fiscal
   String numeroNota;
@@ -180,6 +247,17 @@ class CobrancaHelper {
   }
 
   static bool isVencidaD1(ParcelaCobranca p) => !p.paga && diasAtraso(p) >= 1;
+
+  static int diasParaVencimento(ParcelaCobranca p) {
+    if (p.paga) return 9999;
+    return -diasAtraso(p);
+  }
+
+  static bool isProximaVencimento(ParcelaCobranca p, {int janelaDias = 3}) {
+    if (p.paga) return false;
+    final d = diasParaVencimento(p);
+    return d >= 0 && d <= janelaDias;
+  }
 
   static List<ParcelaCobranca> gerarParcelas({
     required double valorAParcelar,
@@ -514,6 +592,28 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       } catch (_) {}
     }
 
+    // Busca ao vivo do cliente no Supabase ANTES de preencher os campos de E-mail e WhatsApp
+    final bool faltaEmailCad = cliCad == null || (cliCad.email.trim().isEmpty && cliCad.administradoraEmail.trim().isEmpty);
+    final bool faltaZapCad = cliCad == null || (cliCad.telefone.trim().isEmpty && cliCad.zeladorWhatsapp.trim().isEmpty && cliCad.administradoraWhatsapp.trim().isEmpty);
+    if (faltaEmailCad || faltaZapCad) {
+      try {
+        final docB = (cliCad?.documento ?? servico['cpf_cnpj'] ?? plano?.cpfCnpj ?? '').toString().trim();
+        dynamic cliDb;
+        if (docB.isNotEmpty) {
+          cliDb = await supabase.from('clientes').select().eq('cpf_cnpj', docB).maybeSingle().timeout(const Duration(seconds: 4));
+        }
+        if (cliDb == null && cliNome.isNotEmpty) {
+          cliDb = await supabase.from('clientes').select().ilike('nome', cliNome.trim()).limit(1).maybeSingle().timeout(const Duration(seconds: 4));
+        }
+        if (cliDb == null && cliNome.isNotEmpty) {
+          cliDb = await supabase.from('clientes').select().ilike('nome', '%${cliNome.trim().split(' ').last}%').limit(1).maybeSingle().timeout(const Duration(seconds: 4));
+        }
+        if (cliDb is Map) {
+          cliCad = DadosCliente.fromMap(Map<String, dynamic>.from(cliDb));
+        }
+      } catch (_) {}
+    }
+
     final String emailAdm = (cliCad?.administradoraEmail ?? '').trim();
     final String emailCli = (cliCad?.email ?? '').trim().isNotEmpty
         ? cliCad!.email.trim()
@@ -607,24 +707,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       } catch (_) {}
     }
 
-    // Garante busca ao vivo do cliente no Supabase se ainda faltarem contatos (mantém Mobile 100% atualizado com Web)
-    if (cliCad == null || (cliCad.email.isEmpty && cliCad.administradoraEmail.isEmpty && cliCad.telefone.isEmpty && cliCad.zeladorWhatsapp.isEmpty && cliCad.administradoraWhatsapp.isEmpty)) {
-      try {
-        final docB = (servico['cpf_cnpj'] ?? plano?.cpfCnpj ?? '').toString().trim();
-        dynamic cliDb;
-        if (docB.isNotEmpty) {
-          cliDb = await supabase.from('clientes').select().eq('cpf_cnpj', docB).maybeSingle().timeout(const Duration(seconds: 4));
-        }
-        if (cliDb == null && cliNome.isNotEmpty) {
-          cliDb = await supabase.from('clientes').select().ilike('nome', '%${cliNome.split(' ').last}%').limit(1).maybeSingle().timeout(const Duration(seconds: 4));
-        }
-        if (cliDb is Map) {
-          cliCad = DadosCliente.fromMap(Map<String, dynamic>.from(cliDb));
-        }
-      } catch (_) {}
-    }
-
-    final List<ParcelaCobranca> todasParcelas = List<ParcelaCobranca>.from(parcelasOverride ?? plano?.parcelas ?? []);
+        final List<ParcelaCobranca> todasParcelas = List<ParcelaCobranca>.from(parcelasOverride ?? plano?.parcelas ?? []);
 
     // Auto-recuperacao de boleto ja emitido no Sicredi caso o banco local/nuvem tenha perdido a linha digitavel
     if (todasParcelas.every((p) => p.linhaDigitavel.trim().isEmpty) && cfgAtual.temSicredi) {
@@ -711,35 +794,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     final nomeArqPdf = 'DANFSE_NF_${nfSufixo}_${nomeBase}$osLimpa.pdf';
     final nomeArqXml = 'XML_NF_${nfSufixo}_${nomeBase}$osLimpa.xml';
 
-    final baseOrigin = kIsWeb ? Uri.base.origin : 'https://eletro-heinzen.vercel.app';
-    String linkPublicoPdf = '';
-    String linkPublicoXml = '';
-
-    final matchIdNota = RegExp(r'/invoices/([a-zA-Z0-9_-]+)').firstMatch('$pdfUrlAtivo $xmlUrlAtivo');
-    final String idNotaResolved = idNotaAtivo.isNotEmpty ? idNotaAtivo : (matchIdNota?.group(1) ?? (numEhUuid ? nfNumLimpo : ''));
-
-    if (idNotaResolved.isNotEmpty && cfgAtual.apiFiscalToken.trim().isNotEmpty) {
-      final keyB64 = base64Url.encode(utf8.encode(cfgAtual.apiFiscalToken.trim()));
-      linkPublicoPdf = '$baseOrigin/api/notaas?dl=pdf&id=$idNotaResolved&k=$keyB64';
-      linkPublicoXml = '$baseOrigin/api/notaas?dl=xml&id=$idNotaResolved&k=$keyB64';
-    } else if (pdfUrlAtivo.isNotEmpty) {
-      linkPublicoPdf = pdfUrlAtivo;
-      linkPublicoXml = xmlUrlAtivo;
-    }
-
-    String gerarLinkPdfBoleto(String linhaDig) {
-      if (linhaDig.trim().isEmpty || !cfgAtual.temSicredi) return '';
-      final sMap = {
-        'amb': cfgAtual.ambiente,
-        'ben': cfgAtual.sicrediBeneficiario.trim(),
-        'coop': cfgAtual.sicrediCooperativa.trim(),
-        'cod': cfgAtual.sicrediCodigoAcesso.trim(),
-        'key': cfgAtual.sicrediApiKey.trim(),
-      };
-      final sB64 = base64Url.encode(utf8.encode(jsonEncode(sMap)));
-      return '$baseOrigin/api/notaas?dl=boleto&ld=${Uri.encodeQueryComponent(linhaDig.trim())}&s=$sB64';
-    }
-
     // Assunto padronizado sem UUIDs longos
     String montarAssuntoEmail() {
       final refTxt = numOS.isNotEmpty ? ' (Ref. O.S. #$numOS)' : '';
@@ -752,50 +806,45 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       }
     }
 
-    // Corpo limpo e objetivo com links oficiais
+    // Corpo limpo e objetivo SEM links (documentos enviados exclusivamente como anexos PDF)
     String montarCorpoEmail() {
-      final sb = StringBuffer('Prezados,\n\nSegue(m) o(s) documento(s) oficial(is) referente(s) aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. O.S. #$numOS)' : ''}:');
+      final sb = StringBuffer('Prezados,\n\nSegue(m) em anexo o(s) documento(s) oficial(is) referente(s) aos serviços prestados pela Eletro Heinzen para $cliNome${numOS.isNotEmpty ? ' (Ref. O.S. #$numOS)' : ''}:');
       if (incluirNF) {
         final rotuloNota = (!numEhUuid && nfNumLimpo.isNotEmpty) ? 'Nº $nfNumLimpo' : 'Oficial Autorizada';
-        sb.write('\n\n📄 NOTA FISCAL DE SERVIÇO (NFS-e $rotuloNota):');
-        if (linkPublicoPdf.isNotEmpty) sb.write('\n📥 Abrir / Baixar DANFSe (PDF): $linkPublicoPdf');
-        if (linkPublicoXml.isNotEmpty) sb.write('\n📥 Baixar XML Oficial: $linkPublicoXml');
+        sb.write('\n\n- Nota Fiscal de Serviço (NFS-e $rotuloNota) em anexo (PDF/XML).');
       }
       if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
         final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
-        sb.write('\n\n🏦 BOLETO(S) BANCÁRIO(S) EM PDF:');
+        sb.write('\n\n- Boleto(s) Bancário(s) em PDF anexado(s):');
         for (final p in parcelasComBoleto) {
           final vStr = p.valor.toStringAsFixed(2).replaceAll('.', ',');
-          final linkBolPdf = gerarLinkPdfBoleto(p.linhaDigitavel);
-          sb.write('\n- Parcela ${p.numero}/$totP | Vencimento: ${p.vencimento} | Valor: R\$ $vStr');
-          if (linkBolPdf.isNotEmpty) sb.write('\n  📥 Abrir / Baixar Boleto em PDF: $linkBolPdf');
+          sb.write('\n  • Parcela ${p.numero}/$totP | Vencimento: ${p.vencimento} | Valor: R\$ $vStr');
         }
       }
-      sb.write('\n\nAtenciosamente,\nEletro Heinzen');
+      sb.write('\n\nQualquer dúvida, permanecemos à disposição.\n\nAtenciosamente,\nEletro Heinzen');
       return sb.toString();
     }
 
+    // Mensagem limpa para WhatsApp SEM links (documentos enviados como arquivos PDF reais)
     String montarTextoWhats({String? nomeDest}) {
       final saudacao = nomeDest != null && nomeDest.isNotEmpty ? 'Olá, $nomeDest! ' : 'Olá! ';
-      final sb = StringBuffer('${saudacao}Segue o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' ($numOS)' : ''}:');
+      final sb = StringBuffer('${saudacao}Segue em anexo o faturamento da *Eletro Heinzen* referente a *$cliNome*${numOS.isNotEmpty ? ' (O.S. #$numOS)' : ''}:');
       if (incluirNF) {
         final rotuloNota = (!numEhUuid && nfNumLimpo.isNotEmpty) ? 'Nº $nfNumLimpo' : 'Oficial';
-        sb.write('\n\n\u{1F4C4} *Nota Fiscal NFS-e $rotuloNota*');
-        if (linkPublicoPdf.isNotEmpty) sb.write('\n\u{1F4E5} Abrir / Baixar PDF da Nota: $linkPublicoPdf');
+        sb.write('\n\n📄 *Nota Fiscal NFS-e $rotuloNota* (PDF em anexo)');
       }
       if (incluirBoleto && parcelasComBoleto.isNotEmpty) {
         final totP = todasParcelas.isNotEmpty ? todasParcelas.length : parcelasComBoleto.length;
         for (final p in parcelasComBoleto) {
           final vStr = p.valor.toStringAsFixed(2).replaceAll('.', ',');
-          final linkBolPdf = gerarLinkPdfBoleto(p.linhaDigitavel);
-          sb.write('\n\n\u{1F3E6} *Boleto ${p.numero}/$totP* • Vencimento: ${p.vencimento} • Valor: R\$ $vStr');
-          if (linkBolPdf.isNotEmpty) sb.write('\n\u{1F4E5} Abrir / Baixar Boleto em PDF: $linkBolPdf');
+          sb.write('\n🏦 *Boleto ${p.numero}/$totP* • Vencimento: ${p.vencimento} • Valor: R\$ $vStr (PDF em anexo)');
         }
       }
+      sb.write('\n\nQualquer dúvida estamos à disposição!');
       return sb.toString();
     }
 
-    Future<List<Map<String, dynamic>>> baixarArquivosSelecionadosNoAparelho() async {
+        Future<List<Map<String, dynamic>>> baixarArquivosSelecionadosNoAparelho() async {
       final List<Map<String, dynamic>> selecionados = [];
       if (incluirNF) {
         final b = await obterPdf();
@@ -1034,7 +1083,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlueAccent, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 9)),
                             icon: const Icon(Icons.email_rounded, size: 16),
-                            label: const Text('✉️ Baixar PDF e Carregar no Gmail', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                            label: const Text('✉️ Enviar PDF(s) por E-mail', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
                             onPressed: carregandoArq
                                 ? null
                                 : () async {
@@ -1042,226 +1091,76 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                       ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
                                       return;
                                     }
+
+                                    // Validacao obrigatoria do(s) destinatario(s) antes de iniciar o envio
+                                    final rawDest = emailCtrl.text.trim();
+                                    final listaEmails = rawDest
+                                        .split(RegExp(r'[,;\s]+'))
+                                        .map((e) => e.trim())
+                                        .where((e) => e.isNotEmpty)
+                                        .toSet()
+                                        .toList();
+
+                                    if (listaEmails.isEmpty) {
+                                      ScaffoldMessenger.of(dCtx).showSnackBar(
+                                        const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Informe ou selecione ao menos um e-mail destinatário!')),
+                                      );
+                                      return;
+                                    }
+
+                                    final regexEmail = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+                                    final invalidos = listaEmails.where((e) => !regexEmail.hasMatch(e)).toList();
+                                    if (invalidos.isNotEmpty) {
+                                      ScaffoldMessenger.of(dCtx).showSnackBar(
+                                        SnackBar(backgroundColor: Colors.redAccent, content: Text('⚠️ E-mail inválido: ${invalidos.join(", ")}')),
+                                      );
+                                      return;
+                                    }
+
+                                    final dest = listaEmails.join(', ');
+                                    emailCtrl.text = dest;
+
                                     final assunto = montarAssuntoEmail();
                                     final corpo = montarCorpoEmail();
                                     setN(() => carregandoArq = true);
                                     final anexos = await baixarArquivosSelecionadosNoAparelho();
                                     setN(() => carregandoArq = false);
 
-                                    final dest = emailCtrl.text.trim();
+                                    if (anexos.isEmpty) {
+                                      if (dCtx.mounted) {
+                                        ScaffoldMessenger.of(dCtx).showSnackBar(
+                                          const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Nenhum arquivo PDF/XML encontrado para anexar.')),
+                                        );
+                                      }
+                                      return;
+                                    }
 
-                                    if (!kIsWeb && anexos.isNotEmpty) {
-                                      if (dest.isNotEmpty) {
-                                        try { await Clipboard.setData(ClipboardData(text: dest)); } catch (_) {}
-                                        if (dCtx.mounted) {
-                                          ScaffoldMessenger.of(dCtx).showSnackBar(
-                                            SnackBar(backgroundColor: corCianoEletrico, content: Text('✉️ Destinatário copiado ($dest)! Basta colar no campo Para do e-mail.')),
-                                          );
-                                        }
+                                    if (!kIsWeb) {
+                                      try {
+                                        await Clipboard.setData(ClipboardData(text: dest));
+                                      } catch (_) {}
+                                      if (dCtx.mounted) {
+                                        ScaffoldMessenger.of(dCtx).showSnackBar(
+                                          SnackBar(
+                                            backgroundColor: corCianoEletrico,
+                                            content: Text('✉️ Anexos preparados! Destinatário copiado: $dest'),
+                                          ),
+                                        );
                                       }
                                       await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
                                     } else {
-                                      for (final a in anexos) {
-                                        await ServicoArquivoUniversal.compartilharOuBaixarArquivo(
-                                          a['bytes'] as Uint8List,
-                                          a['nome'] as String,
-                                          (a['mime'] ?? 'application/pdf').toString(),
-                                          corpo,
-                                        );
-                                      }
+                                      await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
                                       final urlGmail = Uri.parse(
                                         'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
                                       );
                                       await launchUrl(urlGmail, mode: LaunchMode.externalApplication);
-                                    }
-                                  },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  // 3. ENVIAR PELO WHATSAPP (SELETOR COMPACTO)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: const Color(0xFF102618), borderRadius: BorderRadius.circular(8), border: Border.all(color: corVerdeWhats.withOpacity(0.4))),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.chat_rounded, color: corVerdeWhats, size: 16),
-                            const SizedBox(width: 5),
-                            const Expanded(child: Text('3. ENVIAR PELO WHATSAPP:', style: TextStyle(color: corVerdeWhats, fontSize: 10.5, fontWeight: FontWeight.bold))),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(side: const BorderSide(color: corVerdeWhats), visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2)),
-                              icon: const Icon(Icons.tune_rounded, size: 12, color: corVerdeWhats),
-                              label: Text('${obterZapsSelecionados().length} contato(s)', style: const TextStyle(fontSize: 10.5, color: corVerdeWhats)),
-                              onPressed: () {
-                                showDialog(
-                                  context: dCtx,
-                                  builder: (zCtx) => StatefulBuilder(
-                                    builder: (zCtx, setZ) => AlertDialog(
-                                      backgroundColor: corCardFundo,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: corVerdeWhats)),
-                                      title: const Text('Marque os Contatos de WhatsApp', style: TextStyle(color: corVerdeWhats, fontSize: 13, fontWeight: FontWeight.bold)),
-                                      content: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (whatsSindico.isNotEmpty)
-                                            CheckboxListTile(
-                                              value: zapSindicoSel,
-                                              dense: true,
-                                              activeColor: corVerdeWhats,
-                                              title: Text('👔 Síndico: $nomeSindico', style: const TextStyle(fontSize: 11, color: Colors.white)),
-                                              subtitle: Text(whatsSindico, style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                                              onChanged: (v) {
-                                                setZ(() => zapSindicoSel = v ?? false);
-                                                setN(() { if (v == true) whatsCtrl.text = whatsSindico; });
-                                              },
-                                            ),
-                                          if (whatsZelador.isNotEmpty)
-                                            CheckboxListTile(
-                                              value: zapZeladorSel,
-                                              dense: true,
-                                              activeColor: Colors.amberAccent,
-                                              title: Text('🔧 Zelador: $nomeZelador', style: const TextStyle(fontSize: 11, color: Colors.white)),
-                                              subtitle: Text(whatsZelador, style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                                              onChanged: (v) {
-                                                setZ(() => zapZeladorSel = v ?? false);
-                                                setN(() { if (v == true) whatsCtrl.text = whatsZelador; });
-                                              },
-                                            ),
-                                          if (whatsAdm.isNotEmpty)
-                                            CheckboxListTile(
-                                              value: zapAdmSel,
-                                              dense: true,
-                                              activeColor: Colors.purpleAccent,
-                                              title: Text('🏢 Adm: $nomeAdm', style: const TextStyle(fontSize: 11, color: Colors.white)),
-                                              subtitle: Text(whatsAdm, style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                                              onChanged: (v) {
-                                                setZ(() => zapAdmSel = v ?? false);
-                                                setN(() { if (v == true) whatsCtrl.text = whatsAdm; });
-                                              },
-                                            ),
-                                        ],
-                                      ),
-                                      actions: [
-                                        TextButton(
-                                          child: const Text('Marcar Todos', style: TextStyle(fontSize: 11, color: corVerdeWhats)),
-                                          onPressed: () {
-                                            setZ(() { zapSindicoSel = whatsSindico.isNotEmpty; zapZeladorSel = whatsZelador.isNotEmpty; zapAdmSel = whatsAdm.isNotEmpty; });
-                                            setN(() {});
-                                          },
-                                        ),
-                                        ElevatedButton(
-                                          style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
-                                          child: const Text('OK'),
-                                          onPressed: () => Navigator.pop(zCtx),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        TextField(
-                          controller: whatsCtrl,
-                          keyboardType: TextInputType.phone,
-                          decoration: const InputDecoration(labelText: 'WhatsApp Destino (número ativo)', isDense: true),
-                        ),
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 9)),
-                            icon: const Icon(Icons.chat_rounded, size: 16),
-                            label: Text(
-                              obterZapsSelecionados().length > 1
-                                  ? '🟢 Baixar PDF e Enviar p/ Todos (${obterZapsSelecionados().length} destinatários)'
-                                  : '🟢 Baixar PDF e Enviar no WhatsApp',
-                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
-                            ),
-                            onPressed: carregandoArq
-                                ? null
-                                : () async {
-                                    if (!incluirNF && !incluirBoleto) {
-                                      ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
-                                      return;
-                                    }
-                                    setN(() => carregandoArq = true);
-                                    final arquivosZap = (await baixarArquivosSelecionadosNoAparelho())
-                                        .where((a) => (a['nome'] as String).toLowerCase().endsWith('.pdf'))
-                                        .toList();
-                                    setN(() => carregandoArq = false);
-
-                                    final listaDestinatarios = obterZapsSelecionados();
-                                    if (listaDestinatarios.isEmpty && whatsCtrl.text.trim().isNotEmpty) {
-                                      listaDestinatarios.add({'cargo': 'Contato', 'nome': 'Cliente', 'fone': whatsCtrl.text.trim(), 'icone': '📱'});
-                                    }
-
-                                    if (listaDestinatarios.isEmpty) {
-                                      ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Escolha ou digite ao menos um WhatsApp!')));
-                                      return;
-                                    }
-
-                                    if (!kIsWeb && arquivosZap.isNotEmpty) {
                                       if (dCtx.mounted) {
-                                        showDialog(
-                                          context: dCtx,
-                                          builder: (mCtx) => AlertDialog(
-                                            backgroundColor: corCardFundo,
-                                            title: const Text('Como deseja enviar no Celular?', style: TextStyle(color: corVerdeWhats, fontSize: 14, fontWeight: FontWeight.bold)),
-                                            content: const Text(
-                                              'No Android, enviar o arquivo PDF direto abre a lista geral de contatos do WhatsApp. Já abrir a conversa direta já abre direto no número selecionado com os links do PDF.',
-                                              style: TextStyle(color: corTextoClaro, fontSize: 12),
-                                            ),
-                                            actions: [
-                                              TextButton(
-                                                child: const Text('💬 Abrir Direto no(s) Número(s)', style: TextStyle(color: corCianoEletrico, fontWeight: FontWeight.bold)),
-                                                onPressed: () async {
-                                                  Navigator.pop(mCtx);
-                                                  for (final dest in listaDestinatarios) {
-                                                    final dig = dest['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
-                                                    if (dig.isNotEmpty) {
-                                                      final fone = dig.startsWith('55') ? dig : '55$dig';
-                                                      final textoZap = montarTextoWhats(nomeDest: dest['nome']);
-                                                      await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
-                                                      await Future.delayed(const Duration(milliseconds: 700));
-                                                    }
-                                                  }
-                                                },
-                                              ),
-                                              ElevatedButton.icon(
-                                                style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
-                                                icon: const Icon(Icons.attach_file, size: 15),
-                                                label: const Text('📎 Enviar PDF Anexado', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                                onPressed: () async {
-                                                  Navigator.pop(mCtx);
-                                                  final textoZap = montarTextoWhats(nomeDest: listaDestinatarios.first['nome']);
-                                                  await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
-                                                },
-                                              ),
-                                            ],
+                                        ScaffoldMessenger.of(dCtx).showSnackBar(
+                                          SnackBar(
+                                            backgroundColor: corCianoEletrico,
+                                            content: Text('✉️ Gmail aberto para $dest e ${anexos.length} anexo(s) baixado(s) para anexar.'),
                                           ),
                                         );
-                                      }
-                                    } else {
-                                      for (final a in arquivosZap) {
-                                        await ServicoArquivoUniversal.compartilharOuBaixarPdf(a['bytes'] as Uint8List, a['nome'] as String, montarTextoWhats());
-                                      }
-                                      for (final dest in listaDestinatarios) {
-                                        final dig = dest['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
-                                        if (dig.isNotEmpty) {
-                                          final fone = dig.startsWith('55') ? dig : '55$dig';
-                                          final textoZap = montarTextoWhats(nomeDest: dest['nome']);
-                                          await launchUrl(Uri.parse('https://wa.me/$fone?text=${Uri.encodeComponent(textoZap)}'), mode: LaunchMode.externalApplication);
-                                          await Future.delayed(const Duration(milliseconds: 600));
-                                        }
                                       }
                                     }
                                   },
@@ -1277,8 +1176,38 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         ),
       ),
     );
-  }  final Set<String> _boletosConsultadosSessao = {};
+  }
+
+  final Set<String> _boletosConsultadosSessao = {};
   bool _verificandoBaixasSicredi = false;
+
+  void _registrarAlertaCobrancaCentral({
+    required String chaveUnica,
+    required String numeroOS,
+    required String cliente,
+    required ParcelaCobranca parcela,
+    required String tituloEvento,
+    required String detalhe,
+  }) {
+    final lista = List<NotificacaoCentralItem>.from(ServicoAgendaNotificacoes.centralNotificacoes.value);
+    if (lista.any((x) => x.idUnico == chaveUnica)) return;
+    final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
+    lista.insert(
+      0,
+      NotificacaoCentralItem(
+        idUnico: chaveUnica,
+        numeroOS: numeroOS.isNotEmpty ? numeroOS : parcela.identificadorExibicao,
+        cliente: cliente,
+        servico: '$tituloEvento • ${parcela.identificadorExibicao} • ${moeda.format(parcela.valor)} • Origem: ${parcela.rotuloOrigem}\n$detalhe',
+        dataTexto: parcela.vencimento,
+        horaTexto: parcela.rotuloOrigem,
+        tipoAtendimento: 'Cobrança (${parcela.rotuloOrigem})',
+        rotuloAviso: tituloEvento,
+        criadaEm: DateTime.now(),
+      ),
+    );
+    ServicoAgendaNotificacoes.centralNotificacoes.value = lista;
+  }
 
   Future<void> _verificarBaixasAutomaticasSicredi(List<Map<String, dynamic>> listaReceber) async {
     if (_verificandoBaixasSicredi) return;
@@ -1296,28 +1225,83 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     try {
       final cfg = await ServicoFiscalBancario.carregarConfig();
       if (!cfg.temSicredi) return;
+      final hojeKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
 
       for (final s in pendentesConsulta) {
         final pl = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
         if (pl == null) continue;
+        final cliNome = (s['cliente'] ?? 'Cliente').toString();
+        final numOS = _extrairNumeroOS(s);
+        bool houveAlteracao = false;
         bool algumaBaixada = false;
 
         for (final p in pl.parcelas) {
           final nn = p.nossoNumero.trim();
           if (p.paga || nn.isEmpty || _boletosConsultadosSessao.contains(nn)) continue;
-          _boletosConsultadosSessao.add(nn);
 
           final resLiq = await ServicoFiscalBancario.consultarLiquidacaoBoletoSicredi(cfg, nn);
-          if (resLiq != null && resLiq['pago'] == true) {
+          final bool okConsulta = resLiq != null && resLiq['sucessoConsulta'] == true;
+          final agoraStr = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
+
+          if (!okConsulta) {
+            // Falha temporaria da API: NAO trava em _boletosConsultadosSessao para permitir reprocessamento!
+            final err = (resLiq?['erroMensagem'] ?? 'Falha temporária na API Sicredi').toString();
+            p.erroUltimaConsulta = err;
+            p.ultimaConsultaApi = agoraStr;
+            p.registrarEvento('Falha na consulta API Sicredi: $err');
+            houveAlteracao = true;
+
+            _registrarAlertaCobrancaCentral(
+              chaveUnica: 'bol_erro_${nn}_$hojeKey',
+              numeroOS: numOS,
+              cliente: cliNome,
+              parcela: p,
+              tituloEvento: 'Falha Sincronização API',
+              detalhe: 'Erro ao consultar Sicredi ($err). Será reprocessado automaticamente.',
+            );
+            continue;
+          }
+
+          // Consulta bem-sucedida: marca como verificada nesta sessao e limpa erro anterior
+          _boletosConsultadosSessao.add(nn);
+          p.ultimaConsultaApi = agoraStr;
+          p.erroUltimaConsulta = '';
+          p.situacaoBancaria = (resLiq['situacao'] ?? 'EM_ABERTO').toString();
+
+          if (resLiq['pago'] == true) {
             p.paga = true;
             final dtPag = (resLiq['dataPagamento'] ?? '').toString().trim();
             p.dataBaixa = dtPag.isNotEmpty ? dtPag : DateFormat('dd/MM/yyyy').format(DateTime.now());
-            p.obsBaixa = 'Baixa Automática Sicredi';
+            p.obsBaixa = 'Baixa Automática Confirmada API Sicredi (${p.situacaoBancaria})';
+            p.registrarEvento('Pagamento confirmado pela API Sicredi em ${p.dataBaixa} (${moeda.format(p.valor)})');
             algumaBaixada = true;
+            houveAlteracao = true;
+
+            final chaveBaixa = 'bol_pago_$nn';
+            if (!p.alertasEmitidos.contains(chaveBaixa)) {
+              p.alertasEmitidos.add(chaveBaixa);
+              _registrarAlertaCobrancaCentral(
+                chaveUnica: chaveBaixa,
+                numeroOS: numOS,
+                cliente: cliNome,
+                parcela: p,
+                tituloEvento: 'Baixa Confirmada (Pago)',
+                detalhe: 'Pagamento confirmado pelo Sicredi em ${p.dataBaixa}. Alertas de cobrança encerrados.',
+              );
+              try {
+                await ServicoNotificacaoOneSignal.enviarPush(
+                  destinatarioLogin: 'todos',
+                  titulo: '💰 Boleto Pago • $cliNome',
+                  mensagem: '${p.identificadorExibicao} (${moeda.format(p.valor)} • Venc ${p.vencimento}) confirmado pela API Sicredi (${p.rotuloOrigem}). Baixa automática realizada!',
+                  dados: {'tipo': 'cobranca_baixa', 'nosso_numero': nn},
+                );
+              } catch (_) {}
+            }
           }
         }
 
-        if (algumaBaixada) {
+        if (houveAlteracao) {
           final String novoStatus = pl.todasPagas
               ? (pl.tipoDoc == 'Nota Fiscal' ? 'Faturado (NF)' : 'Faturado (Recibo)')
               : (pl.formaPagamento == 'À Vista' ? 'A Receber (À Vista)' : 'A Receber (${pl.pagasCount}/${pl.totalParcelas})');
@@ -1333,11 +1317,11 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
             novoStatusOS: CicloOSStatus.faturada,
           );
 
-          if (mounted) {
+          if (algumaBaixada && mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 backgroundColor: corVerdeWhats,
-                content: Text('🏦 Baixa Automática Sicredi: pagamento de ${(s['cliente'] ?? 'Cliente')} confirmado pelo banco!'),
+                content: Text('🏦 Baixa Automática Sicredi: pagamento de $cliNome confirmado pelo banco!'),
               ),
             );
           }
@@ -1349,7 +1333,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     }
   }
 
-  void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
+    void _modalDetalhesServicoCompleto(Map<String, dynamic> s) {
     final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
     final num unit = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
     final double total = (qtd * unit).toDouble();
@@ -3799,8 +3783,18 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 final String endBol = endTomadorCtrl.text.trim().isNotEmpty ? endTomadorCtrl.text.trim() : (servico['endereco'] ?? 'Centro').toString();
 
                                 for (final p in parcelasParaEmitir) {
+                                  // Protecao anti-duplicidade: nunca reemitir parcela que ja possui Nosso Numero ou Linha Digitavel
+                                  if (p.nossoNumero.trim().isNotEmpty || p.linhaDigitavel.trim().isNotEmpty) {
+                                    p.origemBoleto = 'API_SICREDI';
+                                    registrados++;
+                                    continue;
+                                  }
+
                                   DateTime dtVenc = primeiroVencBoleto;
                                   try { dtVenc = fmtData.parseStrict(p.vencimento); } catch (_) {}
+                                  final seuNumGerado = notaCtrl.text.trim().isNotEmpty && notaCtrl.text.trim().length <= 8
+                                      ? (parcelasParaEmitir.length == 1 ? 'nf${notaCtrl.text.trim()}' : 'nf${notaCtrl.text.trim()}-${p.numero}')
+                                      : '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}';
 
                                   final retB = await ServicoFiscalBancario.emitirBoletoSicrediOficial(
                                     cfg: cfgFiscal,
@@ -3812,16 +3806,20 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                     clienteCep: cepBol,
                                     valor: p.valor,
                                     vencimentoIso: fmtIso.format(dtVenc),
-                                    seuNumero: notaCtrl.text.trim().isNotEmpty && notaCtrl.text.trim().length <= 8
-                                        ? (parcelasParaEmitir.length == 1 ? 'nf${notaCtrl.text.trim()}' : 'nf${notaCtrl.text.trim()}-${p.numero}')
-                                        : '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}',
+                                    seuNumero: seuNumGerado,
                                   );
                                   ultimoRetorno = retB.mensagem;
                                   if (retB.sucesso) {
                                     registrados++;
+                                    p.origemBoleto = 'API_SICREDI';
+                                    p.seuNumero = seuNumGerado;
+                                    p.situacaoBancaria = 'EM_ABERTO';
+                                    p.ultimaConsultaApi = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
+                                    p.erroUltimaConsulta = '';
                                     p.linhaDigitavel = retB.codigoBarrasOuLinha;
                                     p.qrCodePix = retB.qrCodePix;
                                     p.nossoNumero = retB.numeroDocumento;
+                                    p.registrarEvento('Boleto emitido oficialmente via API Sicredi (NN ${p.nossoNumero})');
                                     linhasSicrediGeradas[p.numero] = retB.codigoBarrasOuLinha;
                                     if (retB.qrCodePix.isNotEmpty) pixSicrediGerados[p.numero] = retB.qrCodePix;
                                     if (retB.numeroDocumento.isNotEmpty) nossoNumSicrediGerados[p.numero] = retB.numeroDocumento;
@@ -3829,10 +3827,12 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                       boletosPdfCache[p.numero] = retB.pdfBytes!;
                                     }
                                   } else {
+                                    p.erroUltimaConsulta = retB.mensagem;
+                                    p.registrarEvento('Falha na emissão API Sicredi: ${retB.mensagem}');
                                     break;
                                   }
                                 }
-                                setM(() => transmitindoSicredi = false);
+                                                                setM(() => transmitindoSicredi = false);
                                 if (registrados > 0) {
                                   await salvarVinculoNotaImediato(parcelasOverride: parcelasParaEmitir);
                                 }
@@ -3910,8 +3910,26 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           );
                           return;
                         }
+                        // Unico fluxo de emissao de novos boletos: API Sicredi (preserva edicao de legados antigos ja existentes)
+                        final planoExistenteModal = CobrancaHelper.extrairPlano((servico['descricao'] ?? '').toString());
+                        final bool ehLegadoJaSalvo = planoExistenteModal != null &&
+                            planoExistenteModal.formaPagamento == 'Boleto Parcelado' &&
+                            planoExistenteModal.parcelas.any((p) => p.ehBoletoManualLegado);
+                        if (formaPagamento == 'Boleto Parcelado' && !ehLegadoJaSalvo) {
+                          final faltamEmitirApi = previewParcelas.any((p) => p.nossoNumero.trim().isEmpty && p.linhaDigitavel.trim().isEmpty);
+                          if (faltamEmitirApi) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              const SnackBar(
+                                backgroundColor: Colors.orangeAccent,
+                                duration: Duration(seconds: 5),
+                                content: Text('⚠️ Emissão manual desativada. Clique primeiro em "Emitir Boleto(s) de Produção Sicredi" para registrar pela API!'),
+                              ),
+                            );
+                            return;
+                          }
+                        }
 
-                        setM(() => salvando = true);
+                                                setM(() => salvando = true);
                         try {
                           late PlanoCobranca plano;
                           late String novoStatusSrv;
@@ -3930,7 +3948,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 notaPdfUrl: notaPdfUrlRet,
                                 notaXmlUrl: notaXmlUrlRet,
                                 parcelas: [
-                                  ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(hoje), paga: true, dataBaixa: fmtData.format(hoje), obsBaixa: 'Recebido na emissão'),
+                                  ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(hoje), paga: true, dataBaixa: fmtData.format(hoje), obsBaixa: 'Recebido na emissão', origemBoleto: 'A_VISTA'),
                                 ],
                               );
                               novoStatusSrv = tipoDoc == 'Nota Fiscal' ? 'Faturado (NF)' : 'Faturado (Recibo)';
@@ -3946,7 +3964,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                 notaIdApi: notaIdApiRet,
                                 notaPdfUrl: notaPdfUrlRet,
                                 notaXmlUrl: notaXmlUrlRet,
-                                parcelas: [ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(vencAVista))],
+                                parcelas: [ParcelaCobranca(numero: 1, valor: vTotal, vencimento: fmtData.format(vencAVista), origemBoleto: 'A_VISTA')],
                               );
                               novoStatusSrv = 'A Receber (À Vista)';
                             }
@@ -4189,13 +4207,39 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
   void _verificarEAlertarVencidasD1(List<Map<String, dynamic>> listaReceber) {
     if (_alertaD1JaMostrado || !mounted) return;
     final List<Map<String, dynamic>> vencidas = [];
+    final hojeKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
+
     for (final s in listaReceber) {
       final plano = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
       if (plano == null) continue;
+      final cliNome = (s['cliente'] ?? 'Cliente').toString();
+      final numOS = _extrairNumeroOS(s);
+
       for (int i = 0; i < plano.parcelas.length; i++) {
         final p = plano.parcelas[i];
+        if (p.paga) continue; // Quitado: interrompe alertas imediatamente
+
         if (CobrancaHelper.isVencidaD1(p)) {
           vencidas.add({'servico': s, 'plano': plano, 'parcela': p, 'idx': i});
+          final atraso = CobrancaHelper.diasAtraso(p);
+          _registrarAlertaCobrancaCentral(
+            chaveUnica: 'bol_venc_${s['id']}_${p.numero}_$hojeKey',
+            numeroOS: numOS,
+            cliente: cliNome,
+            parcela: p,
+            tituloEvento: 'Boleto Vencido ($atraso dia(s) de atraso)',
+            detalhe: 'Vencimento: ${p.vencimento} • Atraso: $atraso dia(s) • ${p.ehBoletoApi ? "Monitorado via API Sicredi" : "Título Manual Legado pendente"}',
+          );
+        } else if (CobrancaHelper.isProximaVencimento(p)) {
+          final diasRest = CobrancaHelper.diasParaVencimento(p);
+          _registrarAlertaCobrancaCentral(
+            chaveUnica: 'bol_prox_${s['id']}_${p.numero}_$hojeKey',
+            numeroOS: numOS,
+            cliente: cliNome,
+            parcela: p,
+            tituloEvento: diasRest == 0 ? 'Vence Hoje' : 'Vence em $diasRest dia(s)',
+            detalhe: 'Vencimento: ${p.vencimento} • ${p.ehBoletoApi ? "Monitorado via API Sicredi" : "Título Manual Legado"}',
+          );
         }
       }
     }
@@ -4210,7 +4254,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     });
   }
 
-  void _modalAlertaVencidasD1(List<Map<String, dynamic>> vencidas) {
+    void _modalAlertaVencidasD1(List<Map<String, dynamic>> vencidas) {
     final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
     showDialog(
       context: context,

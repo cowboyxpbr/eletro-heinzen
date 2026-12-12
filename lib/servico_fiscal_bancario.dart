@@ -1010,9 +1010,12 @@ class ServicoFiscalBancario {
     String nossoNumero,
   ) async {
     final nnLimpo = nossoNumero.replaceAll(RegExp(r'[^0-9]'), '').trim();
-    if (!cfg.temSicredi || nnLimpo.isEmpty) return null;
+    if (!cfg.temSicredi || nnLimpo.isEmpty) {
+      return {'sucessoConsulta': false, 'pago': false, 'erroMensagem': 'Credenciais Sicredi ou Nosso Número ausentes.'};
+    }
 
     final modosTeste = cfg.ambiente == 'producao' ? [false, true] : [true, false];
+    String ultimoErro = 'Sem resposta da API Sicredi.';
 
     for (final ehSb in modosTeste) {
       final baseUrl = ehSb ? 'https://api-parceiro.sicredi.com.br/sb' : 'https://api-parceiro.sicredi.com.br';
@@ -1038,10 +1041,16 @@ class ServicoFiscalBancario {
             )
             .timeout(const Duration(seconds: 12));
 
-        if (authResp.statusCode < 200 || authResp.statusCode >= 300) continue;
+        if (authResp.statusCode < 200 || authResp.statusCode >= 300) {
+          ultimoErro = 'Autenticação Sicredi HTTP ${authResp.statusCode}';
+          continue;
+        }
         final tokenJson = jsonDecode(authResp.body);
         final accessToken = (tokenJson['access_token'] ?? '').toString();
-        if (accessToken.isEmpty) continue;
+        if (accessToken.isEmpty) {
+          ultimoErro = 'Token OAuth2 Sicredi vazio.';
+          continue;
+        }
 
         final urlConsulta = '$baseUrl/cobranca/boleto/v1/boletos?codigoBeneficiario=${Uri.encodeQueryComponent(benSic)}&nossoNumero=${Uri.encodeQueryComponent(nnLimpo)}';
 
@@ -1063,28 +1072,39 @@ class ServicoFiscalBancario {
           final dec = jsonDecode(resp.body);
           if (dec is Map) {
             final situacao = (dec['situacao'] ?? '').toString().toUpperCase().trim();
-            final bool pago = situacao.contains('LIQUIDADO') || situacao == 'PAGO';
             final Map? dadosLiq = dec['dadosLiquidacao'] is Map ? dec['dadosLiquidacao'] as Map : null;
+            final bool pago = situacao.contains('LIQUIDADO') || situacao == 'PAGO' || (dadosLiq != null && dadosLiq.isNotEmpty && situacao.isNotEmpty && !situacao.contains('ABERTO'));
             String dtBruta = (dadosLiq?['data'] ?? dec['dataMovimento'] ?? dec['dataPagamento'] ?? '').toString().trim();
             if (dtBruta.length >= 10 && dtBruta.contains('-')) {
               final pDt = dtBruta.substring(0, 10).split('-');
               if (pDt.length == 3) dtBruta = '${pDt[2]}/${pDt[1]}/${pDt[0]}';
             }
             return {
+              'sucessoConsulta': true,
               'pago': pago,
-              'situacao': situacao,
+              'situacao': situacao.isNotEmpty ? situacao : 'EM_ABERTO',
               'dataPagamento': dtBruta,
               'valorLiquidado': dadosLiq?['valor'] ?? dec['valorLiquidado'] ?? dec['valorNominal'],
+              'erroMensagem': '',
             };
           }
+        } else {
+          ultimoErro = 'Consulta Sicredi HTTP ${resp.statusCode}';
         }
-      } catch (_) {}
+      } catch (e) {
+        ultimoErro = 'Falha de conexão Sicredi: $e';
+      }
     }
-    return null;
+    return {
+      'sucessoConsulta': false,
+      'pago': false,
+      'situacao': 'ERRO_CONSULTA',
+      'erroMensagem': ultimoErro,
+    };
   }
 
   /// Cancelamento oficial de NFS-e Nacional via Notaas (POST /api/v1/cancelar)
-  static Future<RetornoEmissaoOficial> cancelarNFSeNacionalOficial({
+    static Future<RetornoEmissaoOficial> cancelarNFSeNacionalOficial({
     required ConfigFiscalBancaria cfg,
     required String invoiceId,
     int codigoMotivo = 1,

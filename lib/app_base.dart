@@ -389,11 +389,15 @@ class ItemServico {
   String descricao;
   double quantidade;
   double valorUnitario;
+  String equipamentoId;
+  String equipamentoNome;
 
   ItemServico({
     required this.descricao,
     required this.quantidade,
     required this.valorUnitario,
+    this.equipamentoId = '',
+    this.equipamentoNome = '',
   });
 
   double get subtotal => quantidade * valorUnitario;
@@ -402,45 +406,105 @@ class ItemServico {
     'descricao': descricao,
     'quantidade': quantidade,
     'valorUnitario': valorUnitario,
+    'valor_unitario': valorUnitario,
+    if (equipamentoId.trim().isNotEmpty) 'equipamentoId': equipamentoId.trim(),
+    if (equipamentoNome.trim().isNotEmpty) 'equipamentoNome': equipamentoNome.trim(),
   };
 
-  factory ItemServico.fromMap(Map<String, dynamic> m) => ItemServico(
-    descricao: m['descricao'] ?? '',
-    quantidade: (m['quantidade'] as num?)?.toDouble() ?? 1.0,
-    valorUnitario: (m['valorUnitario'] as num?)?.toDouble() ?? 0.0,
-  );
+  factory ItemServico.fromMap(Map<String, dynamic> m) {
+    final rawQtd = m['quantidade'];
+    final double qtd = rawQtd is num
+        ? rawQtd.toDouble()
+        : (double.tryParse((rawQtd ?? '1').toString().replaceAll(',', '.')) ?? 1.0);
+    final rawVal = m['valorUnitario'] ?? m['valor_unitario'];
+    final double val = rawVal is num
+        ? rawVal.toDouble()
+        : (double.tryParse((rawVal ?? '0').toString().replaceAll(',', '.')) ?? 0.0);
+    return ItemServico(
+      descricao: (m['descricao'] ?? '').toString(),
+      quantidade: qtd > 0 ? qtd : 1.0,
+      valorUnitario: val,
+      equipamentoId: (m['equipamentoId'] ?? m['equipamento_id'] ?? '').toString().trim(),
+      equipamentoNome: (m['equipamentoNome'] ?? m['equipamento_nome'] ?? '').toString().trim(),
+    );
+  }
 }
 
 class EquipamentoRelatorio {
+  static int _seqId = 0;
+
+  String id;
   String tipo;
   String marca;
   String modelo;
   String potencia;
   String tensao;
+  List<ItemServico> itens;
 
   EquipamentoRelatorio({
+    String? id,
     required this.tipo,
     required this.marca,
     required this.modelo,
     required this.potencia,
     required this.tensao,
-  });
+    List<ItemServico>? itens,
+  })  : id = (id != null && id.trim().isNotEmpty)
+            ? id.trim()
+            : 'eq_${DateTime.now().microsecondsSinceEpoch}_${++_seqId}',
+        itens = itens != null ? List<ItemServico>.from(itens) : <ItemServico>[];
+
+  String get tituloResumo {
+    final partes = <String>[tipo.trim()];
+    if (marca.trim().isNotEmpty && marca.trim() != '-') partes.add(marca.trim());
+    if (modelo.trim().isNotEmpty && modelo.trim() != '-') partes.add(modelo.trim());
+    return partes.where((p) => p.isNotEmpty).join(' • ');
+  }
+
+  String get fichaTecnicaResumo {
+    final partes = <String>[];
+    if (marca.trim().isNotEmpty && marca.trim() != '-') partes.add('Marca: ${marca.trim()}');
+    if (modelo.trim().isNotEmpty && modelo.trim() != '-') partes.add('Modelo: ${modelo.trim()}');
+    if (potencia.trim().isNotEmpty && potencia.trim() != '-') partes.add('Potência: ${potencia.trim()}');
+    if (tensao.trim().isNotEmpty && tensao.trim() != '-') partes.add('Tensão: ${tensao.trim()}');
+    return partes.join(' | ');
+  }
+
+  double get totalItens => itens.fold(0.0, (acc, i) => acc + i.subtotal);
 
   Map<String, dynamic> toMap() => {
+    'id': id,
     'tipo': tipo,
     'marca': marca,
     'modelo': modelo,
     'potencia': potencia,
     'tensao': tensao,
+    if (itens.isNotEmpty) 'itens': itens.map((x) => x.toMap()).toList(),
   };
 
-  factory EquipamentoRelatorio.fromMap(Map<String, dynamic> m) => EquipamentoRelatorio(
-    tipo: m['tipo'] ?? '',
-    marca: m['marca'] ?? '-',
-    modelo: m['modelo'] ?? '-',
-    potencia: m['potencia'] ?? '-',
-    tensao: m['tensao'] ?? '-',
-  );
+  factory EquipamentoRelatorio.fromMap(Map<String, dynamic> m) {
+    final eqId = (m['id'] ?? '').toString().trim();
+    final eq = EquipamentoRelatorio(
+      id: eqId.isNotEmpty ? eqId : null,
+      tipo: (m['tipo'] ?? '').toString(),
+      marca: (m['marca'] ?? '-').toString(),
+      modelo: (m['modelo'] ?? '-').toString(),
+      potencia: (m['potencia'] ?? '-').toString(),
+      tensao: (m['tensao'] ?? '-').toString(),
+    );
+    final rawItens = m['itens'];
+    if (rawItens is List) {
+      for (final raw in rawItens) {
+        if (raw is Map) {
+          final it = ItemServico.fromMap(Map<String, dynamic>.from(raw));
+          if (it.equipamentoId.isEmpty) it.equipamentoId = eq.id;
+          if (it.equipamentoNome.isEmpty) it.equipamentoNome = eq.tituloResumo;
+          if (it.descricao.trim().isNotEmpty) eq.itens.add(it);
+        }
+      }
+    }
+    return eq;
+  }
 }
 
 class FotoRelatorio {
@@ -914,12 +978,21 @@ class ServicoNotificacaoOneSignal {
   static const String _appId = '5174ec50-0787-4708-ae16-f2674e42c657';
   static const String _restApiKey = 'os_v2_app_' 'kf2oyuahq5dqrlqw6jtu4qwgk44mtrv2ig7un455doathr7hjnanoi252xqbima6yizfjqk42n5l4xgxstodhcuinhk2afecpbrpmma';
 
-  static Future<void> _dispararREST({
+  static Uri _endpointNotificacoes() {
+    if (kIsWeb) {
+      return Uri.parse('${Uri.base.origin}/api/push');
+    }
+    return Uri.parse('https://api.onesignal.com/notifications');
+  }
+
+  static Future<String?> _dispararREST({
     required List<String> logins,
     required String titulo,
     required String mensagem,
     Map<String, dynamic>? dados,
     String? sendAfterUtc,
+    String? webUrl,
+    bool comSom = true,
   }) async {
     final Set<String> destinosSet = {};
     bool enviarParaTodos = false;
@@ -933,11 +1006,11 @@ class ServicoNotificacaoOneSignal {
       }
     }
     final destinos = destinosSet.toList();
-    if (!enviarParaTodos && destinos.isEmpty) return;
+    if (!enviarParaTodos && destinos.isEmpty) return null;
 
-    final headers = {
+    final headers = <String, String>{
       'Content-Type': 'application/json; charset=utf-8',
-      'Authorization': 'Key $_restApiKey',
+      if (!kIsWeb) 'Authorization': 'Key $_restApiKey',
     };
 
     final Map<String, dynamic> basePayload = {
@@ -947,25 +1020,39 @@ class ServicoNotificacaoOneSignal {
       'contents': {'pt': mensagem, 'en': mensagem},
       'small_icon': 'ic_launcher',
       'large_icon': 'ic_launcher',
+      'chrome_web_icon': 'https://eletro-heinzen.vercel.app/icons/Icon-192.png',
+      'chrome_web_badge': 'https://eletro-heinzen.vercel.app/icons/Icon-192.png',
       'android_accent_color': 'FF00D4FF',
       'priority': 10,
       'android_visibility': 1,
-      'android_sound': 'default',
-      'ios_sound': 'default',
+      if (comSom) 'android_sound': 'default',
+      if (comSom) 'ios_sound': 'default',
       'ios_badgeType': 'Increase',
       'ios_badgeCount': 1,
+      if (webUrl != null && webUrl.trim().isNotEmpty) 'url': webUrl.trim(),
       if (sendAfterUtc != null) 'send_after': sendAfterUtc,
       if (dados != null) 'data': dados,
     };
 
+    String? extrairId(String body) {
+      try {
+        final dec = jsonDecode(body);
+        if (dec is Map && dec['id'] != null && dec['id'].toString().trim().isNotEmpty) {
+          return dec['id'].toString().trim();
+        }
+      } catch (_) {}
+      return null;
+    }
+
     try {
+      final endpoint = _endpointNotificacoes();
       if (enviarParaTodos) {
         final payloadTodos = {
           ...basePayload,
           'included_segments': ['Total Subscriptions'],
         };
-        await http.post(Uri.parse('https://api.onesignal.com/notifications'), headers: headers, body: jsonEncode(payloadTodos)).timeout(const Duration(seconds: 10));
-        return;
+        final r = await http.post(endpoint, headers: headers, body: jsonEncode(payloadTodos)).timeout(const Duration(seconds: 10));
+        return extrairId(r.body);
       }
 
       // 1. Dispara via Tags ("usuario" ou "nome") que nunca sofrem bloqueio de external_id no OneSignal v5
@@ -980,22 +1067,67 @@ class ServicoNotificacaoOneSignal {
         ...basePayload,
         'filters': filters,
       };
-      final respTag = await http.post(Uri.parse('https://api.onesignal.com/notifications'), headers: headers, body: jsonEncode(payloadTag)).timeout(const Duration(seconds: 10));
+      final respTag = await http.post(endpoint, headers: headers, body: jsonEncode(payloadTag)).timeout(const Duration(seconds: 10));
+      final idTag = extrairId(respTag.body);
 
       // 2. Se o filtro por tag nao encontrou inscricao ativa, dispara tambem por external_id como fallback
-      if (respTag.body.contains('"id":""') || respTag.body.contains('not subscribed')) {
+      if (idTag == null || respTag.body.contains('not subscribed')) {
         final payloadAlias = {
           ...basePayload,
           'include_aliases': {'external_id': destinos},
         };
-        await http.post(Uri.parse('https://api.onesignal.com/notifications'), headers: headers, body: jsonEncode(payloadAlias)).timeout(const Duration(seconds: 10));
+        final respAlias = await http.post(endpoint, headers: headers, body: jsonEncode(payloadAlias)).timeout(const Duration(seconds: 10));
+        return extrairId(respAlias.body);
       }
+      return idTag;
     } catch (e) {
       debugPrint('❌ Erro OneSignal REST: $e');
+      return null;
     }
   }
 
-  static Future<void> enviarNotificacaoChat({
+  static Future<String?> agendarNotificacaoOS({
+    required List<String> logins,
+    required String titulo,
+    required String mensagem,
+    required String numeroOS,
+    String? osId,
+    String? sendAfterUtc,
+    bool comSom = true,
+  }) async {
+    return _dispararREST(
+      logins: logins,
+      titulo: titulo,
+      mensagem: mensagem,
+      sendAfterUtc: sendAfterUtc,
+      comSom: comSom,
+      webUrl: 'https://eletro-heinzen.vercel.app/?os=${Uri.encodeComponent(numeroOS)}',
+      dados: {
+        'tipo': 'os_agendada',
+        'numero_os': numeroOS,
+        if (osId != null) 'os_id': osId,
+      },
+    );
+  }
+
+  static Future<bool> cancelarNotificacaoAgendada(String notificationId) async {
+    final idLimpo = notificationId.trim();
+    if (idLimpo.isEmpty) return false;
+    try {
+      final uri = kIsWeb
+          ? Uri.parse('${Uri.base.origin}/api/push?id=${Uri.encodeComponent(idLimpo)}')
+          : Uri.parse('https://api.onesignal.com/notifications/${Uri.encodeComponent(idLimpo)}?app_id=$_appId');
+      final headers = <String, String>{
+        if (!kIsWeb) 'Authorization': 'Key $_restApiKey',
+      };
+      final resp = await http.delete(uri, headers: headers).timeout(const Duration(seconds: 8));
+      return resp.statusCode >= 200 && resp.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+    static Future<void> enviarNotificacaoChat({
     required String destinatarioLogin,
     required String remetenteNome,
     required String texto,
@@ -1799,74 +1931,196 @@ class PdfEngine {
             ),
             pw.SizedBox(height: 6),
           ],
-          if (itens != null && itens.isNotEmpty) ...[
-            pw.Table(
-              columnWidths: const {
-                0: pw.FlexColumnWidth(5.5),
-                1: pw.FlexColumnWidth(1.2),
-                2: pw.FlexColumnWidth(2.0),
-                3: pw.FlexColumnWidth(2.0),
-              },
-              children: [
-                pw.TableRow(
-                  decoration: const pw.BoxDecoration(color: _corAzulMarinho),
-                  children: [
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 6),
-                      child: pw.Text('DESCRICAO', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8)),
+          if (itens != null && itens.isNotEmpty) ...(() {
+            final bool temVinculoEquip = itens.any((it) => it.equipamentoId.trim().isNotEmpty || it.equipamentoNome.trim().isNotEmpty);
+
+            pw.Widget montarTabelaGrupo(List<ItemServico> listaItens, {String? tituloGrupo, String? subtituloGrupo, bool mostrarSubtotalGrupo = false}) {
+              final double subGrupo = listaItens.fold(0.0, (acc, i) => acc + i.subtotal);
+              return pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  if (tituloGrupo != null && tituloGrupo.trim().isNotEmpty)
+                    pw.Container(
+                      width: double.infinity,
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      decoration: pw.BoxDecoration(
+                        color: PdfColors.blueGrey50,
+                        border: pw.Border.all(color: _corAzulMarinho, width: 0.6),
+                      ),
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.Text(
+                            _limparTextoPdf(tituloGrupo),
+                            style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.2, color: _corAzulMarinho),
+                          ),
+                          if (subtituloGrupo != null && subtituloGrupo.trim().isNotEmpty)
+                            pw.Text(
+                              _limparTextoPdf(subtituloGrupo),
+                              style: const pw.TextStyle(fontSize: 7.2, color: _corTextoCinza),
+                            ),
+                        ],
+                      ),
                     ),
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 4),
-                      child: pw.Text('QTD', textAlign: pw.TextAlign.center, style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8)),
-                    ),
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 4),
-                      child: pw.Text('VALOR UNIT.', textAlign: pw.TextAlign.right, style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8)),
-                    ),
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 6),
-                      child: pw.Text('SUBTOTAL', textAlign: pw.TextAlign.right, style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8)),
-                    ),
-                  ],
-                ),
-                ...itens.map((it) {
-                  final qtdFmt = (it.quantidade % 1 == 0) ? it.quantidade.toInt().toString() : it.quantidade.toString();
-                  return pw.TableRow(
-                    decoration: const pw.BoxDecoration(
-                      border: pw.Border(bottom: pw.BorderSide(color: _corBorda, width: 0.5)),
-                    ),
+                  pw.Table(
+                    columnWidths: const {
+                      0: pw.FlexColumnWidth(5.5),
+                      1: pw.FlexColumnWidth(1.2),
+                      2: pw.FlexColumnWidth(2.0),
+                      3: pw.FlexColumnWidth(2.0),
+                    },
                     children: [
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.symmetric(vertical: 5.5, horizontal: 6),
-                        child: pw.Text(_limparTextoPdf(it.descricao), style: const pw.TextStyle(fontSize: 8)),
+                      pw.TableRow(
+                        decoration: const pw.BoxDecoration(color: _corAzulMarinho),
+                        children: [
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 6),
+                            child: pw.Text('DESCRICAO', style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8)),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 4),
+                            child: pw.Text('QTD', textAlign: pw.TextAlign.center, style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8)),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 4),
+                            child: pw.Text('VALOR UNIT.', textAlign: pw.TextAlign.right, style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8)),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 6),
+                            child: pw.Text('SUBTOTAL', textAlign: pw.TextAlign.right, style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8)),
+                          ),
+                        ],
                       ),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.symmetric(vertical: 5.5, horizontal: 4),
-                        child: pw.Text(qtdFmt, textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 8)),
-                      ),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.symmetric(vertical: 5.5, horizontal: 4),
-                        child: pw.Text(
-                          it.valorUnitario > 0 ? NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(it.valorUnitario) : '-',
-                          textAlign: pw.TextAlign.right,
-                          style: const pw.TextStyle(fontSize: 8),
-                        ),
-                      ),
-                      pw.Padding(
-                        padding: const pw.EdgeInsets.symmetric(vertical: 5.5, horizontal: 6),
-                        child: pw.Text(
-                          it.subtotal > 0 ? NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(it.subtotal) : '-',
-                          textAlign: pw.TextAlign.right,
-                          style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
-                        ),
-                      ),
+                      ...listaItens.map((it) {
+                        final qtdFmt = (it.quantidade % 1 == 0) ? it.quantidade.toInt().toString() : it.quantidade.toString();
+                        return pw.TableRow(
+                          decoration: const pw.BoxDecoration(
+                            border: pw.Border(bottom: pw.BorderSide(color: _corBorda, width: 0.5)),
+                          ),
+                          children: [
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.symmetric(vertical: 5.5, horizontal: 6),
+                              child: pw.Text(_limparTextoPdf(it.descricao), style: const pw.TextStyle(fontSize: 8)),
+                            ),
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.symmetric(vertical: 5.5, horizontal: 4),
+                              child: pw.Text(qtdFmt, textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 8)),
+                            ),
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.symmetric(vertical: 5.5, horizontal: 4),
+                              child: pw.Text(
+                                it.valorUnitario > 0 ? NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(it.valorUnitario) : '-',
+                                textAlign: pw.TextAlign.right,
+                                style: const pw.TextStyle(fontSize: 8),
+                              ),
+                            ),
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.symmetric(vertical: 5.5, horizontal: 6),
+                              child: pw.Text(
+                                it.subtotal > 0 ? NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(it.subtotal) : '-',
+                                textAlign: pw.TextAlign.right,
+                                style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+                              ),
+                            ),
+                          ],
+                        );
+                      }),
                     ],
+                  ),
+                  if (mostrarSubtotalGrupo && subGrupo > 0)
+                    pw.Container(
+                      width: double.infinity,
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3.5),
+                      decoration: const pw.BoxDecoration(
+                        color: _corFundoCinza,
+                        border: pw.Border(bottom: pw.BorderSide(color: _corBorda, width: 0.8)),
+                      ),
+                      child: pw.Row(
+                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                        children: [
+                          pw.Text('Subtotal deste equipamento:', style: pw.TextStyle(fontSize: 7.8, fontWeight: pw.FontWeight.bold, color: _corAzulMarinho)),
+                          pw.Text(
+                            NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(subGrupo),
+                            style: pw.TextStyle(fontSize: 8.2, fontWeight: pw.FontWeight.bold, color: _corAzulMarinho),
+                          ),
+                        ],
+                      ),
+                    ),
+                  pw.SizedBox(height: 6),
+                ],
+              );
+            }
+
+            if (!temVinculoEquip) {
+              return <pw.Widget>[montarTabelaGrupo(itens)];
+            }
+
+            final List<pw.Widget> blocos = [];
+            final Set<int> usados = {};
+            int idxEq = 0;
+
+            if (equipamentos != null && equipamentos.isNotEmpty) {
+              for (final eq in equipamentos) {
+                idxEq++;
+                final List<ItemServico> itensEq = [];
+                for (int i = 0; i < itens.length; i++) {
+                  if (usados.contains(i)) continue;
+                  final it = itens[i];
+                  final matchId = it.equipamentoId.trim().isNotEmpty && it.equipamentoId.trim() == eq.id.trim();
+                  final matchNome = it.equipamentoId.trim().isEmpty &&
+                      it.equipamentoNome.trim().isNotEmpty &&
+                      it.equipamentoNome.trim().toLowerCase() == eq.tituloResumo.trim().toLowerCase();
+                  if (matchId || matchNome) {
+                    itensEq.add(it);
+                    usados.add(i);
+                  }
+                }
+                if (itensEq.isNotEmpty) {
+                  blocos.add(
+                    montarTabelaGrupo(
+                      itensEq,
+                      tituloGrupo: 'EQUIPAMENTO $idxEq: ${eq.tituloResumo.toUpperCase()}',
+                      subtituloGrupo: eq.fichaTecnicaResumo,
+                      mostrarSubtotalGrupo: true,
+                    ),
                   );
-                }),
-              ],
-            ),
-            pw.SizedBox(height: 6),
-          ],
+                }
+              }
+            }
+
+            // Agrupa eventuais itens vinculados por nome fora da lista principal
+            final Map<String, List<ItemServico>> extrasPorNome = {};
+            final List<ItemServico> gerais = [];
+            for (int i = 0; i < itens.length; i++) {
+              if (usados.contains(i)) continue;
+              final it = itens[i];
+              if (it.equipamentoNome.trim().isNotEmpty) {
+                extrasPorNome.putIfAbsent(it.equipamentoNome.trim(), () => []).add(it);
+              } else {
+                gerais.add(it);
+              }
+            }
+            extrasPorNome.forEach((nomeEq, listaEq) {
+              idxEq++;
+              blocos.add(
+                montarTabelaGrupo(
+                  listaEq,
+                  tituloGrupo: 'EQUIPAMENTO $idxEq: ${nomeEq.toUpperCase()}',
+                  mostrarSubtotalGrupo: true,
+                ),
+              );
+            });
+            if (gerais.isNotEmpty) {
+              blocos.add(
+                montarTabelaGrupo(
+                  gerais,
+                  tituloGrupo: 'SERVICOS / ITENS GERAIS',
+                  mostrarSubtotalGrupo: blocos.isNotEmpty,
+                ),
+              );
+            }
+            return blocos;
+          }()),
           // TOTAL GERAL LOGO ABAIXO DOS ITENS (SEM BURACO EM BRANCO!)
           pw.Container(
             padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 7),

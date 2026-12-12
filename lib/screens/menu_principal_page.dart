@@ -80,7 +80,7 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
     _escutarDeepLinkNotificacao();
     _verificarAtualizacaoApp();
     WidgetsBinding.instance.addObserver(this);
-    _timerCheckAtualizacao = Timer.periodic(const Duration(minutes: 15), (_) => _verificarAtualizacaoApp());
+    _timerCheckAtualizacao = Timer.periodic(const Duration(minutes: 10), (_) => _verificarAtualizacaoApp());
   }
 
   @override
@@ -114,12 +114,16 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
     abrirSePendente();
   }
 
-    Future<void> _verificarAtualizacaoApp() async {
+    Future<void> _verificarAtualizacaoApp({bool forcar = false}) async {
     try {
-      final info = await ServicoAtualizadorApp.verificarAtualizacao();
-      if (mounted) {
-        setState(() => _infoAtualizacao = info.temAtualizacao ? info : null);
+      final info = await ServicoAtualizadorApp.verificarAtualizacao(forcar: forcar);
+      if (!mounted) return;
+      if (info.status == StatusAtualizacaoApp.disponivel) {
+        setState(() => _infoAtualizacao = info);
+      } else if (info.status == StatusAtualizacaoApp.atualizado) {
+        setState(() => _infoAtualizacao = null);
       }
+      // Se info.status == erroConexao: NAO suprime eventual botao ja detectado e registra no diagnostico
     } catch (_) {}
   }
 
@@ -1215,8 +1219,29 @@ class _TelaMenuPrincipalState extends State<TelaMenuPrincipal> with WidgetsBindi
                             constraints: const BoxConstraints(),
                             icon: const Icon(Icons.sync, color: corCianoEletrico),
                             tooltip: 'Sincronizar Dados',
-                            onPressed: _sincronizar,
+                            onPressed: () { _sincronizar(); _verificarAtualizacaoApp(forcar: true); },
                           ),
+                          if (isMaster || isSenior) ...[
+                            const SizedBox(width: 4),
+                            IconButton(
+                              iconSize: 24,
+                              padding: const EdgeInsets.all(6),
+                              constraints: const BoxConstraints(),
+                              icon: const Icon(Icons.system_update_alt_rounded, color: corCianoSuave),
+                              tooltip: 'Diagnóstico de Versão & Atualizador',
+                              onPressed: () => ServicoAtualizadorApp.exibirModalDiagnostico(
+                                context,
+                                onResultado: (info) {
+                                  if (!mounted) return;
+                                  if (info.status == StatusAtualizacaoApp.disponivel) {
+                                    setState(() => _infoAtualizacao = info);
+                                  } else if (info.status == StatusAtualizacaoApp.atualizado) {
+                                    setState(() => _infoAtualizacao = null);
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
                           if (isMaster || (isSenior && widget.usuarioLogado.podeGerirUsuarios)) ...[
                             const SizedBox(width: 4),
                             IconButton(

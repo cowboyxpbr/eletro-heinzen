@@ -1316,41 +1316,31 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                       return;
                                     }
 
+                                    final primeiro = destinatariosValidos.first;
+                                    final textoZap = montarTextoWhats(nomeDest: primeiro['nome']);
+                                    final foneLimpo = primeiro['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
+
                                     if (!kIsWeb) {
-                                      final primeiro = destinatariosValidos.first;
-                                      final textoZap = montarTextoWhats(nomeDest: primeiro['nome']);
-                                      final foneLimpo = primeiro['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
-                                      try {
-                                        await Clipboard.setData(ClipboardData(text: foneLimpo));
-                                      } catch (_) {}
-                                      if (dCtx.mounted) {
-                                        ScaffoldMessenger.of(dCtx).showSnackBar(
-                                          SnackBar(
-                                            backgroundColor: corVerdeWhats,
-                                            content: Text('📎 ${arquivosZap.length} PDF(s) prontos! Selecione "${primeiro['nome']}" ($foneLimpo) no WhatsApp para concluir o envio.'),
-                                          ),
-                                        );
-                                      }
-                                      await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
+                                      // Android: dispara direto para o contato marcado com o PDF real em anexo
+                                      await ServicoArquivoUniversal.compartilharWhatsApp(
+                                        telefone: foneLimpo,
+                                        texto: textoZap,
+                                        arquivos: arquivosZap,
+                                      );
                                     } else {
-                                      await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, '');
-                                      for (final dest in destinatariosValidos) {
-                                        final dig = dest['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
-                                        final fone = dig.startsWith('55') ? dig : '55$dig';
-                                        final textoZap = montarTextoWhats(nomeDest: dest['nome']);
-                                        await launchUrl(
-                                          Uri.parse('https://web.whatsapp.com/send?phone=$fone&text=${Uri.encodeComponent(textoZap)}'),
-                                          mode: LaunchMode.externalApplication,
-                                        );
-                                        await Future.delayed(const Duration(milliseconds: 600));
-                                      }
+                                      // Web Desktop: baixa os PDFs reais e abre direto no chat do contato
+                                      await ServicoArquivoUniversal.compartilharWhatsApp(
+                                        telefone: foneLimpo,
+                                        texto: textoZap,
+                                        arquivos: arquivosZap,
+                                      );
                                       if (dCtx.mounted) {
                                         ScaffoldMessenger.of(dCtx).showSnackBar(
                                           SnackBar(
                                             backgroundColor: corVerdeWhats,
                                             duration: const Duration(seconds: 6),
                                             content: Text(
-                                              '📎 ${arquivosZap.length} PDF(s) salvos na pasta Downloads e WhatsApp Web aberto (${destinatariosValidos.first['nome']}). Arraste/anexe os PDFs na conversa para concluir o envio.',
+                                              '📎 ${arquivosZap.length} PDF(s) salvos na barra de downloads e chat aberto (${primeiro['nome']}). Arraste o PDF para a conversa para anexar.',
                                             ),
                                           ),
                                         );

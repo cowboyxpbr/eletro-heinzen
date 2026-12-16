@@ -47,6 +47,30 @@ class ServicoArquivoUniversal {
     await compartilharOuBaixarArquivo(bytes, nomeFinal, 'application/pdf', texto);
   }
 
+  static Future<void> compartilharWhatsApp({
+    required String telefone,
+    required String texto,
+    required List<Map<String, dynamic>> arquivos,
+  }) async {
+    // 1. Baixa os arquivos PDF reais para a barra de downloads
+    for (final a in arquivos) {
+      await compartilharOuBaixarArquivo(
+        a['bytes'] as Uint8List,
+        a['nome'] as String,
+        (a['mime'] ?? 'application/pdf').toString(),
+        '',
+      );
+      await Future.delayed(const Duration(milliseconds: 300));
+    }
+
+    // 2. Abre a conversa direta no WhatsApp Web com o contato marcado (ZERO LINKS)
+    final cleanPhone = telefone.replaceAll(RegExp(r'[^0-9]'), '');
+    final fullPhone = cleanPhone.startsWith('55') ? cleanPhone : '55$cleanPhone';
+    final urlZap = Uri.parse(
+      'https://web.whatsapp.com/send?phone=$fullPhone&text=${Uri.encodeComponent(texto)}',
+    );
+    await launchUrl(urlZap, mode: LaunchMode.externalApplication);
+  }
   static Future<void> enviarEmailComAnexos({
     required List<String> destinatarios,
     required String assunto,

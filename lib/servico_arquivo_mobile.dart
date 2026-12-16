@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_email_sender/flutter_email_sender.dart';
 import 'dart:io';
 import 'dart:typed_data';
@@ -58,6 +59,40 @@ class ServicoArquivoUniversal {
     await compartilharOuBaixarArquivo(bytes, nomeFinal, 'application/pdf', texto);
   }
 
+  static const MethodChannel _zapChannel = MethodChannel('com.eletroheinzen/whatsapp');
+
+  static Future<void> compartilharWhatsApp({
+    required String telefone,
+    required String texto,
+    required List<Map<String, dynamic>> arquivos,
+  }) async {
+    final cleanPhone = telefone.replaceAll(RegExp(r'[^0-9]'), '');
+    final fullPhone = cleanPhone.startsWith('55') ? cleanPhone : '55$cleanPhone';
+
+    final dir = await getTemporaryDirectory();
+    final List<String> caminhos = [];
+    for (final a in arquivos) {
+      final nomeLimpo = (a['nome'] as String).replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final bytes = a['bytes'] as Uint8List;
+      final file = File('${dir.path}/$nomeLimpo');
+      await file.writeAsBytes(bytes);
+      caminhos.add(file.path);
+    }
+
+    try {
+      final ok = await _zapChannel.invokeMethod<bool>('enviarWhatsAppDireto', {
+        'telefone': fullPhone,
+        'texto': texto,
+        'caminhos': caminhos,
+      });
+      if (ok != true) {
+        await compartilharVariosArquivos(arquivos, texto);
+      }
+    } catch (_) {
+      // Fallback seguro caso o canal nativo nao responda
+      await compartilharVariosArquivos(arquivos, texto);
+    }
+  }
   static Future<void> enviarEmailComAnexos({
     required List<String> destinatarios,
     required String assunto,

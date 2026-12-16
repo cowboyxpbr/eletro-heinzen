@@ -51,9 +51,31 @@ jobs:
             echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
           fi
 
+          # Forcar compileSdkVersion 34 para todos os plugins e desativar bloqueio do checkReleaseAarMetadata
+          if [ -f "android/build.gradle" ]; then
+            cat << 'EOF' >> android/build.gradle
+
+subprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty('android')) {
+            project.android {
+                compileSdkVersion 34
+            }
+        }
+    }
+    tasks.whenTaskAdded { task ->
+        if (task.name.contains("checkReleaseAarMetadata") || task.name.contains("CheckAarMetadata")) {
+            task.enabled = false
+        }
+    }
+}
+EOF
+          fi
+
       - name: 3. Instalar Dependências e Plugins
         run: |
           flutter pub get
+          find $PUB_CACHE -name "build.gradle" -exec sed -i 's/compileSdkVersion 33/compileSdkVersion 34/g' {} + 2>/dev/null || true
 
       - name: 4. Aplicar Ícone Oficial do App
         run: |

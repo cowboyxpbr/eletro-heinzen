@@ -35,99 +35,8 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-                    # Injetar suporte nativo para abrir WhatsApp direto no contato marcado com anexos PDF
-          MAIN_ACT=$(find android -name "MainActivity.kt" | head -n 1)
-          if [ -n "$MAIN_ACT" ]; then
-            cat << 'EOF' > "$MAIN_ACT"
-package com.example.eletro_heinzen
+          echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
 
-import android.content.Intent
-import android.net.Uri
-import androidx.core.content.FileProvider
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
-import java.io.File
-import java.util.ArrayList
-
-class MainActivity: FlutterActivity() {
-    private val CHANNEL = "com.eletroheinzen/whatsapp"
-
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
-            if (call.method == "enviarWhatsAppDireto") {
-                val fone = call.argument<String>("telefone") ?: ""
-                val texto = call.argument<String>("texto") ?: ""
-                val caminhos = call.argument<List<String>>("caminhos") ?: listOf()
-
-                try {
-                    val cleanPhone = fone.replace(Regex("[^0-9]"), "")
-                    val fullPhone = if (cleanPhone.startsWith("55")) cleanPhone else "55$cleanPhone"
-                    val jid = "$fullPhone@s.whatsapp.net"
-
-                    val intent = Intent(if (caminhos.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND)
-                    intent.type = "application/pdf"
-                    intent.putExtra("jid", jid)
-                    intent.putExtra(Intent.EXTRA_TEXT, texto)
-
-                    if (isPackageInstalled("com.whatsapp.w4b")) {
-                        intent.setPackage("com.whatsapp.w4b")
-                    } else if (isPackageInstalled("com.whatsapp")) {
-                        intent.setPackage("com.whatsapp")
-                    }
-
-                    if (caminhos.size > 1) {
-                        val uris = ArrayList<Uri>()
-                        for (p in caminhos) {
-                            val f = File(p)
-                            var u: Uri? = null
-                            try {
-                                u = FileProvider.getUriForFile(this, "${applicationContext.packageName}.flutter_email_sender.fileprovider", f)
-                            } catch (_: Exception) {
-                                u = FileProvider.getUriForFile(this, "${applicationContext.packageName}.flutter.share_provider", f)
-                            }
-                            if (u != null) uris.add(u)
-                        }
-                        intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                    } else if (caminhos.isNotEmpty()) {
-                        val f = File(caminhos[0])
-                        var u: Uri? = null
-                        try {
-                            u = FileProvider.getUriForFile(this, "${applicationContext.packageName}.flutter_email_sender.fileprovider", f)
-                        } catch (_: Exception) {
-                            u = FileProvider.getUriForFile(this, "${applicationContext.packageName}.flutter.share_provider", f)
-                        }
-                        intent.putExtra(Intent.EXTRA_STREAM, u)
-                    }
-
-                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(intent)
-                    result.success(true)
-                } catch (e: Exception) {
-                    result.error("ERRO", e.message, null)
-                }
-            } else {
-                result.notImplemented()
-            }
-        }
-    }
-
-    private fun isPackageInstalled(packageName: String): Boolean {
-        return try {
-            packageManager.getPackageInfo(packageName, 0)
-            true
-        } catch (e: Exception) {
-            false
-        }
-    }
-}
-EOF
-          fi
-echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-
-          # Permissoes de notificacao e de instalacao de atualizacao do Android
           sed -i '/<application/i \    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.VIBRATE"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>' android/app/src/main/AndroidManifest.xml
 
           if [ -f "android/settings.gradle.kts" ]; then
@@ -139,6 +48,97 @@ echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
           else
             sed -i "/dependencies {/a \        classpath 'com.google.gms:google-services:4.4.2'" android/build.gradle
             echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
+          fi
+
+          MAIN_ACT=$(find android -name "MainActivity.kt" | head -n 1)
+          if [ -n "$MAIN_ACT" ]; then
+            cat << 'EOF' > "$MAIN_ACT"
+          package com.example.eletro_heinzen
+
+          import android.content.Intent
+          import android.net.Uri
+          import androidx.core.content.FileProvider
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          import java.io.File
+          import java.util.ArrayList
+
+          class MainActivity: FlutterActivity() {
+              private val CHANNEL = "com.eletroheinzen/whatsapp"
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+                      if (call.method == "enviarWhatsAppDireto") {
+                          val fone = call.argument<String>("telefone") ?: ""
+                          val texto = call.argument<String>("texto") ?: ""
+                          val caminhos = call.argument<List<String>>("caminhos") ?: listOf()
+
+                          try {
+                              val cleanPhone = fone.replace(Regex("[^0-9]"), "")
+                              val fullPhone = if (cleanPhone.startsWith("55")) cleanPhone else "55$cleanPhone"
+                              val jid = "$fullPhone@s.whatsapp.net"
+
+                              val intent = Intent(if (caminhos.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND)
+                              intent.type = "application/pdf"
+                              intent.putExtra("jid", jid)
+                              intent.putExtra(Intent.EXTRA_TEXT, texto)
+
+                              if (isPackageInstalled("com.whatsapp.w4b")) {
+                                  intent.setPackage("com.whatsapp.w4b")
+                              } else if (isPackageInstalled("com.whatsapp")) {
+                                  intent.setPackage("com.whatsapp")
+                              }
+
+                              if (caminhos.size > 1) {
+                                  val uris = ArrayList<Uri>()
+                                  for (p in caminhos) {
+                                      val f = File(p)
+                                      var u: Uri? = null
+                                      try {
+                                          u = FileProvider.getUriForFile(this, "${applicationContext.packageName}.flutter_email_sender.fileprovider", f)
+                                      } catch (_: Exception) {
+                                          u = FileProvider.getUriForFile(this, "${applicationContext.packageName}.flutter.share_provider", f)
+                                      }
+                                      if (u != null) uris.add(u)
+                                  }
+                                  intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                              } else if (caminhos.isNotEmpty()) {
+                                  val f = File(caminhos[0])
+                                  var u: Uri? = null
+                                  try {
+                                      u = FileProvider.getUriForFile(this, "${applicationContext.packageName}.flutter_email_sender.fileprovider", f)
+                                  } catch (_: Exception) {
+                                      u = FileProvider.getUriForFile(this, "${applicationContext.packageName}.flutter.share_provider", f)
+                                  }
+                                  intent.putExtra(Intent.EXTRA_STREAM, u)
+                              }
+
+                              intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                              intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                              startActivity(intent)
+                              result.success(true)
+                          } catch (e: Exception) {
+                              result.error("ERRO", e.message, null)
+                          }
+                      } else {
+                          result.notImplemented()
+                      }
+                  }
+              }
+
+              private fun isPackageInstalled(packageName: String): Boolean {
+                  return try {
+                      packageManager.getPackageInfo(packageName, 0)
+                      true
+                  } catch (e: Exception) {
+                      false
+                  }
+              }
+          }
+          EOF
+            sed -i 's/^          //' "$MAIN_ACT"
           fi
 
       - name: 3. Instalar Dependências e Forçar SDK 34 em Todos os Plugins

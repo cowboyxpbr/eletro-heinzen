@@ -51,33 +51,23 @@ jobs:
             echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
           fi
 
-          # Forcar compileSdkVersion 34 para todos os plugins e desativar bloqueio do checkReleaseAarMetadata
-          if [ -f "android/build.gradle" ]; then
-            cat << 'EOF' >> android/build.gradle
-
-subprojects {
-    afterEvaluate { project ->
-        if (project.hasProperty('android')) {
-            project.android {
-                compileSdkVersion 34
-            }
-        }
-    }
-    tasks.whenTaskAdded { task ->
-        if (task.name.contains("checkReleaseAarMetadata") || task.name.contains("CheckAarMetadata")) {
-            task.enabled = false
-        }
-    }
-}
-EOF
-          fi
-
-      - name: 3. Instalar Dependências e Plugins
+      - name: 3. Instalar Dependências e Forçar SDK 34 em Todos os Plugins
         run: |
           flutter pub get
-          grep -rl "compileSdkVersion 33" /home/runner/ 2>/dev/null | xargs sed -i 's/compileSdkVersion 33/compileSdkVersion 34/g' 2>/dev/null || true
-          grep -rl "compileSdk = 33" /home/runner/ 2>/dev/null | xargs sed -i 's/compileSdk = 33/compileSdk = 34/g' 2>/dev/null || true
-          
+          python3 -c "
+          import glob, os, re
+          targets = glob.glob(os.path.expanduser('~/.pub-cache/**/*.gradle'), recursive=True) + glob.glob('android/**/*.gradle*', recursive=True)
+          for f in targets:
+              try:
+                  with open(f, 'r', encoding='utf-8', errors='ignore') as fp:
+                      c = fp.read()
+                  c = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 34', c)
+                  c = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 34', c)
+                  with open(f, 'w', encoding='utf-8') as fp:
+                      fp.write(c)
+              except Exception:
+                  pass
+          "
 
       - name: 4. Aplicar Ícone Oficial do App
         run: |

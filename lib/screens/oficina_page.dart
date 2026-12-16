@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import '../servico_licenca_bugs.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -320,7 +321,7 @@ class _TelaOficinaState extends State<TelaOficina> {
               ),
             ),
             actions: [
-              TextButton(onPressed: salvando ? null : () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+              TextButton(onPressed: enviando ? null : () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
                 icon: enviando

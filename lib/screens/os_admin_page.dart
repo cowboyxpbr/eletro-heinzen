@@ -1,3 +1,4 @@
+import '../widgets/equipamentos_os_widget.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../servico_licenca_bugs.dart';
 import '../modulo_documentos.dart';

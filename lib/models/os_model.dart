@@ -375,6 +375,45 @@ class CicloOSHelper {
   }
 
   /// Monta descrição para despacho simultâneo (Bancada + Rua) preservando status dos itens
+  static String montarDescricaoDespacho({
+    required String descricaoAtual,
+    required String etapaTitulo,
+    required String instrucoes,
+    List<String> itensEscopoSemValor = const [],
+  }) {
+    final sec = parsearDescricao(descricaoAtual);
+    var baseOriginal = sec.solicitacaoInicial.trim();
+
+    final idxLegado = baseOriginal.indexOf('\n\n⚠️ [ESCRITÓRIO ->');
+    if (idxLegado > 0) {
+      baseOriginal = baseOriginal.substring(0, idxLegado).trim();
+    }
+    final idxLegadoOrc = baseOriginal.indexOf('\n\n⚠️ [CORREÇÃO DE ORÇAMENTO]');
+    if (idxLegadoOrc > 0) {
+      baseOriginal = baseOriginal.substring(0, idxLegadoOrc).trim();
+    }
+
+    final etapaBuf = StringBuffer();
+    if (itensEscopoSemValor.isNotEmpty) {
+      etapaBuf.writeln('Escopo desta etapa:');
+      for (final item in itensEscopoSemValor) {
+        final itemLimpo = ocultarValoresParaTecnico(item).trim();
+        if (itemLimpo.isNotEmpty) {
+          etapaBuf.writeln('• $itemLimpo');
+        }
+      }
+    }
+    if (instrucoes.trim().isNotEmpty) {
+      etapaBuf.writeln('Instruções: ${ocultarValoresParaTecnico(instrucoes).trim()}');
+    }
+
+    return montarDescricaoEstruturada(
+      solicitacaoInicial: baseOriginal,
+      itensPecas: sec.itensPecas,
+      etapaTitulo: etapaTitulo,
+      etapaCorpo: etapaBuf.toString().trim(),
+    );
+  }
   static String montarDescricaoParalela({
     required String descricaoAtual,
     required String tecBancada,

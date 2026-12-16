@@ -75,7 +75,9 @@ EOF
       - name: 3. Instalar Dependências e Plugins
         run: |
           flutter pub get
-          find $PUB_CACHE -name "build.gradle" -exec sed -i 's/compileSdkVersion 33/compileSdkVersion 34/g' {} + 2>/dev/null || true
+          grep -rl "compileSdkVersion 33" /home/runner/ 2>/dev/null | xargs sed -i 's/compileSdkVersion 33/compileSdkVersion 34/g' 2>/dev/null || true
+          grep -rl "compileSdk = 33" /home/runner/ 2>/dev/null | xargs sed -i 's/compileSdk = 33/compileSdk = 34/g' 2>/dev/null || true
+          
 
       - name: 4. Aplicar Ícone Oficial do App
         run: |

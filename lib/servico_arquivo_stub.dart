@@ -1,3 +1,4 @@
+import 'package:url_launcher/url_launcher.dart';
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:async';
 import 'dart:html' as html;
@@ -46,6 +47,29 @@ class ServicoArquivoUniversal {
     await compartilharOuBaixarArquivo(bytes, nomeFinal, 'application/pdf', texto);
   }
 
+  static Future<void> enviarEmailComAnexos({
+    required List<String> destinatarios,
+    required String assunto,
+    required String corpo,
+    required List<Map<String, dynamic>> arquivos,
+  }) async {
+    // 1. Baixa os arquivos PDF reais para a pasta Downloads
+    for (final a in arquivos) {
+      await compartilharOuBaixarArquivo(
+        a['bytes'] as Uint8List,
+        a['nome'] as String,
+        (a['mime'] ?? 'application/pdf').toString(),
+        '',
+      );
+      await Future.delayed(const Duration(milliseconds: 300));
+    }
+    // 2. Abre o Gmail Web com destinatario, assunto e corpo oficial (ZERO LINKS)
+    final dest = destinatarios.join(', ');
+    final urlGmail = Uri.parse(
+      'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
+    );
+    await launchUrl(urlGmail, mode: LaunchMode.externalApplication);
+  }
   static Future<Map<String, dynamic>?> selecionarCertificadoPfx() async {
     final completer = Completer<Map<String, dynamic>?>();
     final input = html.FileUploadInputElement()..accept = '.pfx,.p12';

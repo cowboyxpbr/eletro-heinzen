@@ -1650,21 +1650,23 @@ class PdfEngine {
                     child: pw.ClipRRect(
                       horizontalRadius: 4,
                       verticalRadius: 4,
-                      child: pw.Image(imagemPdf, fit: pw.BoxFit.cover),
+                      child: pw.Center(
+                        child: pw.Image(imagemPdf, fit: pw.BoxFit.contain),
+                      ),
                     ),
                   ),
                   pw.SizedBox(height: 4),
                   pw.Text(
                     _limparTextoPdf(f.legenda.isNotEmpty ? f.legenda : 'Registro de Campo'),
                     textAlign: pw.TextAlign.center,
-                    maxLines: 2,
+                    maxLines: 4,
                     style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold, color: PdfColors.black),
                   ),
                   if (f.avaria.trim().isNotEmpty)
                     pw.Text(
                       _limparTextoPdf(f.avaria),
                       textAlign: pw.TextAlign.center,
-                      maxLines: 2,
+                      maxLines: 4,
                       style: const pw.TextStyle(fontSize: 7, color: _corLaranja),
                     ),
                 ],

@@ -502,17 +502,35 @@ class _TelaClientesState extends State<TelaClientes> {
 
     if (conf == true) {
       final locais = await CacheOffline.carregarClientesLocal();
-      locais.removeWhere((item) => (c.id != null && item.id == c.id) || item.nome.trim().toLowerCase() == c.nome.trim().toLowerCase());
+      locais.removeWhere((item) =>
+          (c.id != null && item.id != null && item.id == c.id) ||
+          item.nome.trim().toLowerCase() == c.nome.trim().toLowerCase() ||
+          (c.documento.trim().isNotEmpty && item.documento.trim() == c.documento.trim()));
       _ordenarAlfabeticamente(locais);
       await CacheOffline.salvarClientesLocal(locais);
       if (mounted) setState(() => _lista = List.from(locais));
-      if (c.id != null) {
-        try {
-          await supabase.from('clientes').delete().eq('id', c.id!).timeout(const Duration(seconds: 4));
-        } catch (_) {}
+
+      bool excluiuRemoto = false;
+      try {
+        if (c.id != null) {
+          final resId = await supabase.from('clientes').delete().eq('id', c.id!).select('id').timeout(const Duration(seconds: 5));
+          excluiuRemoto = resId.isNotEmpty;
+        }
+        if (!excluiuRemoto && c.documento.trim().isNotEmpty) {
+          final resDoc = await supabase.from('clientes').delete().eq('cpf_cnpj', c.documento.trim()).select('id').timeout(const Duration(seconds: 5));
+          excluiuRemoto = resDoc.isNotEmpty;
+        }
+        if (!excluiuRemoto && c.nome.trim().isNotEmpty) {
+          await supabase.from('clientes').delete().eq('nome', c.nome.trim()).timeout(const Duration(seconds: 5));
+        }
+      } catch (e) {
+        debugPrint('Aviso exclusao cliente Supabase: $e');
       }
+
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: Colors.redAccent, content: Text('🗑️ Cliente removido!')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(backgroundColor: Colors.redAccent, content: Text('Cliente removido com sucesso!')),
+        );
       }
     }
   }

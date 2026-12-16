@@ -1288,135 +1288,227 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
     );
   }
 
+  // ============================================================================
+  // TELA CHEIA RESPONSIVA DE DETALHES DA O.S. NA TORRE DE CONTROLE (APP & WEB)
+  // ============================================================================
   void _modalDetalhesOSAdmin(OrdemServico os) {
     final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema);
     final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
+    final obsLimpa = CicloOSHelper.limparObservacaoTecnico(os.observacaoTecnico);
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: corCardFundo,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: corCianoEletrico, width: 1.2),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: const Color(0xFF0B111E),
+          appBar: AppBar(
+            backgroundColor: corCardFundo,
+            elevation: 1,
+            title: Text("O.S. #${os.numeroOS} • Torre de Controle", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+            actions: [
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: _corStatus(os.status).withOpacity(0.2), borderRadius: BorderRadius.circular(6)),
+                child: Text(os.status.toUpperCase(), style: TextStyle(color: _corStatus(os.status), fontSize: 11, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+          body: Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 1050),
+              padding: const EdgeInsets.all(16),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(color: _corPrioridade(os.prioridade).withAlpha(40), borderRadius: BorderRadius.circular(6), border: Border.all(color: _corPrioridade(os.prioridade))),
-                      child: Text("${os.numeroOS} • ${os.prioridade.toUpperCase()}", style: TextStyle(color: _corPrioridade(os.prioridade), fontWeight: FontWeight.bold, fontSize: 11)),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 19, color: corTextoClaro)),
+                            const SizedBox(height: 6),
+                            if (os.telefone.isNotEmpty) Text("📞 Telefone: ${os.telefone}", style: const TextStyle(fontSize: 12.5, color: corCianoSuave)),
+                            if (os.endereco.isNotEmpty) Text("📍 Endereço: ${os.endereco}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                Chip(
+                                  backgroundColor: const Color(0xFF142030),
+                                  label: Text("Técnico: ${os.tecnicoDesignado}", style: const TextStyle(fontSize: 11, color: corTextoClaro)),
+                                ),
+                                Chip(
+                                  backgroundColor: const Color(0xFF142030),
+                                  label: Text("Prioridade: ${os.prioridade}", style: TextStyle(fontSize: 11, color: _corPrioridade(os.prioridade), fontWeight: FontWeight.bold)),
+                                ),
+                                Chip(
+                                  backgroundColor: const Color(0xFF142030),
+                                  label: Text("Abertura: ${os.dataAbertura}", style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    Text(os.status.toUpperCase(), style: TextStyle(color: _corStatus(os.status), fontWeight: FontWeight.bold, fontSize: 11)),
+                    const SizedBox(height: 12),
+
+                    if (frentes.temFrentesParalelas) ...[
+                      Card(
+                        color: const Color(0xFF101C2E),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text("⚡ STATUS DAS FRENTES DE EXECUÇÃO:", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: frentes.bancadaConcluida ? corVerdeWhats.withOpacity(0.12) : Colors.orangeAccent.withOpacity(0.12),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: frentes.bancadaConcluida ? corVerdeWhats : Colors.orangeAccent),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text("🛠️ Bancada: ${frentes.statusBancada}", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: frentes.bancadaConcluida ? corVerdeWhats : Colors.orangeAccent)),
+                                          Text("Técnico: ${frentes.tecBancada.isNotEmpty ? frentes.tecBancada : '-'}", style: const TextStyle(fontSize: 10, color: Colors.white70)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: frentes.ruaConcluida ? corVerdeWhats.withOpacity(0.12) : corCianoEletrico.withOpacity(0.12),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: frentes.ruaConcluida ? corVerdeWhats : corCianoEletrico),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text("🚗 Rua: ${frentes.statusRua}", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: frentes.ruaConcluida ? corVerdeWhats : corCianoEletrico)),
+                                          Text("Técnico: ${frentes.tecRua.isNotEmpty ? frentes.tecRua : '-'}", style: const TextStyle(fontSize: 10, color: Colors.white70)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    if (os.equipamentos.isNotEmpty) ...[
+                      SecaoEquipamentosOS(
+                        equipamentos: os.equipamentos,
+                        podeEditar: false,
+                        exibirValores: true,
+                        onAlterar: (_) async {},
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text("Solicitação Inicial / Parecer:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corCianoEletrico)),
+                            const SizedBox(height: 6),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
+                              child: Text(sec.solicitacaoInicial.isNotEmpty ? sec.solicitacaoInicial : 'Sem solicitação.', style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
+                            ),
+                            if (sec.itensPecas.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              const Text("Peças & Serviços do Escopo:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corCianoEletrico)),
+                              const SizedBox(height: 6),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: sec.itensEstruturados.map((it) {
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 2),
+                                      child: Row(
+                                        children: [
+                                          Icon(it.concluido ? Icons.check_circle : Icons.radio_button_unchecked, size: 14, color: it.concluido ? corVerdeWhats : Colors.grey),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              it.descricao,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: it.concluido ? corVerdeWhats : corTextoClaro,
+                                                fontWeight: it.concluido ? FontWeight.bold : FontWeight.normal,
+                                              ),
+                                            ),
+                                          ),
+                                          if (it.concluido && it.dataConclusao.isNotEmpty)
+                                            Text("(${it.dataConclusao})", style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                        ],
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    if (obsLimpa.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Card(
+                        color: const Color(0xFF0E2215),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.assignment_turned_in_rounded, size: 16, color: corVerdeWhats),
+                                  SizedBox(width: 6),
+                                  Text("Histórico Oficial de Laudos & Devolutivas:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corVerdeWhats)),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(8)),
+                                child: Text(obsLimpa, style: const TextStyle(fontSize: 12.5, height: 1.4, color: corTextoClaro)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 10),
-                Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: corTextoClaro)),
-                Text("📄 CPF/CNPJ: ${_mapaDocClientesAdm[os.cliente.trim().toLowerCase()] ?? 'Não informado'}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                if (os.telefone.isNotEmpty) Text("📞 Telefone: ${os.telefone}", style: const TextStyle(fontSize: 11.5, color: corCianoSuave)),
-                if (os.endereco.isNotEmpty) Text("📍 Endereço: ${os.endereco}", style: const TextStyle(fontSize: 11.5, color: corTextoClaro)),
-                const SizedBox(height: 10),
-                Text("👤 Técnico Designado: ${os.tecnicoDesignado}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
-                Text("📅 Aberta em: ${os.dataAbertura}", style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                if (os.equipamentos.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  const Text("Equipamentos Avaliados:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: os.equipamentos
-                        .map((e) => Chip(
-                              visualDensity: VisualDensity.compact,
-                              backgroundColor: const Color(0xFF142030),
-                              label: Text("${e.tipo} • ${e.marca} ${e.modelo}".trim(), style: const TextStyle(fontSize: 10.5, color: corTextoClaro)),
-                            ))
-                        .toList(),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                const Text("Solicitação / Parecer Técnico:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corTextoClaro)),
-                const SizedBox(height: 4),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
-                  child: Text(sec.solicitacaoInicial, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
-                ),
-                if (sec.itensPecas.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  const Text("Peças & Serviços:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
-                  const SizedBox(height: 4),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
-                    child: Text(sec.itensPecas.map((e) => "• $e").join('\n'), style: const TextStyle(fontSize: 12, color: corTextoClaro)),
-                  ),
-                ],
-                if (frentes.temFrentesParalelas) _construirBlocoFrentesParalelas(frentes),
-                if (sec.etapaCorpo.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text("Etapa Atual (${sec.etapaTitulo}):", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amberAccent)),
-                  const SizedBox(height: 4),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: Colors.amberAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.amberAccent.withOpacity(0.35))),
-                    child: Text(sec.etapaCorpo, style: const TextStyle(fontSize: 12, color: corTextoClaro)),
-                  ),
-                ],
-                if (os.observacaoTecnico != null && os.observacaoTecnico!.trim().isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  const Text("Laudos / Devolutivas:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corVerdeWhats)),
-                  const SizedBox(height: 4),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(8), border: Border.all(color: corVerdeWhats.withOpacity(0.5))),
-                    child: Text(_formatarLaudoNumerado(os.observacaoTecnico), style: const TextStyle(fontSize: 12, height: 1.45, color: corVerdeWhats)),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
-                      icon: const Icon(Icons.alt_route_rounded, size: 16),
-                      label: const Text('Despachar Destino'),
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _modalDespacharCicloOS(os);
-                      },
-                    ),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(side: const BorderSide(color: corCianoEletrico), foregroundColor: corCianoEletrico),
-                      icon: const Icon(Icons.edit_note, size: 16),
-                      label: const Text('Editar'),
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _modalEditarOSCompleta(os);
-                      },
-                    ),
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.grey)),
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Fechar', style: TextStyle(color: Colors.white70)),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -1424,7 +1516,7 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
     );
   }
 
-  List<String> _extrairItensOrcamentoSemPreco(Map<String, dynamic>? orc) {
+    List<String> _extrairItensOrcamentoSemPreco(Map<String, dynamic>? orc) {
     if (orc == null) return [];
     final List<String> lista = [];
     if (orc['itens_lista'] != null && orc['itens_lista'] is List) {
@@ -1948,34 +2040,81 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
                           return;
                         }
 
-                        // Trava amigável se ainda houver frente em execução parcial antes de faturar
-                        if (destinoEscolhido == 'Faturamento' &&
-                            (os.status.toLowerCase().contains('parcial') ||
-                                (frentesAtual.temFrentesParalelas && (frentesAtual.bancadaAtiva || frentesAtual.ruaAtiva)))) {
-                          final frentePendente = frentesAtual.bancadaAtiva
-                              ? 'Bancada (com ${frentesAtual.tecBancada})'
-                              : 'Rua (com ${frentesAtual.tecRua})';
-                          final confParcial = await showDialog<bool>(
-                            context: ctx,
-                            builder: (c2) => AlertDialog(
-                              backgroundColor: corCardFundo,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Colors.amberAccent)),
-                              title: const Text('⚠️ Execução Parcial em Aberto', style: TextStyle(color: Colors.amberAccent, fontSize: 15, fontWeight: FontWeight.bold)),
-                              content: Text('A frente de $frentePendente ainda não finalizou. Deseja enviar para Faturamento mesmo assim?'),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(c2, false), child: const Text('Aguardar Finalizar', style: TextStyle(color: Colors.grey))),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
-                                  onPressed: () => Navigator.pop(c2, true),
-                                  child: const Text('Faturar Assim Mesmo'),
+                        // BLOQUEIO RIGIDO DE FATURAMENTO SE HOUVER ITENS PENDENTES NA BANCADA OU NA RUA
+                        if (destinoEscolhido == 'Faturamento') {
+                          final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
+                          final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema);
+
+                          final bool temItensPendentesBancada = frentes.temFrenteBancada && frentes.itensBancada.any((i) => !i.concluido);
+                          final bool temItensPendentesRua = frentes.temFrenteRua && frentes.itensRua.any((i) => !i.concluido);
+                          final bool temItensPendentesGerais = !frentes.temFrentesParalelas && sec.itensEstruturados.any((i) => !i.concluido);
+                          final bool frentesNaoConcluidas = frentes.temFrentesParalelas && (frentes.bancadaAtiva || frentes.ruaAtiva);
+
+                          if (temItensPendentesBancada || temItensPendentesRua || temItensPendentesGerais || frentesNaoConcluidas) {
+                            final List<String> pendencias = [];
+                            if (frentes.bancadaAtiva || temItensPendentesBancada) pendencias.add('Bancada/Oficina');
+                            if (frentes.ruaAtiva || temItensPendentesRua) pendencias.add('Atendimento de Campo/Rua');
+
+                            await showDialog(
+                              context: ctx,
+                              builder: (c2) => AlertDialog(
+                                backgroundColor: corCardFundo,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.redAccent, width: 2)),
+                                title: const Row(
+                                  children: [
+                                    Icon(Icons.block_rounded, color: Colors.redAccent, size: 26),
+                                    SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Faturamento Bloqueado',
+                                        style: TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          );
-                          if (confParcial != true) return;
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Esta O.S. NÃO pode ser enviada para Faturamento porque ainda existem peças ou serviços pendentes de execução:',
+                                      style: TextStyle(color: corTextoClaro, fontSize: 12.5),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(color: Colors.redAccent.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Frentes com pendência: ${pendencias.isNotEmpty ? pendencias.join(" e ") : "Itens do escopo"}',
+                                            style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.bold),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          const Text(
+                                            'Despache a O.S. para a Bancada ou para a Rua para que os técnicos concluam todos os itens antes de faturar.',
+                                            style: TextStyle(color: Colors.white70, fontSize: 11),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                actions: [
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black),
+                                    onPressed: () => Navigator.pop(c2),
+                                    child: const Text('OK, Entendido', style: TextStyle(fontWeight: FontWeight.bold)),
+                                  ),
+                                ],
+                              ),
+                            );
+                            return; // BLOQUEIA RIGIDAMENTE
+                          }
                         }
 
-                        setD(() => enviando = true);
+                                                setD(() => enviando = true);
                         try {
                           String novoStatus = CicloOSStatus.pendenteRua;
                           String novaPrioridade = os.prioridade;

@@ -1135,30 +1135,223 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                       return;
                                     }
 
+                                    await ServicoArquivoUniversal.enviarEmailComAnexos(
+                                      destinatarios: listaEmails,
+                                      assunto: assunto,
+                                      corpo: corpo,
+                                      arquivos: anexos,
+                                    );
+                                    if (dCtx.mounted) {
+                                      ScaffoldMessenger.of(dCtx).showSnackBar(
+                                        SnackBar(
+                                          backgroundColor: corCianoEletrico,
+                                          content: Text('✉️ E-mail aberto para $dest com ${anexos.length} PDF(s) em anexo real (zero links).'),
+                                        ),
+                                      );
+                                    }
+                                  },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  // 3. ENVIAR PELO WHATSAPP (ANEXOS PDF REAIS - ZERO LINKS)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF102618),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: corVerdeWhats.withOpacity(0.4)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.chat_rounded, color: corVerdeWhats, size: 16),
+                            const SizedBox(width: 5),
+                            const Expanded(child: Text('3. ENVIAR PELO WHATSAPP:', style: TextStyle(color: corVerdeWhats, fontSize: 10.5, fontWeight: FontWeight.bold))),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(side: const BorderSide(color: corVerdeWhats), visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2)),
+                              icon: const Icon(Icons.tune_rounded, size: 12, color: corVerdeWhats),
+                              label: Text('${obterZapsSelecionados().length} contato(s)', style: const TextStyle(fontSize: 10.5, color: corVerdeWhats)),
+                              onPressed: () {
+                                showDialog(
+                                  context: dCtx,
+                                  builder: (zCtx) => StatefulBuilder(
+                                    builder: (zCtx, setZ) => AlertDialog(
+                                      backgroundColor: corCardFundo,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: corVerdeWhats)),
+                                      title: const Text('Marque os Contatos de WhatsApp', style: TextStyle(color: corVerdeWhats, fontSize: 13, fontWeight: FontWeight.bold)),
+                                      content: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (whatsSindico.isNotEmpty)
+                                            CheckboxListTile(
+                                              value: zapSindicoSel,
+                                              dense: true,
+                                              activeColor: corVerdeWhats,
+                                              title: Text('👔 Síndico: $nomeSindico', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                              subtitle: Text(whatsSindico, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                              onChanged: (v) {
+                                                setZ(() => zapSindicoSel = v ?? false);
+                                                setN(() { if (v == true) whatsCtrl.text = whatsSindico; });
+                                              },
+                                            ),
+                                          if (whatsZelador.isNotEmpty)
+                                            CheckboxListTile(
+                                              value: zapZeladorSel,
+                                              dense: true,
+                                              activeColor: Colors.amberAccent,
+                                              title: Text('🔧 Zelador: $nomeZelador', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                              subtitle: Text(whatsZelador, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                              onChanged: (v) {
+                                                setZ(() => zapZeladorSel = v ?? false);
+                                                setN(() { if (v == true) whatsCtrl.text = whatsZelador; });
+                                              },
+                                            ),
+                                          if (whatsAdm.isNotEmpty)
+                                            CheckboxListTile(
+                                              value: zapAdmSel,
+                                              dense: true,
+                                              activeColor: Colors.purpleAccent,
+                                              title: Text('🏢 Adm: $nomeAdm', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                                              subtitle: Text(whatsAdm, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                              onChanged: (v) {
+                                                setZ(() => zapAdmSel = v ?? false);
+                                                setN(() { if (v == true) whatsCtrl.text = whatsAdm; });
+                                              },
+                                            ),
+                                        ],
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          child: const Text('Marcar Todos', style: TextStyle(fontSize: 11, color: corVerdeWhats)),
+                                          onPressed: () {
+                                            setZ(() { zapSindicoSel = whatsSindico.isNotEmpty; zapZeladorSel = whatsZelador.isNotEmpty; zapAdmSel = whatsAdm.isNotEmpty; });
+                                            setN(() {});
+                                          },
+                                        ),
+                                        ElevatedButton(
+                                          style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+                                          child: const Text('OK'),
+                                          onPressed: () => Navigator.pop(zCtx),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: whatsCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(labelText: 'WhatsApp Destino (número ativo)', isDense: true),
+                        ),
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 9)),
+                            icon: const Icon(Icons.attach_file_rounded, size: 16),
+                            label: Text(
+                              obterZapsSelecionados().length > 1
+                                  ? '🟢 Enviar PDFs Anexados no WhatsApp (${obterZapsSelecionados().length} contatos)'
+                                  : '🟢 Enviar PDF(s) Anexado(s) no WhatsApp',
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                            ),
+                            onPressed: carregandoArq
+                                ? null
+                                : () async {
+                                    if (!incluirNF && !incluirBoleto) {
+                                      ScaffoldMessenger.of(dCtx).showSnackBar(const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque Nota Fiscal e/ou Boleto acima!')));
+                                      return;
+                                    }
+
+                                    final listaDestinatarios = obterZapsSelecionados();
+                                    final digitado = whatsCtrl.text.trim();
+                                    final digDigitado = digitado.replaceAll(RegExp(r'[^0-9]'), '');
+                                    if (digDigitado.isNotEmpty) {
+                                      final jaNaLista = listaDestinatarios.any((d) => d['fone']!.replaceAll(RegExp(r'[^0-9]'), '') == digDigitado);
+                                      if (!jaNaLista) {
+                                        if (listaDestinatarios.length <= 1) {
+                                          listaDestinatarios
+                                            ..clear()
+                                            ..add({'cargo': 'Contato', 'nome': cliNome, 'fone': digitado, 'icone': '📱'});
+                                        } else {
+                                          listaDestinatarios.add({'cargo': 'Contato', 'nome': cliNome, 'fone': digitado, 'icone': '📱'});
+                                        }
+                                      }
+                                    }
+
+                                    final destinatariosValidos = listaDestinatarios.where((d) {
+                                      final dig = (d['fone'] ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+                                      return dig.length >= 10;
+                                    }).toList();
+
+                                    if (destinatariosValidos.isEmpty) {
+                                      ScaffoldMessenger.of(dCtx).showSnackBar(
+                                        const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Informe ou selecione um número de WhatsApp válido (com DDD)!')),
+                                      );
+                                      return;
+                                    }
+
+                                    setN(() => carregandoArq = true);
+                                    final arquivosZap = (await baixarArquivosSelecionadosNoAparelho())
+                                        .where((a) => (a['nome'] as String).toLowerCase().endsWith('.pdf'))
+                                        .toList();
+                                    setN(() => carregandoArq = false);
+
+                                    if (arquivosZap.isEmpty) {
+                                      if (dCtx.mounted) {
+                                        ScaffoldMessenger.of(dCtx).showSnackBar(
+                                          const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Nenhum arquivo PDF disponível para anexar no WhatsApp.')),
+                                        );
+                                      }
+                                      return;
+                                    }
+
                                     if (!kIsWeb) {
+                                      final primeiro = destinatariosValidos.first;
+                                      final textoZap = montarTextoWhats(nomeDest: primeiro['nome']);
+                                      final foneLimpo = primeiro['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
                                       try {
-                                        await Clipboard.setData(ClipboardData(text: dest));
+                                        await Clipboard.setData(ClipboardData(text: foneLimpo));
                                       } catch (_) {}
                                       if (dCtx.mounted) {
                                         ScaffoldMessenger.of(dCtx).showSnackBar(
                                           SnackBar(
-                                            backgroundColor: corCianoEletrico,
-                                            content: Text('✉️ Anexos preparados! Destinatário copiado: $dest'),
+                                            backgroundColor: corVerdeWhats,
+                                            content: Text('📎 ${arquivosZap.length} PDF(s) prontos! Selecione "${primeiro['nome']}" ($foneLimpo) no WhatsApp para concluir o envio.'),
                                           ),
                                         );
                                       }
-                                      await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
+                                      await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, textoZap);
                                     } else {
-                                      await ServicoArquivoUniversal.compartilharVariosArquivos(anexos, corpo, assunto: assunto);
-                                      final urlGmail = Uri.parse(
-                                        'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',
-                                      );
-                                      await launchUrl(urlGmail, mode: LaunchMode.externalApplication);
+                                      await ServicoArquivoUniversal.compartilharVariosArquivos(arquivosZap, '');
+                                      for (final dest in destinatariosValidos) {
+                                        final dig = dest['fone']!.replaceAll(RegExp(r'[^0-9]'), '');
+                                        final fone = dig.startsWith('55') ? dig : '55$dig';
+                                        final textoZap = montarTextoWhats(nomeDest: dest['nome']);
+                                        await launchUrl(
+                                          Uri.parse('https://web.whatsapp.com/send?phone=$fone&text=${Uri.encodeComponent(textoZap)}'),
+                                          mode: LaunchMode.externalApplication,
+                                        );
+                                        await Future.delayed(const Duration(milliseconds: 600));
+                                      }
                                       if (dCtx.mounted) {
                                         ScaffoldMessenger.of(dCtx).showSnackBar(
                                           SnackBar(
-                                            backgroundColor: corCianoEletrico,
-                                            content: Text('✉️ Gmail aberto para $dest e ${anexos.length} anexo(s) baixado(s) para anexar.'),
+                                            backgroundColor: corVerdeWhats,
+                                            duration: const Duration(seconds: 6),
+                                            content: Text(
+                                              '📎 ${arquivosZap.length} PDF(s) salvos na pasta Downloads e WhatsApp Web aberto (${destinatariosValidos.first['nome']}). Arraste/anexe os PDFs na conversa para concluir o envio.',
+                                            ),
                                           ),
                                         );
                                       }

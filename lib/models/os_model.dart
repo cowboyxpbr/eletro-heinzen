@@ -19,66 +19,147 @@ class CicloOSStatus {
   static const String cancelada = 'Cancelada';
 }
 
+class ItemEscopoExecucao {
+  String descricao;
+  bool concluido;
+  String dataConclusao;
+  String tecnicoConclusao;
+
+  ItemEscopoExecucao({
+    required this.descricao,
+    this.concluido = false,
+    this.dataConclusao = '',
+    this.tecnicoConclusao = '',
+  });
+
+  String formatarParaTexto() {
+    final dLimpa = descricao.trim();
+    if (concluido) {
+      final info = [
+        if (dataConclusao.isNotEmpty) dataConclusao,
+        if (tecnicoConclusao.isNotEmpty) tecnicoConclusao,
+      ].join(' - ');
+      return '[x] $dLimpa${info.isNotEmpty ? " (Executado: $info)" : ""}';
+    }
+    return '[ ] $dLimpa';
+  }
+
+  factory ItemEscopoExecucao.deTexto(String linha) {
+    var txt = linha.trim();
+    if (txt.startsWith('•')) txt = txt.substring(1).trim();
+    if (txt.startsWith('-')) txt = txt.substring(1).trim();
+
+    bool conc = false;
+    String dt = '';
+    String tec = '';
+
+    if (txt.startsWith('[x]') || txt.startsWith('[X]')) {
+      conc = true;
+      txt = txt.substring(3).trim();
+    } else if (txt.startsWith('[ ]')) {
+      conc = false;
+      txt = txt.substring(3).trim();
+    }
+
+    final regInfo = RegExp(r'\(Executado:\s*([^)]*)\)', caseSensitive: false);
+    final m = regInfo.firstMatch(txt);
+    if (m != null) {
+      final partes = (m.group(1) ?? '').split('-');
+      if (partes.isNotEmpty) dt = partes[0].trim();
+      if (partes.length > 1) tec = partes[1].trim();
+      txt = txt.replaceAll(regInfo, '').trim();
+    }
+
+    return ItemEscopoExecucao(
+      descricao: txt,
+      concluido: conc,
+      dataConclusao: dt,
+      tecnicoConclusao: tec,
+    );
+  }
+}
+
 class SecoesDescricaoOS {
   final String solicitacaoInicial;
   final List<String> itensPecas;
+  final List<ItemEscopoExecucao> itensEstruturados;
   final String etapaTitulo;
   final String etapaCorpo;
 
   const SecoesDescricaoOS({
     required this.solicitacaoInicial,
     this.itensPecas = const [],
+    this.itensEstruturados = const [],
     required this.etapaTitulo,
     required this.etapaCorpo,
   });
+
+  int get totalItens => itensEstruturados.length;
+  int get totalConcluidos => itensEstruturados.where((i) => i.concluido).length;
+  int get totalPendentes => totalItens - totalConcluidos;
+  bool get todosConcluidos => totalItens > 0 && totalPendentes == 0;
 }
 
 class FrentesParalelasOS {
   final bool temFrenteBancada;
-  final String statusBancada; // ATIVA | CONCLUIDA
+  final String statusBancada; // ATIVA | CONCLUIDA | PARCIAL
   final String tecBancada;
   final String escopoBancada;
+  final List<ItemEscopoExecucao> itensBancada;
 
   final bool temFrenteRua;
-  final String statusRua; // PENDENTE | ANDAMENTO | CONCLUIDA
+  final String statusRua; // PENDENTE | ANDAMENTO | CONCLUIDA | PARCIAL
   final String tecRua;
   final String prioridadeRua;
   final String escopoRua;
+  final List<ItemEscopoExecucao> itensRua;
 
   const FrentesParalelasOS({
     this.temFrenteBancada = false,
     this.statusBancada = '',
     this.tecBancada = '',
     this.escopoBancada = '',
+    this.itensBancada = const [],
     this.temFrenteRua = false,
     this.statusRua = '',
     this.tecRua = '',
     this.prioridadeRua = 'Normal',
     this.escopoRua = '',
+    this.itensRua = const [],
   });
 
   bool get temFrentesParalelas => temFrenteBancada || temFrenteRua;
-  bool get bancadaAtiva => temFrenteBancada && statusBancada == 'ATIVA';
+  bool get bancadaAtiva => temFrenteBancada && statusBancada != 'CONCLUIDA';
   bool get bancadaConcluida => temFrenteBancada && statusBancada == 'CONCLUIDA';
-  bool get ruaAtiva => temFrenteRua && (statusRua == 'PENDENTE' || statusRua == 'ANDAMENTO');
+  bool get ruaAtiva => temFrenteRua && statusRua != 'CONCLUIDA';
   bool get ruaPendente => temFrenteRua && statusRua == 'PENDENTE';
   bool get ruaAndamento => temFrenteRua && statusRua == 'ANDAMENTO';
   bool get ruaConcluida => temFrenteRua && statusRua == 'CONCLUIDA';
+
+  int get totalItensGeral => itensBancada.length + itensRua.length;
+  int get totalConcluidosGeral =>
+      itensBancada.where((i) => i.concluido).length +
+      itensRua.where((i) => i.concluido).length;
+  int get totalPendentesGeral => totalItensGeral - totalConcluidosGeral;
+  bool get todosItensGeralConcluidos => totalItensGeral > 0 && totalPendentesGeral == 0;
 }
 
 class CicloOSHelper {
-  /// Limpa tags técnicas JSON, mensagens automáticas de sistema e avisos operacionais
+  /// Limpeza RÍGIDA universal de qualquer tag técnica JSON e mensagens automáticas
   static String limparObservacaoTecnico(String? raw) {
     if (raw == null || raw.trim().isEmpty) return '';
     String s = raw
-        .replaceAll(RegExp(r'\[ORC_CLOUD\].*?\[/ORC_CLOUD\]', dotAll: true), '')
-        .replaceAll(RegExp(r'\[FIN_JSON\].*?\[/FIN_JSON\]', dotAll: true), '')
-        .replaceAll(RegExp(r'\[CAD_EXTRA\].*?\[/CAD_EXTRA\]', dotAll: true), '')
-        .replaceAll(RegExp(r'\[SEG_MASTER\].*?\[/SEG_MASTER\]', dotAll: true), '')
-        .replaceAll(RegExp(r'\[CFG_FISCAL\].*?\[/CFG_FISCAL\]', dotAll: true), '')
-        .replaceAll(RegExp(r'\[PERM\].*?\[/PERM\]', dotAll: true), '')
-        .replaceAll(RegExp(r'\[HIST_LOCAL\].*?\[/HIST_LOCAL\]', dotAll: true), '')
-        .replaceAll(RegExp(r'\[AG_JSON\].*?\[/AG_JSON\]', dotAll: true), '');
+        .replaceAll(RegExp(r'\[ORC_CLOUD\][\s\S]*?\[/ORC_CLOUD\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[FIN_JSON\][\s\S]*?\[/FIN_JSON\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[CAD_EXTRA\][\s\S]*?\[/CAD_EXTRA\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[SEG_MASTER\][\s\S]*?\[/SEG_MASTER\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[CFG_FISCAL\][\s\S]*?\[/CFG_FISCAL\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[PERM\][\s\S]*?\[/PERM\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[HIST_LOCAL\][\s\S]*?\[/HIST_LOCAL\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\[AG_JSON\][\s\S]*?\[/AG_JSON\]', caseSensitive: false), '');
+
+    // Remove qualquer JSON vazado sem tag de fechamento (ex: {"id":..., "cliente_nome":...})
+    s = s.replaceAll(RegExp(r'\{"[a-zA-Z0-9_-]+"\s*:[\s\S]*', caseSensitive: false), '');
 
     // Remove mensagens automáticas de sistema de despacho / torre / orçamento
     s = s
@@ -95,7 +176,7 @@ class CicloOSHelper {
   /// Remove qualquer referência monetária (R$) para visão de técnicos
   static String ocultarValoresParaTecnico(String texto) {
     if (texto.trim().isEmpty) return '';
-    var limpo = texto;
+    var limpo = limparObservacaoTecnico(texto);
     limpo = limpo.replaceAll(RegExp(r'\(\s*R\$\s*[\d\.,]+\s*\)', caseSensitive: false), '');
     limpo = limpo.replaceAll(
       RegExp(r'•?\s*(?:Unit(?:ário)?|Subtotal|Total(?:\s+Geral)?|Valor(?:\s+Unit\.?)?)\s*:\s*R?\$?\s*[\d\.,]+', caseSensitive: false),
@@ -110,30 +191,39 @@ class CicloOSHelper {
 
   static String _removerBlocosParalelos(String txt) {
     var limpo = txt;
-    limpo = limpo.replaceAll(RegExp(r'=== FRENTE BANCADA .*?=== FIM FRENTE BANCADA ===', dotAll: true), '');
-    limpo = limpo.replaceAll(RegExp(r'=== FRENTE RUA .*?=== FIM FRENTE RUA ===', dotAll: true), '');
+    limpo = limpo.replaceAll(RegExp(r'=== FRENTE BANCADA [\s\S]*?=== FIM FRENTE BANCADA ===', caseSensitive: false), '');
+    limpo = limpo.replaceAll(RegExp(r'=== FRENTE RUA [\s\S]*?=== FIM FRENTE RUA ===', caseSensitive: false), '');
     return limpo.trim();
   }
 
-  /// Lê os blocos de Bancada e Rua quando a O.S. foi despachada em paralelo
+  /// Lê os blocos de Bancada e Rua com seus respectivos itens e status de execução
   static FrentesParalelasOS parsearFrentesParalelas(String descricaoCompleta, {bool ocultarValores = false}) {
     var txt = descricaoCompleta;
     if (ocultarValores) {
       txt = ocultarValoresParaTecnico(txt);
+    } else {
+      txt = limparObservacaoTecnico(txt);
     }
 
     bool temB = false;
     String stB = '';
     String tecB = '';
     String escB = '';
+    final List<ItemEscopoExecucao> itensB = [];
 
-    final regB = RegExp(r'=== FRENTE BANCADA \[([A-Z]+)\](?:\s*\|\s*TEC:([^=\n]*))?===\r?\n?(.*?)\r?\n?=== FIM FRENTE BANCADA ===', dotAll: true);
+    final regB = RegExp(r'=== FRENTE BANCADA \[([A-Z]+)\](?:\s*\|\s*TEC:([^=\n]*))?===\r?\n?([\s\S]*?)\r?\n?=== FIM FRENTE BANCADA ===', caseSensitive: false);
     final mB = regB.firstMatch(txt);
     if (mB != null) {
       temB = true;
-      stB = (mB.group(1) ?? 'ATIVA').trim();
+      stB = (mB.group(1) ?? 'ATIVA').trim().toUpperCase();
       tecB = (mB.group(2) ?? '').trim().toLowerCase();
       escB = (mB.group(3) ?? '').trim();
+      for (final linha in escB.split('\n')) {
+        final l = linha.trim();
+        if (l.startsWith('•') || l.startsWith('-') || l.startsWith('[x]') || l.startsWith('[ ]')) {
+          itensB.add(ItemEscopoExecucao.deTexto(l));
+        }
+      }
     }
 
     bool temR = false;
@@ -141,16 +231,23 @@ class CicloOSHelper {
     String tecR = '';
     String prioR = 'Normal';
     String escR = '';
+    final List<ItemEscopoExecucao> itensR = [];
 
-    final regR = RegExp(r'=== FRENTE RUA \[([A-Z]+)\](?:\s*\|\s*TEC:([^|\n=]*))?(?:\s*\|\s*PRIO:([^=\n]*))?===\r?\n?(.*?)\r?\n?=== FIM FRENTE RUA ===', dotAll: true);
+    final regR = RegExp(r'=== FRENTE RUA \[([A-Z]+)\](?:\s*\|\s*TEC:([^|\n=]*))?(?:\s*\|\s*PRIO:([^=\n]*))?===\r?\n?([\s\S]*?)\r?\n?=== FIM FRENTE RUA ===', caseSensitive: false);
     final mR = regR.firstMatch(txt);
     if (mR != null) {
       temR = true;
-      stR = (mR.group(1) ?? 'PENDENTE').trim();
+      stR = (mR.group(1) ?? 'PENDENTE').trim().toUpperCase();
       tecR = (mR.group(2) ?? '').trim().toLowerCase();
       prioR = (mR.group(3) ?? 'Normal').trim();
       if (prioR.isEmpty) prioR = 'Normal';
       escR = (mR.group(4) ?? '').trim();
+      for (final linha in escR.split('\n')) {
+        final l = linha.trim();
+        if (l.startsWith('•') || l.startsWith('-') || l.startsWith('[x]') || l.startsWith('[ ]')) {
+          itensR.add(ItemEscopoExecucao.deTexto(l));
+        }
+      }
     }
 
     return FrentesParalelasOS(
@@ -158,19 +255,23 @@ class CicloOSHelper {
       statusBancada: stB,
       tecBancada: tecB,
       escopoBancada: escB,
+      itensBancada: itensB,
       temFrenteRua: temR,
       statusRua: stR,
       tecRua: tecR,
       prioridadeRua: prioR,
       escopoRua: escR,
+      itensRua: itensR,
     );
   }
 
-  /// Extrai de forma limpa Solicitação/Parecer, Peças/Serviços e Etapa Atual
+  /// Extrai Solicitação, Peças/Serviços (DEDUPLICADOS) e Etapa Atual
   static SecoesDescricaoOS parsearDescricao(String descricaoCompleta, {bool ocultarValores = false}) {
-    var txt = _removerBlocosParalelos(descricaoCompleta).replaceAll(RegExp(r'\[AG_JSON\].*?\[/AG_JSON\]', dotAll: true), '').trim();
+    var txt = _removerBlocosParalelos(descricaoCompleta).replaceAll(RegExp(r'\[AG_JSON\][\s\S]*?\[/AG_JSON\]', caseSensitive: false), '').trim();
     if (ocultarValores) {
       txt = ocultarValoresParaTecnico(txt);
+    } else {
+      txt = limparObservacaoTecnico(txt);
     }
 
     const marcadorEtapa = '=== ETAPA ATUAL:';
@@ -196,15 +297,25 @@ class CicloOSHelper {
       }
     }
 
-    List<String> pecas = [];
+    final List<String> pecas = [];
+    final List<ItemEscopoExecucao> itensEst = [];
+    final Set<String> chavesVistas = {};
+
     if (partePrincipal.contains(marcadorPecas)) {
       final idxP = partePrincipal.indexOf(marcadorPecas);
       final blocoPecas = partePrincipal.substring(idxP + marcadorPecas.length).trim();
       partePrincipal = partePrincipal.substring(0, idxP).trim();
+
       for (final linha in blocoPecas.split('\n')) {
         var item = linha.trim();
-        if (item.startsWith('•')) item = item.substring(1).trim();
-        if (item.isNotEmpty) pecas.add(item);
+        if (item.isEmpty) continue;
+        if (item.startsWith('•') || item.startsWith('-')) item = item.substring(1).trim();
+        final chv = item.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+        // DEDUPLICAÇÃO INTELIGENTE
+        if (chavesVistas.add(chv)) {
+          pecas.add(item);
+          itensEst.add(ItemEscopoExecucao.deTexto(item));
+        }
       }
     }
 
@@ -215,12 +326,13 @@ class CicloOSHelper {
     return SecoesDescricaoOS(
       solicitacaoInicial: partePrincipal,
       itensPecas: pecas,
+      itensEstruturados: itensEst,
       etapaTitulo: tituloEtapa,
       etapaCorpo: corpoEtapa,
     );
   }
 
-  /// Monta descrição estruturada completa (Solicitação/Parecer + Peças/Serviços + Etapa Atual)
+  /// Monta descrição estruturada completa com deduplicação de itens
   static String montarDescricaoEstruturada({
     required String solicitacaoInicial,
     List<String> itensPecas = const [],
@@ -234,11 +346,21 @@ class CicloOSHelper {
       buf.writeln(solLimpa);
     }
 
-    final pecasLimpas = itensPecas.map((e) => ocultarValoresParaTecnico(e).trim()).where((e) => e.isNotEmpty).toList();
-    if (pecasLimpas.isNotEmpty) {
+    final Set<String> chaves = {};
+    final List<String> unicos = [];
+    for (final p in itensPecas) {
+      final limpo = ocultarValoresParaTecnico(p).trim();
+      if (limpo.isEmpty) continue;
+      final chv = limpo.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+      if (chaves.add(chv)) {
+        unicos.add(limpo);
+      }
+    }
+
+    if (unicos.isNotEmpty) {
       if (buf.isNotEmpty) buf.writeln();
       buf.writeln('[PEÇAS / SERVIÇOS]');
-      for (final p in pecasLimpas) {
+      for (final p in unicos) {
         buf.writeln('• $p');
       }
     }
@@ -252,47 +374,7 @@ class CicloOSHelper {
     return buf.toString().trim();
   }
 
-  static String montarDescricaoDespacho({
-    required String descricaoAtual,
-    required String etapaTitulo,
-    required String instrucoes,
-    List<String> itensEscopoSemValor = const [],
-  }) {
-    final sec = parsearDescricao(descricaoAtual);
-    var baseOriginal = sec.solicitacaoInicial.trim();
-
-    final idxLegado = baseOriginal.indexOf('\n\n⚠️ [ESCRITÓRIO ->');
-    if (idxLegado > 0) {
-      baseOriginal = baseOriginal.substring(0, idxLegado).trim();
-    }
-    final idxLegadoOrc = baseOriginal.indexOf('\n\n⚠️ [CORREÇÃO DE ORÇAMENTO]');
-    if (idxLegadoOrc > 0) {
-      baseOriginal = baseOriginal.substring(0, idxLegadoOrc).trim();
-    }
-
-    final etapaBuf = StringBuffer();
-    if (itensEscopoSemValor.isNotEmpty) {
-      etapaBuf.writeln('Escopo desta etapa:');
-      for (final item in itensEscopoSemValor) {
-        final itemLimpo = ocultarValoresParaTecnico(item).trim();
-        if (itemLimpo.isNotEmpty) {
-          etapaBuf.writeln('• $itemLimpo');
-        }
-      }
-    }
-    if (instrucoes.trim().isNotEmpty) {
-      etapaBuf.writeln('Instruções: ${ocultarValoresParaTecnico(instrucoes).trim()}');
-    }
-
-    return montarDescricaoEstruturada(
-      solicitacaoInicial: baseOriginal,
-      itensPecas: sec.itensPecas,
-      etapaTitulo: etapaTitulo,
-      etapaCorpo: etapaBuf.toString().trim(),
-    );
-  }
-
-  /// Monta descrição para despacho simultâneo (Bancada + Rua na mesma O.S.)
+  /// Monta descrição para despacho simultâneo (Bancada + Rua) preservando status dos itens
   static String montarDescricaoParalela({
     required String descricaoAtual,
     required String tecBancada,
@@ -302,6 +384,8 @@ class CicloOSHelper {
     required String prioridadeRua,
     required List<String> itensRua,
     required String instrucoesRua,
+    String statusBancada = 'ATIVA',
+    String statusRua = 'PENDENTE',
   }) {
     final sec = parsearDescricao(descricaoAtual);
     final baseOriginal = sec.solicitacaoInicial.trim();
@@ -337,18 +421,16 @@ class CicloOSHelper {
 
     final buf = StringBuffer(base);
     if (buf.isNotEmpty) buf.writeln('\n');
-    buf.writeln('=== FRENTE BANCADA [ATIVA] | TEC:${tecBancada.trim().toLowerCase()} ===');
+    buf.writeln('=== FRENTE BANCADA [${statusBancada.trim().toUpperCase()}] | TEC:${tecBancada.trim().toLowerCase()} ===');
     buf.writeln(escB.toString().trim());
     buf.writeln('=== FIM FRENTE BANCADA ===');
     buf.writeln();
-    buf.writeln('=== FRENTE RUA [PENDENTE] | TEC:${tecRua.trim().toLowerCase()} | PRIO:${prioridadeRua.trim()} ===');
+    buf.writeln('=== FRENTE RUA [${statusRua.trim().toUpperCase()}] | TEC:${tecRua.trim().toLowerCase()} | PRIO:${prioridadeRua.trim()} ===');
     buf.writeln(escR.toString().trim());
     buf.write('=== FIM FRENTE RUA ===');
     return buf.toString().trim();
   }
-}
-
-class OrdemServico {
+}class OrdemServico {
   String? id;
   String numeroOS;
   String cliente;

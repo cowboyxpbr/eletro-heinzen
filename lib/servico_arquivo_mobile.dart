@@ -1,3 +1,4 @@
+import 'package:flutter_email_sender/flutter_email_sender.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -57,6 +58,35 @@ class ServicoArquivoUniversal {
     await compartilharOuBaixarArquivo(bytes, nomeFinal, 'application/pdf', texto);
   }
 
+  static Future<void> enviarEmailComAnexos({
+    required List<String> destinatarios,
+    required String assunto,
+    required String corpo,
+    required List<Map<String, dynamic>> arquivos,
+  }) async {
+    final List<String> attachmentPaths = [];
+    try {
+      final dir = await getTemporaryDirectory();
+      for (final a in arquivos) {
+        final nomeLimpo = (a['nome'] as String).replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        final bytes = a['bytes'] as Uint8List;
+        final file = File('${dir.path}/$nomeLimpo');
+        await file.writeAsBytes(bytes);
+        attachmentPaths.add(file.path);
+      }
+      final email = Email(
+        body: corpo,
+        subject: assunto,
+        recipients: destinatarios,
+        attachmentPaths: attachmentPaths,
+        isHTML: false,
+      );
+      await FlutterEmailSender.send(email);
+    } catch (_) {
+      // Fallback seguro caso o aparelho nao possua cliente compativel com Intent
+      await compartilharVariosArquivos(arquivos, corpo, assunto: assunto);
+    }
+  }
   static Future<Map<String, dynamic>?> selecionarCertificadoPfx() async {
     return null;
   }

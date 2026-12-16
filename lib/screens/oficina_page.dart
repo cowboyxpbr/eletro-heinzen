@@ -152,267 +152,470 @@ class _TelaOficinaState extends State<TelaOficina> {
   void _modalEnviarParaGerirCiclo(OrdemServico os) {
     final bool ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
     final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
+    final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema);
     final bool ehParaleloAtivo = frentes.temFrenteBancada && frentes.bancadaAtiva;
 
-    final obsCtrl = TextEditingController(
-      text: ehParaleloAtivo
-          ? ''
-          : (ehGestor ? (os.observacaoTecnico ?? '') : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico ?? '')),
-    );
+    // Lista de itens do escopo da bancada (ou geral) para selecao de execucao parcial diaria
+    final List<ItemEscopoExecucao> itensDisponiveis = frentes.temFrenteBancada
+        ? List<ItemEscopoExecucao>.from(frentes.itensBancada)
+        : List<ItemEscopoExecucao>.from(sec.itensEstruturados);
+
+    final Set<int> itensMarcadosHoje = {};
+    for (int i = 0; i < itensDisponiveis.length; i++) {
+      if (itensDisponiveis[i].concluido) {
+        itensMarcadosHoje.add(i);
+      }
+    }
+
+    final obsLimpaAtual = CicloOSHelper.limparObservacaoTecnico(os.observacaoTecnico);
+    final obsCtrl = TextEditingController();
     bool enviando = false;
 
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          backgroundColor: corCardFundo,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.orangeAccent)),
-          title: const Row(
-            children: [
-              Icon(Icons.alt_route_rounded, color: Colors.orangeAccent, size: 22),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Colors.white)),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (ctx, setD) {
+          final int totalItens = itensDisponiveis.length;
+          final int concluidosAgora = itensMarcadosHoje.length;
+          final bool todosMarcados = totalItens > 0 && concluidosAgora == totalItens;
+
+          return AlertDialog(
+            backgroundColor: corCardFundo,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.orangeAccent, width: 1.5)),
+            title: Row(
               children: [
-                Text("O.S. #${os.numeroOS} • ${os.cliente}", style: const TextStyle(color: corCianoSuave, fontSize: 13, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                Text(
-                  ehParaleloAtivo && frentes.ruaAtiva
-                      ? "⚡ Execução simultânea: ao enviar sua parte, o status irá para Executado Parcial enquanto a Rua finaliza."
-                      : "A O.S. retornará para Gerir Ciclo de O.S. (Torre de Controle) para o gestor decidir o próximo destino.",
-                  style: const TextStyle(color: Colors.grey, fontSize: 11),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: obsCtrl,
-                  minLines: 3,
-                  maxLines: 6,
-                  decoration: const InputDecoration(
-                    labelText: 'Laudo / Peças Apuradas na Bancada *',
-                    hintText: 'Descreva o que foi feito ou as peças necessárias...',
-                    alignLabelWithHint: true,
+                const Icon(Icons.alt_route_rounded, color: Colors.orangeAccent, size: 24),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Despachar Bancada para Torre (${os.numeroOS})',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
-              icon: enviando
-                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
-                  : const Icon(Icons.send_rounded, size: 16),
-              label: const Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-              onPressed: enviando
-                  ? null
-                  : () async {
-                                            final temItensEquip = os.equipamentos.any((e) => e.itens.isNotEmpty);
-                      final resumoEq = os.equipamentos.isNotEmpty ? resumirEquipamentosEItensTexto(os.equipamentos) : '';
-                      final txtDigitado = obsCtrl.text.trim();
-                      final txt = txtDigitado.isNotEmpty
-                          ? txtDigitado
-                          : (temItensEquip ? resumoEq : '');
-                      if (txt.isEmpty) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Preencha o laudo ou lance itens nos equipamentos da bancada!')),
-                        );
-                        return;
-                      }
-                      setD(() => enviando = true);
-                      try {
-                        bool ambasConcluidas = true;
-                        // Atualiza estado visual no celular na hora (independente de sinal)
-                        setState(() {
-                          os.observacaoTecnico = "[BANCADA - ${widget.usuarioLogado.nome}]: $txt";
-                          if (ehParaleloAtivo) {
-                            os.descricaoProblema = os.descricaoProblema.replaceFirst(RegExp(r'=== FRENTE BANCADA \[[A-Z]+\]'), '=== FRENTE BANCADA [CONCLUIDA]');
-                            final f2 = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
-                            ambasConcluidas = !f2.bancadaAtiva && !f2.ruaAtiva;
-                            os.status = ambasConcluidas ? CicloOSStatus.aguardandoEscritorio : CicloOSStatus.executadoParcial;
-                          } else {
-                            os.status = CicloOSStatus.aguardandoEscritorio;
-                          }
-                          os.visualizadoPeloTecnico = false;
-                        });
+            content: SizedBox(
+              width: 580,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text("Cliente: ${os.cliente}", style: const TextStyle(color: corCianoSuave, fontSize: 13, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    Text(
+                      ehParaleloAtivo && frentes.ruaAtiva
+                          ? "⚡ Execução simultânea com a Rua. Marque abaixo os itens concluídos hoje na bancada:"
+                          : "Marque abaixo as peças e serviços que você executou na bancada até hoje:",
+                      style: const TextStyle(color: Colors.white70, fontSize: 11),
+                    ),
+                    const SizedBox(height: 10),
 
-                        if (ehParaleloAtivo) {
-                          ambasConcluidas = await ServicoOS.concluirFrenteParalela(
-                            id: os.id,
-                            numeroOS: os.numeroOS,
-                            frente: 'BANCADA',
-                            laudoFrente: "[BANCADA - ${widget.usuarioLogado.nome}]: $txt",
-                            equipamentos: os.equipamentos,
+                    // LISTA DE ITENS COM CHECKBOXES PARA LIBERACAO PARCIAL DIARIA
+                    if (itensDisponiveis.isNotEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF142030),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.orangeAccent.withOpacity(0.4)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  "ITENS / PEÇAS DO ESCOPO DA BANCADA:",
+                                  style: TextStyle(color: Colors.orangeAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                                ),
+                                Text(
+                                  "$concluidosAgora de $totalItens concluídos",
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: todosMarcados ? corVerdeWhats : Colors.amberAccent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Divider(color: Colors.white12, height: 12),
+                            ...itensDisponiveis.asMap().entries.map((entry) {
+                              final idx = entry.key;
+                              final item = entry.value;
+                              final marcado = itensMarcadosHoje.contains(idx);
+
+                              return CheckboxListTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                contentPadding: EdgeInsets.zero,
+                                activeColor: corVerdeWhats,
+                                checkColor: Colors.black,
+                                value: marcado,
+                                title: Text(
+                                  item.descricao,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: marcado ? corVerdeWhats : corTextoClaro,
+                                    fontWeight: marcado ? FontWeight.bold : FontWeight.normal,
+                                    decoration: marcado ? TextDecoration.lineThrough : null,
+                                  ),
+                                ),
+                                subtitle: item.concluido && item.dataConclusao.isNotEmpty
+                                    ? Text("Já executado em ${item.dataConclusao} (${item.tecnicoConclusao})", style: const TextStyle(fontSize: 9.5, color: Colors.grey))
+                                    : null,
+                                onChanged: (v) {
+                                  setD(() {
+                                    if (v == true) {
+                                      itensMarcadosHoje.add(idx);
+                                    } else {
+                                      itensMarcadosHoje.remove(idx);
+                                    }
+                                  });
+                                },
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+
+                    TextField(
+                      controller: obsCtrl,
+                      minLines: 3,
+                      maxLines: 5,
+                      decoration: const InputDecoration(
+                        labelText: 'Laudo / Relatório do que foi feito hoje *',
+                        hintText: 'Descreva os serviços realizados, peças trocadas ou testes efetuados...',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: (todosMarcados ? corVerdeWhats : Colors.amber).withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(todosMarcados ? Icons.check_circle : Icons.pending_actions, size: 16, color: todosMarcados ? corVerdeWhats : Colors.amberAccent),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              todosMarcados
+                                  ? "Todos os itens foram marcados! A bancada será finalizada integralmente."
+                                  : "Liberação parcial: os itens desmarcados continuarão pendentes para amanhã.",
+                              style: TextStyle(color: todosMarcados ? corVerdeWhats : Colors.amberAccent, fontSize: 10.5, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: salvando ? null : () => Navigator.pop(ctx), child: const Text('Cancelar', style: TextStyle(color: Colors.grey))),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
+                icon: enviando
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                    : const Icon(Icons.send_rounded, size: 16),
+                label: Text(
+                  todosMarcados ? 'Concluir Bancada e Enviar à Torre' : 'Enviar Parcial à Torre de Controle',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5),
+                ),
+                onPressed: enviando
+                    ? null
+                    : () async {
+                        final txtHoje = obsCtrl.text.trim();
+                        if (txtHoje.isEmpty && itensMarcadosHoje.isEmpty) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Marque itens executados ou digite o relatório!')),
                           );
-                        } else {
+                          return;
+                        }
+
+                        setD(() => enviando = true);
+                        try {
+                          final agoraFmt = DateFormat('dd/MM HH:mm').format(DateTime.now());
+                          final nomeTec = widget.usuarioLogado.nome;
+
+                          // Atualiza lista de itens com status de execucao
+                          final List<ItemEscopoExecucao> itensAtualizados = [];
+                          for (int i = 0; i < itensDisponiveis.length; i++) {
+                            final it = itensDisponiveis[i];
+                            final marcouHoje = itensMarcadosHoje.contains(i);
+                            if (marcouHoje) {
+                              it.concluido = true;
+                              if (it.dataConclusao.isEmpty) it.dataConclusao = agoraFmt;
+                              if (it.tecnicoConclusao.isEmpty) it.tecnicoConclusao = nomeTec;
+                            } else {
+                              it.concluido = false;
+                              it.dataConclusao = '';
+                              it.tecnicoConclusao = '';
+                            }
+                            itensAtualizados.add(it);
+                          }
+
+                          final bool bancada100 = itensAtualizados.isNotEmpty && itensAtualizados.every((i) => i.concluido);
+                          final String statusFrenteBancada = bancada100 ? 'CONCLUIDA' : 'PARCIAL';
+
+                          // Reconstrói descricao do escopo da bancada com marcadores [x] e [ ]
+                          String novaDescProblema = os.descricaoProblema;
+                          if (frentes.temFrenteBancada) {
+                            final linhasEscB = itensAtualizados.map((i) => '• ${i.formatarParaTexto()}').toList();
+                            novaDescProblema = CicloOSHelper.montarDescricaoParalela(
+                              descricaoAtual: os.descricaoProblema,
+                              tecBancada: frentes.tecBancada,
+                              itensBancada: linhasEscB,
+                              instrucoesBancada: frentes.escopoBancada.split('Instruções:').last.trim(),
+                              tecRua: frentes.tecRua,
+                              prioridadeRua: frentes.prioridadeRua,
+                              itensRua: frentes.itensRua.map((i) => '• ${i.formatarParaTexto()}').toList(),
+                              instrucoesRua: frentes.escopoRua.split('Instruções:').last.trim(),
+                              statusBancada: statusFrenteBancada,
+                              statusRua: frentes.statusRua.isNotEmpty ? frentes.statusRua : 'PENDENTE',
+                            );
+                          }
+
+                          // Monta historico de laudos limpo (sem tags de sistema)
+                          final List<String> laudosHistorico = [];
+                          if (obsLimpaAtual.isNotEmpty) {
+                            for (final l in obsLimpaAtual.split('\n')) {
+                              final lLimpa = CicloOSHelper.limparObservacaoTecnico(l);
+                              if (lLimpa.isNotEmpty) laudosHistorico.add(lLimpa);
+                            }
+                          }
+                          final itensExecutadosTexto = itensAtualizados
+                              .where((i) => i.concluido && (i.dataConclusao == agoraFmt || i.dataConclusao.isEmpty))
+                              .map((i) => i.descricao)
+                              .join(', ');
+                          final resumoEnvio = [
+                            if (itensExecutadosTexto.isNotEmpty) "Itens executados: $itensExecutadosTexto",
+                            if (txtHoje.isNotEmpty) txtHoje,
+                          ].join(' | ');
+
+                          laudosHistorico.add("[$agoraFmt - BANCADA ($nomeTec)]: $resumoEnvio");
+                          final novaObs = laudosHistorico.join('\n');
+
+                          final f2 = CicloOSHelper.parsearFrentesParalelas(novaDescProblema);
+                          final bool ambasConcluidas = f2.temFrentesParalelas
+                              ? (f2.bancadaConcluida && f2.ruaConcluida)
+                              : bancada100;
+
+                          final String novoStatusOS = ambasConcluidas
+                              ? CicloOSStatus.aguardandoEscritorio
+                              : CicloOSStatus.executadoParcial;
+
+                          setState(() {
+                            os.descricaoProblema = novaDescProblema;
+                            os.observacaoTecnico = novaObs;
+                            os.status = novoStatusOS;
+                            os.visualizadoPeloTecnico = false;
+                          });
+
                           await ServicoOS.atualizarCicloOS(
                             id: os.id,
                             numeroOS: os.numeroOS,
-                            novoStatus: CicloOSStatus.aguardandoEscritorio,
-                            observacaoTecnico: "[BANCADA - ${widget.usuarioLogado.nome}]: $txt",
+                            novoStatus: novoStatusOS,
+                            descricaoProblema: novaDescProblema,
+                            observacaoTecnico: novaObs,
                             visualizadoPeloTecnico: false,
                             equipamentos: os.equipamentos,
                           );
-                        }
 
-                        try {
-                          await ServicoNotificacaoOneSignal.enviarNotificacaoDevolutivaOS(
-                            numeroOS: os.numeroOS,
-                            cliente: os.cliente,
-                            tecnicoNome: widget.usuarioLogado.nome,
-                          );
-                        } catch (_) {}
+                          try {
+                            await ServicoNotificacaoOneSignal.enviarNotificacaoDevolutivaOS(
+                              numeroOS: os.numeroOS,
+                              cliente: os.cliente,
+                              tecnicoNome: nomeTec,
+                            );
+                          } catch (_) {}
 
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              backgroundColor: ambasConcluidas ? Colors.green : Colors.purple,
-                              content: Text(
-                                ambasConcluidas
-                                    ? '✅ O.S. #${os.numeroOS} enviada para Gerir Ciclo de O.S.!'
-                                    : '⏳ Bancada concluída! Status: Executado Parcial (aguardando Rua).',
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                backgroundColor: bancada100 ? Colors.green : Colors.purple,
+                                content: Text(
+                                  bancada100
+                                      ? "✅ Bancada 100% concluída e despachada para a Torre!"
+                                      : "⏳ Liberação parcial da bancada enviada à Torre! (${concluidosAgora}/${totalItens} itens)",
+                                ),
                               ),
-                            ),
-                          );
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao enviar: $e')));
+                          }
+                        } finally {
+                          if (ctx.mounted) setD(() => enviando = false);
                         }
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro ao enviar: $e')),
-                          );
-                        }
-                      } finally {
-                        if (ctx.mounted) setD(() => enviando = false);
-                      }
-                    },
-            ),
-          ],
-        ),
+                      },
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
+  // ============================================================================
+  // TELA CHEIA RESPONSIVA DE DETALHES DA O.S. (APP & WEB) COM LIMPEZA VISUAL TOTAL
+  // ============================================================================
   void _abrirDetalhesOS(OrdemServico os) {
     final bool ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
     final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema, ocultarValores: !ehGestor);
     final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema, ocultarValores: !ehGestor);
     final escopoBancadaVisivel = frentes.temFrenteBancada ? frentes.escopoBancada : sec.etapaCorpo;
-    final obsVisivel = (os.observacaoTecnico ?? '').trim().isNotEmpty
-        ? (ehGestor ? os.observacaoTecnico!.trim() : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico!))
-        : '';
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: corCardFundo,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: corCianoEletrico, width: 1.2),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    // Limpeza rigorosa: NUNCA exibe [ORC_CLOUD], [FIN_JSON] ou JSONs vazados
+    final obsLimpa = CicloOSHelper.limparObservacaoTecnico(os.observacaoTecnico);
+    final obsVisivel = ehGestor ? obsLimpa : CicloOSHelper.ocultarValoresParaTecnico(obsLimpa);
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: const Color(0xFF0B111E),
+          appBar: AppBar(
+            backgroundColor: corCardFundo,
+            elevation: 1,
+            title: Text("O.S. #${os.numeroOS} • Detalhes da Bancada", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: corCianoEletrico)),
+            actions: [
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: Colors.orangeAccent.withOpacity(0.2), borderRadius: BorderRadius.circular(6)),
+                child: Text(os.status.toUpperCase(), style: const TextStyle(color: Colors.orangeAccent, fontSize: 11, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+          body: Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 1000),
+              padding: const EdgeInsets.all(16),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text("O.S. #${os.numeroOS}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.orangeAccent)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(color: Colors.orangeAccent.withOpacity(0.2), borderRadius: BorderRadius.circular(6)),
-                      child: Text(os.status.toUpperCase(), style: const TextStyle(color: Colors.orangeAccent, fontSize: 10, fontWeight: FontWeight.bold)),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: corTextoClaro)),
+                            const SizedBox(height: 4),
+                            if (os.telefone.isNotEmpty) Text("📞 Telefone: ${os.telefone}", style: const TextStyle(fontSize: 12.5, color: corCianoSuave)),
+                            if (os.endereco.isNotEmpty) Text("📍 Endereço: ${os.endereco}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                            const SizedBox(height: 4),
+                            Text(
+                              "🔧 Técnico da Bancada: ${frentes.tecBancada.isNotEmpty ? frentes.tecBancada : os.tecnicoDesignado}",
+                              style: const TextStyle(fontSize: 12.5, color: corVerdeWhats, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
+                    const SizedBox(height: 12),
+
+                    if (os.equipamentos.isNotEmpty) ...[
+                      SecaoEquipamentosOS(
+                        equipamentos: os.equipamentos,
+                        podeEditar: false,
+                        exibirValores: ehGestor,
+                        onAlterar: (_) async {},
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text("Solicitação / Parecer Inicial:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corCianoEletrico)),
+                            const SizedBox(height: 6),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
+                              child: Text(sec.solicitacaoInicial.isNotEmpty ? sec.solicitacaoInicial : 'Sem descrição inicial.', style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
+                            ),
+                            if (sec.itensPecas.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              const Text("Peças & Serviços (Deduplicados):", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corCianoEletrico)),
+                              const SizedBox(height: 6),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
+                                child: Text(sec.itensPecas.map((e) => "• $e").join('\n'), style: const TextStyle(fontSize: 12, color: corTextoClaro)),
+                              ),
+                            ],
+                            if (escopoBancadaVisivel.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              const Text("🛠️ Escopo da Bancada:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.amberAccent)),
+                              const SizedBox(height: 6),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(color: Colors.amberAccent.withOpacity(0.08), borderRadius: BorderRadius.circular(8)),
+                                child: Text(escopoBancadaVisivel, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // HISTORICO LIMPO DE LAUDOS (SEM NENHUM VAZAMENTO DE JSON)
+                    if (obsVisivel.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Card(
+                        color: const Color(0xFF0E2215),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.assignment_turned_in_rounded, size: 16, color: corVerdeWhats),
+                                  SizedBox(width: 6),
+                                  Text("Histórico de Laudos & Peças da Bancada:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: corVerdeWhats)),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(8)),
+                                child: Text(obsVisivel, style: const TextStyle(fontSize: 12.5, height: 1.4, color: corTextoClaro)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 10),
-                Text(os.cliente, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: corTextoClaro)),
-                if (os.telefone.isNotEmpty) Text("📞 ${os.telefone}", style: const TextStyle(fontSize: 12.5, color: corCianoSuave)),
-                if (os.endereco.isNotEmpty) Text("📍 ${os.endereco}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                Text(
-                  "👤 Técnico Bancada: ${frentes.tecBancada.isNotEmpty ? frentes.tecBancada : os.tecnicoDesignado}",
-                  style: const TextStyle(fontSize: 12.5, color: corVerdeWhats, fontWeight: FontWeight.bold),
-                ),
-                const Divider(color: Colors.white24, height: 20),
-                                if (os.equipamentos.isNotEmpty) ...[
-                  SecaoEquipamentosOS(
-                    equipamentos: os.equipamentos,
-                    podeEditar: false,
-                    exibirValores: ehGestor,
-                    onAlterar: (_) async {},
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                const Text("Solicitação / Parecer:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
-                const SizedBox(height: 4),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: const Color(0x33000000), borderRadius: BorderRadius.circular(8)),
-                  child: Text(sec.solicitacaoInicial, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
-                ),
-                if (sec.itensPecas.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  const Text("Peças & Serviços:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corCianoEletrico)),
-                  const SizedBox(height: 4),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: const Color(0xFF142030), borderRadius: BorderRadius.circular(8)),
-                    child: Text(sec.itensPecas.map((e) => "• $e").join('\n'), style: const TextStyle(fontSize: 12, color: corTextoClaro)),
-                  ),
-                ],
-                if (escopoBancadaVisivel.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  const Text("Escopo da Bancada:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.amberAccent)),
-                  const SizedBox(height: 4),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: Colors.amberAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                    child: Text(escopoBancadaVisivel, style: const TextStyle(fontSize: 12.5, color: corTextoClaro)),
-                  ),
-                ],
-                if (obsVisivel.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  const Text("Laudo / Peças da Bancada:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: corVerdeWhats)),
-                  const SizedBox(height: 4),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(8)),
-                    child: Text(obsVisivel, style: const TextStyle(fontSize: 12.5, color: corVerdeWhats)),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.grey)),
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Fechar Detalhes', style: TextStyle(color: Colors.white70)),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
-  }
-
-  @override
+  }  @override
   Widget build(BuildContext context) {
     final bool ehGestor = widget.usuarioLogado.isMaster || widget.usuarioLogado.isSenior;
     final titulo = _modoGeral ? 'Oficina (Visão Geral da Bancada)' : 'Oficina (Minha Bancada)';
@@ -593,9 +796,8 @@ class _TelaOficinaState extends State<TelaOficina> {
                     final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema, ocultarValores: !ehGestor);
                     final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema, ocultarValores: !ehGestor);
                     final escopoBancadaVisivel = frentes.temFrenteBancada ? frentes.escopoBancada : sec.etapaCorpo;
-                    final obsVisivel = (os.observacaoTecnico ?? '').trim().isNotEmpty
-                        ? (ehGestor ? os.observacaoTecnico!.trim() : CicloOSHelper.ocultarValoresParaTecnico(os.observacaoTecnico!))
-                        : '';
+                    final rawObsLimpa = CicloOSHelper.limparObservacaoTecnico(os.observacaoTecnico);
+                    final obsVisivel = ehGestor ? rawObsLimpa : CicloOSHelper.ocultarValoresParaTecnico(rawObsLimpa);
 
                     final bool ehFaturadaGeral = st == 'faturada' || st == 'faturado';
                     final bool ehParcialConcluido = frentes.bancadaConcluida && st.contains('parcial');

@@ -825,23 +825,28 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
       }
 
       final List<String> itensSemValor = [];
+      final Set<String> chavesItens = {};
       if (orc['itens_lista'] != null && orc['itens_lista'] is List) {
         for (final raw in (orc['itens_lista'] as List)) {
           if (raw is Map) {
             final d = (raw['descricao'] ?? '').toString().trim();
             final q = raw['quantidade'];
             final qStr = (q is num) ? (q % 1 == 0 ? q.toInt().toString() : q.toString()) : '1';
-            if (d.isNotEmpty) itensSemValor.add("${qStr}x $d");
+            final chv = '${qStr}x $d'.toLowerCase();
+            if (d.isNotEmpty && chavesItens.add(chv)) {
+              itensSemValor.add("${qStr}x $d");
+            }
           }
         }
       } else if ((orc['descricao_itens'] ?? '').toString().trim().isNotEmpty) {
         for (final p in orc['descricao_itens'].toString().split(' | ')) {
           final limpo = CicloOSHelper.ocultarValoresParaTecnico(p).trim();
-          if (limpo.isNotEmpty) itensSemValor.add(limpo);
+          final chv = limpo.toLowerCase();
+          if (limpo.isNotEmpty && chavesItens.add(chv)) {
+            itensSemValor.add(limpo);
+          }
         }
-      }
-
-      final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
+      }      final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
         solicitacaoInicial: (orc['laudo_descritivo'] ?? '').toString().trim().isNotEmpty
             ? orc['laudo_descritivo'].toString().trim()
             : 'Orçamento aprovado (#$numOS)',
@@ -1353,7 +1358,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
           ),
           child: InkWell(
             // 1 clique em Em Aberto já carrega para edição; Aprovado/Concluído abre detalhes (travado contra edição sem Gerir Ciclo)
-            onTap: () => podeEditarComUmClique ? _abrirEdicaoOrcamento(orc) : _modalDetalhesCompletosOrcamento(orc, moeda),
+            onTap: () => _abrirEdicaoOrcamento(orc),
             borderRadius: BorderRadius.circular(12),
             child: Padding(
               padding: const EdgeInsets.all(12),

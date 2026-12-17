@@ -2162,34 +2162,53 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
                           return;
                         }
 
-                        // BLOQUEIO RIGIDO DE FATURAMENTO SE HOUVER ITENS PENDENTES NA BANCADA OU NA RUA
+                        // VERIFICACAO DE PENDENCIAS NO FATURAMENTO (O.S. concluida vai direto; se houver frente parcial/ativa, Torre decide)
                         if (destinoEscolhido == 'Faturamento') {
                           final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
                           final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema);
+                          final stLow = os.status.trim().toLowerCase();
+                          final bool jaRetornouConcluidaTorre = stLow.contains('escritório') ||
+                              stLow.contains('escritorio') ||
+                              stLow == 'concluída' ||
+                              stLow == 'concluida' ||
+                              stLow.contains('orçamento') ||
+                              stLow.contains('orcamento') ||
+                              stLow.contains('faturamento');
 
-                          final bool temItensPendentesBancada = frentes.temFrenteBancada && frentes.itensBancada.any((i) => !i.concluido);
-                          final bool temItensPendentesRua = frentes.temFrenteRua && frentes.itensRua.any((i) => !i.concluido);
-                          final bool temItensPendentesGerais = !frentes.temFrentesParalelas && sec.itensEstruturados.any((i) => !i.concluido);
-                          final bool frentesNaoConcluidas = frentes.temFrentesParalelas && (frentes.bancadaAtiva || frentes.ruaAtiva);
+                          final bool pendBancada = frentes.temFrenteBancada && (frentes.bancadaAtiva || frentes.itensBancada.any((i) => !i.concluido));
+                          final bool pendRua = frentes.temFrenteRua && (frentes.ruaAtiva || frentes.itensRua.any((i) => !i.concluido));
+                          final bool pendSimplesNaoConcluida = !frentes.temFrentesParalelas &&
+                              !jaRetornouConcluidaTorre &&
+                              sec.itensEstruturados.isNotEmpty &&
+                              sec.itensEstruturados.any((i) => !i.concluido);
 
-                          if (temItensPendentesBancada || temItensPendentesRua || temItensPendentesGerais || frentesNaoConcluidas) {
+                          if (pendBancada || pendRua || pendSimplesNaoConcluida) {
                             final List<String> pendencias = [];
-                            if (frentes.bancadaAtiva || temItensPendentesBancada) pendencias.add('Bancada/Oficina');
-                            if (frentes.ruaAtiva || temItensPendentesRua) pendencias.add('Atendimento de Campo/Rua');
+                            if (pendBancada) {
+                              final c = frentes.itensBancada.where((i) => i.concluido).length;
+                              pendencias.add('Bancada/Oficina ($c/${frentes.itensBancada.length} itens)');
+                            }
+                            if (pendRua) {
+                              final c = frentes.itensRua.where((i) => i.concluido).length;
+                              pendencias.add('Rua/Campo ($c/${frentes.itensRua.length} itens)');
+                            }
+                            if (pendSimplesNaoConcluida) {
+                              pendencias.add('Em execução (${sec.totalConcluidos}/${sec.totalItens} itens marcados)');
+                            }
 
-                            await showDialog(
+                            final confFat = await showDialog<bool>(
                               context: ctx,
                               builder: (c2) => AlertDialog(
                                 backgroundColor: corCardFundo,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.redAccent, width: 2)),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.amberAccent, width: 1.8)),
                                 title: const Row(
                                   children: [
-                                    Icon(Icons.block_rounded, color: Colors.redAccent, size: 26),
+                                    Icon(Icons.warning_amber_rounded, color: Colors.amberAccent, size: 26),
                                     SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
-                                        'Faturamento Bloqueado',
-                                        style: TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold),
+                                        'Atenção: Pendência Sinalizada',
+                                        style: TextStyle(color: Colors.amberAccent, fontSize: 15.5, fontWeight: FontWeight.bold),
                                       ),
                                     ),
                                   ],
@@ -2199,44 +2218,45 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     const Text(
-                                      'Esta O.S. NÃO pode ser enviada para Faturamento porque ainda existem peças ou serviços pendentes de execução:',
+                                      'Esta O.S. possui frentes/itens ainda sinalizados como pendentes:',
                                       style: TextStyle(color: corTextoClaro, fontSize: 12.5),
                                     ),
                                     const SizedBox(height: 10),
                                     Container(
+                                      width: double.infinity,
                                       padding: const EdgeInsets.all(10),
-                                      decoration: BoxDecoration(color: Colors.redAccent.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'Frentes com pendência: ${pendencias.isNotEmpty ? pendencias.join(" e ") : "Itens do escopo"}',
-                                            style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.bold),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          const Text(
-                                            'Despache a O.S. para a Bancada ou para a Rua para que os técnicos concluam todos os itens antes de faturar.',
-                                            style: TextStyle(color: Colors.white70, fontSize: 11),
-                                          ),
-                                        ],
+                                      decoration: BoxDecoration(color: Colors.amberAccent.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
+                                      child: Text(
+                                        pendencias.join('\n• '),
+                                        style: const TextStyle(color: Colors.amberAccent, fontSize: 12, fontWeight: FontWeight.bold),
                                       ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    const Text(
+                                      'Se já estiver tudo certo para faturar, você pode liberar o envio pela Torre normalmente.',
+                                      style: TextStyle(color: Colors.white70, fontSize: 11),
                                     ),
                                   ],
                                 ),
                                 actions: [
-                                  ElevatedButton(
-                                    style: ElevatedButton.styleFrom(backgroundColor: corCianoEletrico, foregroundColor: Colors.black),
-                                    onPressed: () => Navigator.pop(c2),
-                                    child: const Text('OK, Entendido', style: TextStyle(fontWeight: FontWeight.bold)),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(c2, false),
+                                    child: const Text('Aguardar Conclusão', style: TextStyle(color: Colors.grey)),
+                                  ),
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+                                    icon: const Icon(Icons.check_circle_rounded, size: 16),
+                                    label: const Text('Liberar e Enviar p/ Faturamento', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5)),
+                                    onPressed: () => Navigator.pop(c2, true),
                                   ),
                                 ],
                               ),
                             );
-                            return; // BLOQUEIA RIGIDAMENTE
+                            if (confFat != true) return;
                           }
                         }
 
-                                                setD(() => enviando = true);
+                        setD(() => enviando = true);
                         try {
                           String novoStatus = CicloOSStatus.pendenteRua;
                           String novaPrioridade = os.prioridade;
@@ -2344,7 +2364,7 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
                             novoStatus: novoStatus,
                             prioridade: novaPrioridade,
                             tecnicoDesignado: precisaTecnicoUnico ? tecnicoSel : os.tecnicoDesignado,
-                            descricaoProblema: descAtualizada,
+                            descricaoProblema: CicloOSHelper.preservarTagsOcultas(os.descricaoProblema, descAtualizada),
                             observacaoTecnico: destinoEscolhido == 'Orcamento' ? obsTexto : null,
                             visualizadoPeloTecnico: false,
                           );

@@ -189,7 +189,26 @@ class CicloOSHelper {
     return limpo.trim();
   }
 
-  static String _removerBlocosParalelos(String txt) {
+  /// Preserva tags tecnicas ocultas ([ORC_CLOUD], [AG_JSON]) ao reconstruir descricao_problema
+  static String preservarTagsOcultas(String descricaoOriginal, String novaDescricao) {
+    final buf = StringBuffer(novaDescricao.trim());
+    for (final reg in [
+      RegExp(r'\[ORC_CLOUD\][\s\S]*?\[/ORC_CLOUD\]', caseSensitive: false),
+      RegExp(r'\[AG_JSON\][\s\S]*?\[/AG_JSON\]', caseSensitive: false),
+    ]) {
+      final m = reg.firstMatch(descricaoOriginal);
+      if (m != null) {
+        final tag = m.group(0)!.trim();
+        if (!novaDescricao.contains(tag)) {
+          if (buf.isNotEmpty) buf.writeln('\n');
+          buf.write(tag);
+        }
+      }
+    }
+    return buf.toString().trim();
+  }
+
+    static String _removerBlocosParalelos(String txt) {
     var limpo = txt;
     limpo = limpo.replaceAll(RegExp(r'=== FRENTE BANCADA [\s\S]*?=== FIM FRENTE BANCADA ===', caseSensitive: false), '');
     limpo = limpo.replaceAll(RegExp(r'=== FRENTE RUA [\s\S]*?=== FIM FRENTE RUA ===', caseSensitive: false), '');

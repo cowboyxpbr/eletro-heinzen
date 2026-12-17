@@ -643,10 +643,10 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                             itensAtualizados.add(it);
                           }
 
-                          final bool rua100 = itensAtualizados.isNotEmpty && itensAtualizados.every((i) => i.concluido);
+                          final bool rua100 = itensAtualizados.isEmpty || itensAtualizados.every((i) => i.concluido);
                           final String statusFrenteRua = rua100 ? 'CONCLUIDA' : 'PARCIAL';
 
-                          // Reconstroi descricao do escopo da rua com marcadores [x] e [ ]
+                          // Reconstroi descricao com marcadores [x] / [ ] (paralela ou frente unica) preservando tags ocultas
                           String novaDescProblema = os.descricaoProblema;
                           if (frentes.temFrenteRua) {
                             final linhasEscR = itensAtualizados.map((i) => '• ${i.formatarParaTexto()}').toList();
@@ -662,7 +662,15 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                               statusBancada: frentes.statusBancada.isNotEmpty ? frentes.statusBancada : 'ATIVA',
                               statusRua: statusFrenteRua,
                             );
+                          } else if (itensAtualizados.isNotEmpty) {
+                            novaDescProblema = CicloOSHelper.montarDescricaoEstruturada(
+                              solicitacaoInicial: sec.solicitacaoInicial,
+                              itensPecas: itensAtualizados.map((i) => i.formatarParaTexto()).toList(),
+                              etapaTitulo: sec.etapaTitulo.isNotEmpty ? sec.etapaTitulo : 'RUA / CAMPO',
+                              etapaCorpo: sec.etapaCorpo,
+                            );
                           }
+                          novaDescProblema = CicloOSHelper.preservarTagsOcultas(os.descricaoProblema, novaDescProblema);
 
                           // Monta historico de laudos limpo (sem tags de sistema)
                           final List<String> laudosHistorico = [];

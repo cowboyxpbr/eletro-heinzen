@@ -8,11 +8,13 @@ import '../modulo_documentos.dart';
 // ============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_base.dart';
 import '../models/os_model.dart';
+import '../models/agenda_os_model.dart';
 
 class TelaOSAdmin extends StatefulWidget {
   const TelaOSAdmin({super.key});
@@ -32,11 +34,130 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
 
   List<UsuarioApp> get _tecnicosDeCampo => _tecnicos;
 
+  bool _alertaProgramadasExibidoSessao = false;
+
+  bool _ehOSProgramada(OrdemServico os) {
+    final ag = AgendaOSHelper.extrair(os.descricaoProblema);
+    if (ag != null && ag.ehAgendada) return true;
+    if (os.prioridade.trim().toLowerCase() == 'programada') return true;
+    return os.descricaoProblema.toUpperCase().contains('[PROGRAMADA:');
+  }
+
+  DateTime? _dataProgramadaOS(OrdemServico os) {
+    final ag = AgendaOSHelper.extrair(os.descricaoProblema);
+    if (ag != null && ag.dataHoraLocal != null) return ag.dataHoraLocal;
+    final m = RegExp(r'\[PROGRAMADA:\s*(\d{2}/\d{2}/\d{4})\]', caseSensitive: false).firstMatch(os.descricaoProblema);
+    if (m != null) {
+      try {
+        return DateFormat('dd/MM/yyyy').parse(m.group(1)!);
+      } catch (_) {}
+    }
+    return AgendaOSHelper.parsearDataAberturaPadrao(os.dataAbertura);
+  }
+
+  int? _diasParaAgendamentoOS(OrdemServico os) {
+    final dt = _dataProgramadaOS(os);
+    if (dt == null) return null;
+    final agora = DateTime.now();
+    final hoje = DateTime(agora.year, agora.month, agora.day);
+    final alvo = DateTime(dt.year, dt.month, dt.day);
+    return alvo.difference(hoje).inDays;
+  }
+
+  bool _programadaLiberadaD1(OrdemServico os) {
+    if (!_ehOSProgramada(os)) return false;
+    final st = os.status.trim().toLowerCase();
+    if (st != 'pendente') return false;
+    final dias = _diasParaAgendamentoOS(os);
+    return dias == null || dias <= 1;
+  }
+
+  void _dispararAlertaProgramadasD1(List<OrdemServico> liberadas) {
+    if (_alertaProgramadasExibidoSessao || liberadas.isEmpty || !mounted) return;
+    _alertaProgramadasExibidoSessao = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      HapticFeedback.heavyImpact();
+      SystemSound.play(SystemSoundType.alert);
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: corCardFundo,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Colors.tealAccent, width: 1.6),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.notifications_active_rounded, color: Colors.tealAccent, size: 24),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'O.S. Programadas Liberadas (D-1 / Hoje)',
+                  style: TextStyle(color: Colors.tealAccent, fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Há ${liberadas.length} O.S. programada(s) pronta(s) para despacho (1 dia antes ou na data):',
+                    style: const TextStyle(color: corTextoClaro, fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 10),
+                  ...liberadas.map((o) {
+                    final dt = _dataProgramadaOS(o);
+                    final dias = _diasParaAgendamentoOS(o) ?? 0;
+                    final dtStr = dt != null ? DateFormat('dd/MM/yyyy').format(dt) : o.dataAbertura;
+                    final badge = dias < 0 ? 'ATRASADA' : (dias == 0 ? 'HOJE' : 'AMANHÃ (D-1)');
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF142030),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.tealAccent.withOpacity(0.45)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('O.S. #${o.numeroOS} • ${o.cliente}', style: const TextStyle(color: corTextoClaro, fontWeight: FontWeight.bold, fontSize: 12)),
+                          Text('📅 $dtStr ($badge)', style: const TextStyle(color: Colors.tealAccent, fontSize: 11, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar', style: TextStyle(color: Colors.grey))),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.tealAccent, foregroundColor: Colors.black),
+              icon: const Icon(Icons.send_rounded, size: 15),
+              label: const Text('Ir para A Decidir / Despachar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5)),
+              onPressed: () {
+                Navigator.pop(ctx);
+                if (mounted) setState(() => _filtroStatus = 'A Decidir');
+              },
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
   String _formatarLaudoNumerado(String? raw) {
     if (raw == null || raw.trim().isEmpty) return '';
-    String limpo = raw
-        .replaceAll(RegExp(r'\[ORC_CLOUD\].*?\[/ORC_CLOUD\]', dotAll: true), '')
-        .replaceAll(RegExp(r'\[FIN_JSON\].*?\[/FIN_JSON\]', dotAll: true), '')
+    String limpo = CicloOSHelper.limparObservacaoTecnico(raw)
+        .replaceAll(RegExp(r'Itens executados:[^|\r\n]*\|\s*', caseSensitive: false), '')
         .trim();
     if (limpo.isEmpty) return '';
 
@@ -62,7 +183,7 @@ class _TelaOSAdminState extends State<TelaOSAdmin> {
     return sb.toString();
   }
 
-  @override
+    @override
   void initState() {
     super.initState();
     _stream = ServicoLicencaBugs.streamTabelaSegura('ordens_servico', orderBy: 'id', ascending: false);
@@ -1252,7 +1373,7 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    "🛠️ Bancada (${frentes.tecBancada}): ${frentes.bancadaConcluida ? 'CONCLUÍDA' : 'ATIVA'}",
+                    "🛠️ Bancada (${frentes.tecBancada}): ${frentes.bancadaConcluida ? 'CONCLUÍDA' : (frentes.statusBancada == 'PARCIAL' ? 'PARCIAL (${frentes.itensBancada.where((i) => i.concluido).length}/${frentes.itensBancada.length})' : 'ATIVA')}",
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: frentes.bancadaConcluida ? corVerdeWhats : Colors.orangeAccent),
                   ),
                 ),
@@ -1272,7 +1393,7 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    "🚗 Rua (${frentes.tecRua}): ${frentes.ruaConcluida ? 'CONCLUÍDA' : (frentes.ruaAndamento ? 'EM CAMPO' : 'PENDENTE')}",
+                    "🚗 Rua (${frentes.tecRua}): ${frentes.ruaConcluida ? 'CONCLUÍDA' : (frentes.statusRua == 'PARCIAL' ? 'PARCIAL (${frentes.itensRua.where((i) => i.concluido).length}/${frentes.itensRua.length})' : (frentes.ruaAndamento ? 'EM CAMPO' : 'PENDENTE'))}",
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: frentes.ruaConcluida ? corVerdeWhats : corCianoEletrico),
                   ),
                 ),
@@ -2340,7 +2461,13 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
 
     switch (filtro) {
       case 'A Decidir':
-        return st.contains('escritório') || st.contains('escritorio') || st == 'concluída' || st == 'concluida';
+        return st.contains('escritório') ||
+            st.contains('escritorio') ||
+            st == 'concluída' ||
+            st == 'concluida' ||
+            _programadaLiberadaD1(os);
+      case 'Programadas':
+        return _ehOSProgramada(os) && st != 'faturada' && st != 'faturado';
       case 'Parcial':
         return st == 'executado parcial' || st.contains('parcial');
       case 'Bancada':
@@ -2349,6 +2476,7 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
             st.contains('oficina') ||
             frentes.bancadaAtiva;
       case 'Rua':
+        if (_ehOSProgramada(os) && st == 'pendente') return false;
         return ((st == 'pendente' || st == 'em andamento') && !st.contains('bancada') && !st.contains('oficina')) ||
             frentes.ruaAtiva;
       case 'OrcFat':
@@ -2361,7 +2489,7 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
     }
   }
 
-  @override
+    @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Column(
@@ -2413,9 +2541,14 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
               stream: _stream,
               builder: (context, snap) {
                 final todos = (snap.data ?? []).map((m) => OrdemServico.fromMap(m)).toList();
+                final programadasLiberadasD1 = todos.where(_programadaLiberadaD1).toList();
+                if (programadasLiberadasD1.isNotEmpty) {
+                  _dispararAlertaProgramadasD1(programadasLiberadasD1);
+                }
 
                 final tabs = [
                   {'id': 'A Decidir', 'label': '🎯 A Decidir', 'cor': Colors.orangeAccent},
+                  {'id': 'Programadas', 'label': '📅 Programadas', 'cor': Colors.tealAccent},
                   {'id': 'Rua', 'label': '🚗 Rua', 'cor': corCianoEletrico},
                   {'id': 'Bancada', 'label': '🛠️ Bancada', 'cor': Colors.deepOrangeAccent},
                   {'id': 'Parcial', 'label': '⏳ Parcial', 'cor': Colors.purpleAccent},
@@ -2435,6 +2568,33 @@ TextField(controller: endC, textCapitalization: TextCapitalization.words, decora
 
                 return Column(
                   children: [
+                    if (programadasLiberadasD1.isNotEmpty)
+                      InkWell(
+                        onTap: () => setState(() => _filtroStatus = 'A Decidir'),
+                        child: Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.tealAccent.withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.tealAccent, width: 1.4),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.notifications_active_rounded, color: Colors.tealAccent, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '📅 ${programadasLiberadasD1.length} O.S. Programada(s) liberada(s) para despacho (D-1 / Hoje)!',
+                                  style: const TextStyle(color: Colors.tealAccent, fontSize: 11.5, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              const Text('DESPACHAR', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                        ),
+                      ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
                       child: SingleChildScrollView(

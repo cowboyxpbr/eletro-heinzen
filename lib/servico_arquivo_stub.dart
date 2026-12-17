@@ -1,3 +1,5 @@
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 import 'package:url_launcher/url_launcher.dart';
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:async';
@@ -89,7 +91,38 @@ class ServicoArquivoUniversal {
     required String corpo,
     required List<Map<String, dynamic>> arquivos,
   }) async {
-    // 1. Baixa os arquivos PDF reais para a pasta Downloads
+    // 1. Tenta envio 100% direto via servidor Vercel (1 CLIQUE COM ANEXOS REAIS)
+    try {
+      final payload = {
+        'to': destinatarios,
+        'subject': assunto,
+        'body': corpo,
+        'attachments': arquivos.map((a) {
+          final bytes = a['bytes'] as Uint8List;
+          return {
+            'name': a['nome'],
+            'base64': base64Encode(bytes),
+            'mime': (a['mime'] ?? 'application/pdf').toString(),
+          };
+        }).toList(),
+      };
+
+      final resp = await http.post(
+        Uri.parse('/api/enviar-email'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      ).timeout(const Duration(seconds: 20));
+
+      if (resp.statusCode == 200) {
+        final dec = jsonDecode(resp.body);
+        if (dec is Map && dec['ok'] == true) {
+          return; // Enviado com sucesso direto via servidor com anexos reais!
+        }
+      }
+    } catch (_) {}
+
+    // 2. Fallback transparente caso a senha de app da Vercel ainda nao esteja configurada:
+    // Baixa os PDFs reais nomeados e abre o Gmail Web com destinatario, assunto e corpo oficial (zero links)
     for (final a in arquivos) {
       await compartilharOuBaixarArquivo(
         a['bytes'] as Uint8List,
@@ -99,7 +132,6 @@ class ServicoArquivoUniversal {
       );
       await Future.delayed(const Duration(milliseconds: 300));
     }
-    // 2. Abre o Gmail Web com destinatario, assunto e corpo oficial (ZERO LINKS)
     final dest = destinatarios.join(', ');
     final urlGmail = Uri.parse(
       'https://mail.google.com/mail/?view=cm&fs=1&authuser=eletroheinzen@gmail.com&to=${Uri.encodeComponent(dest)}&su=${Uri.encodeComponent(assunto)}&body=${Uri.encodeComponent(corpo)}',

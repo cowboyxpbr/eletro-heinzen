@@ -592,24 +592,46 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       } catch (_) {}
     }
 
-    // Busca ao vivo do cliente no Supabase ANTES de preencher os campos de E-mail e WhatsApp
+    // Busca Inteligente de Clientes: Cache Local primeiro (0ms) e Supabase como contingencia
     final bool faltaEmailCad = cliCad == null || (cliCad.email.trim().isEmpty && cliCad.administradoraEmail.trim().isEmpty);
     final bool faltaZapCad = cliCad == null || (cliCad.telefone.trim().isEmpty && cliCad.zeladorWhatsapp.trim().isEmpty && cliCad.administradoraWhatsapp.trim().isEmpty);
     if (faltaEmailCad || faltaZapCad) {
       try {
-        final docB = (cliCad?.documento ?? servico['cpf_cnpj'] ?? plano?.cpfCnpj ?? '').toString().trim();
-        dynamic cliDb;
-        if (docB.isNotEmpty) {
-          cliDb = await supabase.from('clientes').select().eq('cpf_cnpj', docB).maybeSingle().timeout(const Duration(seconds: 4));
+        final docB = (cliCad?.documento ?? servico['cpf_cnpj'] ?? plano?.cpfCnpj ?? servico['documento'] ?? '').toString().trim();
+        final docDigits = docB.replaceAll(RegExp(r'[^0-9]'), '');
+        final cliNomeNorm = cliNome.trim().toLowerCase();
+
+        // 1. Busca no cache local offline (rapido e infalivel)
+        final clientesLocais = await CacheOffline.carregarClientesLocal();
+        DadosCliente? achadoLocal;
+        for (final c in clientesLocais) {
+          final cDoc = c.documento.replaceAll(RegExp(r'[^0-9]'), '');
+          final cNome = c.nome.trim().toLowerCase();
+          if (docDigits.isNotEmpty && cDoc.isNotEmpty && cDoc == docDigits) {
+            achadoLocal = c;
+            break;
+          }
+          if (cliNomeNorm.isNotEmpty && (cNome == cliNomeNorm || cNome.contains(cliNomeNorm) || cliNomeNorm.contains(cNome))) {
+            achadoLocal = c;
+            break;
+          }
         }
-        if (cliDb == null && cliNome.isNotEmpty) {
-          cliDb = await supabase.from('clientes').select().ilike('nome', cliNome.trim()).limit(1).maybeSingle().timeout(const Duration(seconds: 4));
+        if (achadoLocal != null) {
+          cliCad = achadoLocal;
         }
-        if (cliDb == null && cliNome.isNotEmpty) {
-          cliDb = await supabase.from('clientes').select().ilike('nome', '%${cliNome.trim().split(' ').last}%').limit(1).maybeSingle().timeout(const Duration(seconds: 4));
-        }
-        if (cliDb is Map) {
-          cliCad = DadosCliente.fromMap(Map<String, dynamic>.from(cliDb));
+
+        // 2. Se nao encontrou no cache local, busca no Supabase
+        if (cliCad == null) {
+          dynamic cliDb;
+          if (docDigits.isNotEmpty) {
+            cliDb = await supabase.from('clientes').select().or('cpf_cnpj.eq.$docB,documento.eq.$docB').maybeSingle().timeout(const Duration(seconds: 4));
+          }
+          if (cliDb == null && cliNome.isNotEmpty) {
+            cliDb = await supabase.from('clientes').select().ilike('nome', '%$cliNome%').limit(1).maybeSingle().timeout(const Duration(seconds: 4));
+          }
+          if (cliDb is Map) {
+            cliCad = DadosCliente.fromMap(Map<String, dynamic>.from(cliDb));
+          }
         }
       } catch (_) {}
     }
@@ -1502,7 +1524,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
           if (algumaBaixada && mounted) {
             setState(() {});
-            _sincronizar();
+            _carregarOfflineEOrcamentos();
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 backgroundColor: corVerdeWhats,
@@ -4011,7 +4033,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                             onPressed: () {
                                               Navigator.pop(bCtx);
                                               if (ctx.mounted) Navigator.pop(ctx);
-                                              _sincronizar();
+                                              _carregarOfflineEOrcamentos();
                                               _abrirCentralEnvioDownloadNFSe(
                                                 servico: servico,
                                                 numeroNota: notaCtrl.text.trim(),

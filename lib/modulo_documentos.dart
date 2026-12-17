@@ -180,16 +180,16 @@ class ServicoOrcamentosSalvos {
       }
     }
 
-    final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
-      solicitacaoInicial: (orc['laudo_descritivo'] ?? '').toString().trim().isNotEmpty
-          ? orc['laudo_descritivo'].toString().trim()
-          : 'Orçamento #$numOS',
+    final laudoManualLimpo = CicloOSHelper.limparObservacaoTecnico((orc['laudo_descritivo'] ?? '').toString());
+    final descBase = CicloOSHelper.montarDescricaoEstruturada(
+      solicitacaoInicial: laudoManualLimpo.isNotEmpty ? laudoManualLimpo : 'Orçamento #$numOS',
       itensPecas: itensSemValor,
     );
+    final descEstruturada = '$descBase\n\n$tagCloud'.trim();
 
     final obsVisivel = jaAprovado
-        ? '[ORÇAMENTO APROVADO #$numOS]'
-        : '[ORÇAMENTO SALVO #$numOS]: Aguardando aprovação.';
+        ? 'Orçamento enviado para Torre / Ciclo'
+        : 'Orçamento emitido — pronto para envio';
 
     final statusInicialNuvem = jaConcluido
         ? 'Faturado'
@@ -208,8 +208,8 @@ class ServicoOrcamentosSalvos {
 
       if (existente != null && existente['id'] != null) {
         orc['id_os_origem'] = existente['id'];
-        final obsAntigaLimpa = (existente['observacao_tecnico'] ?? '').toString().replaceAll(_regOrcCloud, '').trim();
-        final novaObs = '${obsAntigaLimpa.isNotEmpty ? obsAntigaLimpa : obsVisivel}\n$tagCloud';
+        final obsAntigaLimpa = CicloOSHelper.limparObservacaoTecnico((existente['observacao_tecnico'] ?? '').toString());
+        final novaObs = obsAntigaLimpa.isNotEmpty ? obsAntigaLimpa : obsVisivel;
 
         final Map<String, dynamic> payloadUpdate = {
           'descricao_problema': descEstruturada,
@@ -230,7 +230,7 @@ class ServicoOrcamentosSalvos {
           'prioridade': 'Normal',
           'status': statusInicialNuvem,
           'data_abertura': (orc['data'] ?? DateFormat('dd/MM/yyyy').format(DateTime.now())).toString(),
-          'observacao_tecnico': '$obsVisivel\n$tagCloud',
+          'observacao_tecnico': obsVisivel,
           'visualizado_pelo_tecnico': false,
         }).select('id').maybeSingle().timeout(const Duration(seconds: 6));
 
@@ -255,7 +255,7 @@ class ServicoOrcamentosSalvos {
           'prioridade': 'Normal',
           'status': statusInicialNuvem,
           'data_abertura': (orc['data'] ?? DateFormat('dd/MM/yyyy').format(DateTime.now())).toString(),
-          'observacao_tecnico': '$obsVisivel\n$tagCloud',
+          'observacao_tecnico': obsVisivel,
           'visualizado_pelo_tecnico': false,
         },
       );
@@ -609,7 +609,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: const Color(0x2625D366), borderRadius: BorderRadius.circular(8)),
-                    child: Text(orc['laudo_descritivo'].toString(), style: const TextStyle(fontSize: 12, color: corVerdeWhats)),
+                    child: Text(CicloOSHelper.limparObservacaoTecnico(orc['laudo_descritivo'].toString()), style: const TextStyle(fontSize: 12, color: corVerdeWhats)),
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -849,12 +849,13 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
             itensSemValor.add(limpo);
           }
         }
-      }      final descEstruturada = CicloOSHelper.montarDescricaoEstruturada(
-        solicitacaoInicial: (orc['laudo_descritivo'] ?? '').toString().trim().isNotEmpty
-            ? orc['laudo_descritivo'].toString().trim()
-            : 'Orçamento aprovado (#$numOS)',
+      }      final laudoManualCiclo = CicloOSHelper.limparObservacaoTecnico((orc['laudo_descritivo'] ?? '').toString());
+      final descBaseCiclo = CicloOSHelper.montarDescricaoEstruturada(
+        solicitacaoInicial: laudoManualCiclo.isNotEmpty ? laudoManualCiclo : 'Orçamento enviado (#$numOS)',
         itensPecas: itensSemValor,
       );
+      final copiaOrcCiclo = Map<String, dynamic>.from(orc)..remove('sincronizado_nuvem');
+      final descEstruturada = '$descBaseCiclo\n\n[ORC_CLOUD]${jsonEncode(copiaOrcCiclo)}[/ORC_CLOUD]'.trim();
 
       Map<String, dynamic>? osExistente = _buscarOSVinculada(orc, _todasOSDoBanco);
       if (osExistente == null && numOS.isNotEmpty) {
@@ -871,7 +872,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
           numeroOS: numOS,
           novoStatus: CicloOSStatus.aguardandoEscritorio,
           descricaoProblema: descEstruturada,
-          observacaoTecnico: "[ORÇAMENTO APROVADO]: Pronto para despacho na Torre de Controle.",
+          observacaoTecnico: "Orçamento enviado para Torre / Ciclo",
           visualizadoPeloTecnico: false,
         );
       } else {
@@ -885,7 +886,7 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
           'prioridade': 'Normal',
           'status': CicloOSStatus.aguardandoEscritorio,
           'data_abertura': DateFormat('dd/MM/yyyy • HH:mm').format(DateTime.now()),
-          'observacao_tecnico': '[ORÇAMENTO DIRETO APROVADO]',
+          'observacao_tecnico': 'Orçamento enviado para Torre / Ciclo',
           'visualizado_pelo_tecnico': false,
         };
         try {
@@ -1172,9 +1173,13 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
         final numOS = (s['numero_os'] ?? 'S/N').toString();
         final cliente = (s['cliente'] ?? 'Cliente').toString();
         final sec = CicloOSHelper.parsearDescricao((s['descricao_problema'] ?? '').toString());
-        final laudo = (s['observacao_tecnico'] != null && s['observacao_tecnico'].toString().isNotEmpty)
-            ? s['observacao_tecnico'].toString()
-            : sec.solicitacaoInicial;
+        final obsLimpaAgu = CicloOSHelper.limparObservacaoTecnico(s['observacao_tecnico']?.toString());
+        final solLimpaAgu = CicloOSHelper.limparObservacaoTecnico(sec.solicitacaoInicial);
+        final laudo = jaTemOrcamento
+            ? (obsLimpaAgu.toLowerCase().contains('enviado')
+                ? 'Orçamento enviado para Torre / Ciclo'
+                : 'Orçamento emitido — pronto para envio')
+            : (obsLimpaAgu.isNotEmpty ? obsLimpaAgu : solLimpaAgu);
 
         final orcAnterior = ServicoOrcamentosSalvos.encontrarPorOS(
           _lista,
@@ -1262,13 +1267,13 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                                   ...orcAnterior,
                                   'id_os_origem': s['id'],
                                   'numero_os_origem': numOS,
-                                  if ((orcAnterior['laudo_descritivo'] ?? '').toString().trim().isEmpty) 'laudo_descritivo': laudo,
+                                  'laudo_descritivo': CicloOSHelper.limparObservacaoTecnico((orcAnterior['laudo_descritivo'] ?? '').toString()),
                                 }
                               : {
                                   'id_os_origem': s['id'],
                                   'numero_os_origem': numOS,
                                   'titulo_destaque': 'ORÇAMENTO - $numOS',
-                                  'laudo_descritivo': laudo,
+                                  'laudo_descritivo': '',
                                   if (sec.itensPecas.isNotEmpty)
                                     'itens_lista': sec.itensPecas.map((txt) => {'descricao': txt, 'quantidade': 1, 'valor_unitario': 0.0}).toList(),
                                   if (s['equipamentos'] != null) 'equipamentos': s['equipamentos'],
@@ -1573,7 +1578,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
           ? orc['titulo_destaque'].toString()
           : (_numeroOSOrigem != null && _numeroOSOrigem!.isNotEmpty ? 'ORÇAMENTO - $_numeroOSOrigem' : '');
       _obsCtrl.text = orc['obs'] ?? '';
-      _laudoCampoCtrl.text = orc['laudo_descritivo'] ?? '';
+      _laudoCampoCtrl.text = CicloOSHelper.limparObservacaoTecnico(orc['laudo_descritivo']?.toString());
       if (orc['data'] != null && orc['data'].toString().isNotEmpty) {
         _dataDocCtrl.text = orc['data'];
       }
@@ -2157,7 +2162,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
                                         endereco: s['endereco'] ?? '',
                                       );
                                       _destaqueCtrl.text = "ORÇAMENTO REF. O.S. Nº $numOS";
-                                      _laudoCampoCtrl.text = laudo;
+                                      _laudoCampoCtrl.clear();
                                       _equipamentos.clear();
                                       _equipamentos.addAll(novosEquips);
                                       if (itensCarregadosOS.isNotEmpty) {

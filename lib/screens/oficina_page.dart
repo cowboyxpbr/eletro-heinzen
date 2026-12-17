@@ -393,14 +393,8 @@ class _TelaOficinaState extends State<TelaOficina> {
                               if (lLimpa.isNotEmpty) laudosHistorico.add(lLimpa);
                             }
                           }
-                          final itensExecutadosTexto = itensAtualizados
-                              .where((i) => i.concluido && (i.dataConclusao == agoraFmt || i.dataConclusao.isEmpty))
-                              .map((i) => i.descricao)
-                              .join(', ');
-                          final resumoEnvio = [
-                            if (itensExecutadosTexto.isNotEmpty) "Itens executados: $itensExecutadosTexto",
-                            if (txtHoje.isNotEmpty) txtHoje,
-                          ].join(' | ');
+                          final resumoProgresso = totalItens > 0 ? ' ($concluidosAgora/$totalItens itens)' : '';
+                          final resumoEnvio = '${txtHoje.isNotEmpty ? txtHoje : (bancada100 ? "Bancada concluída" : "Execução parcial na bancada")}$resumoProgresso';
 
                           laudosHistorico.add("[$agoraFmt - BANCADA ($nomeTec)]: $resumoEnvio");
                           final novaObs = laudosHistorico.join('\n');
@@ -754,6 +748,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                     final bool ehBancada = st == 'em reparo de bancada' ||
                         (st.contains('bancada') && !st.contains('+')) ||
                         st.contains('oficina') ||
+                        (!frentes.temFrenteBancada && st.contains('parcial')) ||
                         frentes.bancadaAtiva;
                     if (!ehBancada) return false;
                   } else if (_filtroStatus == 'NoCiclo') {
@@ -797,7 +792,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                     final sec = CicloOSHelper.parsearDescricao(os.descricaoProblema, ocultarValores: !ehGestor);
                     final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema, ocultarValores: !ehGestor);
                     final escopoBancadaVisivel = frentes.temFrenteBancada ? frentes.escopoBancada : sec.etapaCorpo;
-                    final rawObsLimpa = CicloOSHelper.limparObservacaoTecnico(os.observacaoTecnico);
+                    final rawObsLimpa = CicloOSHelper.limparObservacaoTecnico(os.observacaoTecnico).replaceAll(RegExp(r'Itens executados:[^|\r\n]*\|\s*', caseSensitive: false), '');
                     final obsVisivel = ehGestor ? rawObsLimpa : CicloOSHelper.ocultarValoresParaTecnico(rawObsLimpa);
 
                     final bool ehFaturadaGeral = st == 'faturada' || st == 'faturado';
@@ -809,9 +804,12 @@ class _TelaOficinaState extends State<TelaOficina> {
                         st.contains('orcamento') ||
                         st.contains('faturamento');
                     final bool bloqueadoEdicao = (!ehGestor && enviadoCiclo) || ehFaturadaGeral;
+                    final bool ehBancadaParcial = (frentes.temFrenteBancada && frentes.statusBancada == 'PARCIAL') ||
+                        (!frentes.temFrenteBancada && st.contains('parcial') && !frentes.bancadaConcluida);
                     final bool podeEnviarCiclo = st == 'em reparo de bancada' ||
                         (st.contains('bancada') && !st.contains('+')) ||
                         st.contains('oficina') ||
+                        ehBancadaParcial ||
                         frentes.bancadaAtiva;
 
                     final String labelBadge = frentes.bancadaAtiva && frentes.ruaAtiva
@@ -951,7 +949,7 @@ class _TelaOficinaState extends State<TelaOficina> {
                                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       ),
                                       icon: const Icon(Icons.alt_route_rounded, size: 14),
-                                      label: const Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                      label: Text(ehBancadaParcial ? 'Continuar Bancada / Despachar' : 'Enviar para Gerir Ciclo de O.S.', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
                                       onPressed: () => _modalEnviarParaGerirCiclo(os),
                                     ),
                                 ],

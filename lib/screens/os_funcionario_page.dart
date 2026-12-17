@@ -672,14 +672,8 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                               if (lLimpa.isNotEmpty) laudosHistorico.add(lLimpa);
                             }
                           }
-                          final itensExecutadosTexto = itensAtualizados
-                              .where((i) => i.concluido && (i.dataConclusao == agoraFmt || i.dataConclusao.isEmpty))
-                              .map((i) => i.descricao)
-                              .join(', ');
-                          final resumoEnvio = [
-                            if (itensExecutadosTexto.isNotEmpty) "Itens executados: $itensExecutadosTexto",
-                            if (txtHoje.isNotEmpty) txtHoje,
-                          ].join(' | ');
+                          final resumoProgresso = totalItens > 0 ? ' ($concluidosAgora/$totalItens itens)' : '';
+                          final resumoEnvio = '${txtHoje.isNotEmpty ? txtHoje : (rua100 ? "Serviço de rua concluído" : "Atendimento parcial registrado")}$resumoProgresso';
 
                           laudosHistorico.add("[$agoraFmt - RUA ($nomeTec)]: $resumoEnvio");
                           final novaObs = laudosHistorico.join('\n');
@@ -1018,12 +1012,14 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                   final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema);
 
                   if (_abaSelecionada == 'Ativas') {
-                    return ((st == 'pendente' || st == 'em andamento') &&
-                            !st.contains('bancada') &&
-                            !st.contains('oficina') &&
-                            !st.contains('escritório') &&
-                            !st.contains('escritorio')) ||
-                        frentes.ruaAtiva;
+                    final bool temRuaPendente = frentes.temFrenteRua && !frentes.ruaConcluida;
+                    final bool ehRuaSimplesAtiva = !frentes.temFrenteRua &&
+                        (st == 'pendente' || st == 'em andamento' || st.contains('parcial')) &&
+                        !st.contains('bancada') &&
+                        !st.contains('oficina') &&
+                        !st.contains('escritório') &&
+                        !st.contains('escritorio');
+                    return temRuaPendente || ehRuaSimplesAtiva || frentes.ruaAtiva;
                   } else if (_abaSelecionada == 'Aguardando') {
                     return (frentes.ruaConcluida && st.contains('parcial')) ||
                         st.contains('escritório') ||
@@ -1061,7 +1057,11 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                     final frentes = CicloOSHelper.parsearFrentesParalelas(os.descricaoProblema, ocultarValores: !_ehGestor);
 
                     final bool pendente = frentes.temFrenteRua ? frentes.ruaPendente : (stLower == 'pendente');
-                    final bool emAndamento = frentes.temFrenteRua ? frentes.ruaAndamento : (stLower == 'em andamento');
+                    final bool ehRuaParcial = (frentes.temFrenteRua && !frentes.ruaConcluida && (frentes.statusRua == 'PARCIAL' || stLower.contains('parcial'))) ||
+                        (!frentes.temFrenteRua && stLower.contains('parcial'));
+                    final bool emAndamento = frentes.temFrenteRua
+                        ? (frentes.ruaAndamento || ehRuaParcial)
+                        : (stLower == 'em andamento' || ehRuaParcial);
                     final bool ehParcialConcluido = frentes.ruaConcluida && stLower.contains('parcial');
                     final bool aguardandoOrcamento = stLower.contains('orçamento') || stLower.contains('orcamento');
                     final bool noCicloEscritorio = ehParcialConcluido ||
@@ -1073,7 +1073,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
 
                     final escopoRuaVisivel = frentes.temFrenteRua ? frentes.escopoRua : sec.etapaCorpo;
                     final String rawObs = (os.observacaoTecnico ?? '').trim();
-                    final String obsFiltrada = CicloOSHelper.limparObservacaoTecnico(rawObs);
+                    final String obsFiltrada = CicloOSHelper.limparObservacaoTecnico(rawObs).replaceAll(RegExp(r'Itens executados:[^|\r\n]*\|\s*', caseSensitive: false), '');
                     final obsVisivel = obsFiltrada.isNotEmpty
                         ? (_ehGestor ? obsFiltrada : CicloOSHelper.ocultarValoresParaTecnico(obsFiltrada))
                         : '';
@@ -1085,6 +1085,9 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                       corStatus = Colors.purpleAccent;
                     } else if (ehParcialConcluido) {
                       statusRotulo = 'Parcial (Aguard. Bancada)';
+                      corStatus = Colors.purpleAccent;
+                    } else if (ehRuaParcial) {
+                      statusRotulo = 'Em Execução Parcial';
                       corStatus = Colors.purpleAccent;
                     } else if (pendente) {
                       statusRotulo = 'Pendente';
@@ -1359,7 +1362,7 @@ class _TelaOSFuncionarioState extends State<TelaOSFuncionario> {
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
                                     icon: const Icon(Icons.alt_route_rounded, size: 16),
-                                    label: const Text('Enviar para Gerir Ciclo de O.S.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                    label: Text(ehRuaParcial ? 'Continuar Atendimento / Despachar' : 'Enviar para Gerir Ciclo de O.S.', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                     onPressed: () => _modalEnviarParaGerirCiclo(os),
                                   ),
                                 ),

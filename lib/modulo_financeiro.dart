@@ -1501,6 +1501,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           );
 
           if (algumaBaixada && mounted) {
+            setState(() {});
+            _sincronizar();
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 backgroundColor: corVerdeWhats,
@@ -3035,15 +3037,19 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         );
         final descAuto = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plAuto);
         servico['descricao'] = descAuto;
-        final stAtual = (servico['status'] ?? '').toString();
+        final String novoStImediato = (formaPagamento == 'À Vista')
+            ? 'A Receber (À Vista)'
+            : 'A Receber (0/${parcsFinais.length})';
+        servico['status'] = novoStImediato;
         await _salvarOuAtualizarServicoDeOS(
           servico: servico,
           novaDescricao: descAuto,
           totalAtualizado: vTotTmp,
-          novoStatusServico: stAtual.isNotEmpty ? stAtual : 'A Receber (À Vista)',
+          novoStatusServico: novoStImediato,
           novoStatusOS: CicloOSStatus.faturada,
           telefoneNovo: foneCtrl.text.trim(),
         );
+        if (mounted) setState(() {});
       } catch (_) {}
     }
     bool transmitindoNF = false;
@@ -4004,6 +4010,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                             label: const Text('📤 Enviar / Baixar NF + Boleto(s)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
                                             onPressed: () {
                                               Navigator.pop(bCtx);
+                                              if (ctx.mounted) Navigator.pop(ctx);
+                                              _sincronizar();
                                               _abrirCentralEnvioDownloadNFSe(
                                                 servico: servico,
                                                 numeroNota: notaCtrl.text.trim(),

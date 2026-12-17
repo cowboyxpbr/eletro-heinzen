@@ -63,13 +63,25 @@ class ServicoArquivoUniversal {
       await Future.delayed(const Duration(milliseconds: 300));
     }
 
-    // 2. Abre a conversa direta no WhatsApp Web com o contato marcado (ZERO LINKS)
+    // 2. Prioriza o aplicativo WhatsApp Desktop instalado no Windows via protocolo nativo whatsapp://
     final cleanPhone = telefone.replaceAll(RegExp(r'[^0-9]'), '');
     final fullPhone = cleanPhone.startsWith('55') ? cleanPhone : '55$cleanPhone';
-    final urlZap = Uri.parse(
+
+    final uriAppDesktop = Uri.parse(
+      'whatsapp://send?phone=$fullPhone&text=${Uri.encodeComponent(texto)}',
+    );
+    final uriWebFallback = Uri.parse(
       'https://web.whatsapp.com/send?phone=$fullPhone&text=${Uri.encodeComponent(texto)}',
     );
-    await launchUrl(urlZap, mode: LaunchMode.externalApplication);
+
+    bool abriuApp = false;
+    try {
+      abriuApp = await launchUrl(uriAppDesktop, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+
+    if (!abriuApp) {
+      await launchUrl(uriWebFallback, mode: LaunchMode.externalApplication);
+    }
   }
   static Future<void> enviarEmailComAnexos({
     required List<String> destinatarios,

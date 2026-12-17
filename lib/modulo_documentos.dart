@@ -1172,6 +1172,12 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
         final s = filtrados[i];
         final numOS = (s['numero_os'] ?? 'S/N').toString();
         final cliente = (s['cliente'] ?? 'Cliente').toString();
+        final orcAnterior = ServicoOrcamentosSalvos.encontrarPorOS(
+          _lista,
+          idOS: s['id'],
+          numeroOS: numOS,
+        );
+        final bool jaTemOrcamento = orcAnterior != null;
         final sec = CicloOSHelper.parsearDescricao((s['descricao_problema'] ?? '').toString());
         final obsLimpaAgu = CicloOSHelper.limparObservacaoTecnico(s['observacao_tecnico']?.toString());
         final solLimpaAgu = CicloOSHelper.limparObservacaoTecnico(sec.solicitacaoInicial);
@@ -1180,13 +1186,6 @@ class _TelaListaOrcamentosSalvosState extends State<TelaListaOrcamentosSalvos> {
                 ? 'Orçamento enviado para Torre / Ciclo'
                 : 'Orçamento emitido — pronto para envio')
             : (obsLimpaAgu.isNotEmpty ? obsLimpaAgu : solLimpaAgu);
-
-        final orcAnterior = ServicoOrcamentosSalvos.encontrarPorOS(
-          _lista,
-          idOS: s['id'],
-          numeroOS: numOS,
-        );
-        final bool jaTemOrcamento = orcAnterior != null;
 
         return Card(
           margin: const EdgeInsets.only(bottom: 8),

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
 import 'servico_licenca_bugs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'servico_arquivo.dart';
@@ -1868,8 +1870,8 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
 
     setState(() => _gerandoPdf = true);
     try {
-      final cliSanitizado = CobrancaHelper.sanitizarNomeArquivo(_clienteAtual!.nome);
-      final osSanitizado = CobrancaHelper.sanitizarNomeArquivo(numOSOficial);
+      final cliSanitizado = _clienteAtual!.nome.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final osSanitizado = numOSOficial.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
       final nomeArquivoOficial = 'Orcamento_${osSanitizado}_$cliSanitizado.pdf';
 
       final Uint8List bytesPdf = await PdfEngine.gerarBytesPdf(
@@ -1886,7 +1888,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
       await _salvarOrcamentoNaLista(mostrarFeedback: false, devolverParaCicloSeVinculado: true);
       await _marcarServicoComoFaturadoSeAplicavel();
 
-      final totalFmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R$').format(_totalGeral);
+      final totalFmt = NumberFormat.currency(locale: 'pt_BR', symbol: r'R$').format(_totalGeral);
       final textoCompartilhamento = diretoParaImpressao
           ? "Imprimir ${widget.tipoDoc} #$numOSOficial - ${_clienteAtual!.nome}"
           : "Olá ${_clienteAtual!.nome}! Segue ${widget.tipoDoc} (#$numOSOficial) no valor de $totalFmt (${_dataDocCtrl.text.trim()}). Qualquer dúvida estamos à disposição!";

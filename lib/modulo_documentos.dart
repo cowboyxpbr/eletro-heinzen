@@ -100,11 +100,12 @@ class ServicoOrcamentosSalvos {
 
     for (final osMap in listaOSFonte) {
       final obs = (osMap['observacao_tecnico'] ?? '').toString();
+      final desc = (osMap['descricao_problema'] ?? '').toString();
       final stOS = (osMap['status'] ?? '').toString().trim();
       final stLower = stOS.toLowerCase();
       if (stLower == 'cancelada' || stLower.contains('exclu')) continue;
 
-      final match = _regOrcCloud.firstMatch(obs);
+      final match = _regOrcCloud.firstMatch(desc) ?? _regOrcCloud.firstMatch(obs);
       if (match != null) {
         try {
           final dec = jsonDecode(match.group(1)!.trim());
@@ -1867,7 +1868,11 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
 
     setState(() => _gerandoPdf = true);
     try {
-      final f = await PdfEngine.apenasGerarPdf(
+      final cliSanitizado = CobrancaHelper.sanitizarNomeArquivo(_clienteAtual!.nome);
+      final osSanitizado = CobrancaHelper.sanitizarNomeArquivo(numOSOficial);
+      final nomeArquivoOficial = 'Orcamento_${osSanitizado}_$cliSanitizado.pdf';
+
+      final Uint8List bytesPdf = await PdfEngine.gerarBytesPdf(
         tipoDoc: widget.tipoDoc,
         cliente: _clienteAtual!,
         destaque: tituloDestaqueFinal,
@@ -1881,15 +1886,29 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
       await _salvarOrcamentoNaLista(mostrarFeedback: false, devolverParaCicloSeVinculado: true);
       await _marcarServicoComoFaturadoSeAplicavel();
 
-      final totalFmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(_totalGeral);
+      final totalFmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R$').format(_totalGeral);
       final textoCompartilhamento = diretoParaImpressao
           ? "Imprimir ${widget.tipoDoc} #$numOSOficial - ${_clienteAtual!.nome}"
           : "Olá ${_clienteAtual!.nome}! Segue ${widget.tipoDoc} (#$numOSOficial) no valor de $totalFmt (${_dataDocCtrl.text.trim()}). Qualquer dúvida estamos à disposição!";
 
-      await Share.shareXFiles(
-        [XFile(f.path)],
-        text: textoCompartilhamento,
+      await ServicoArquivoUniversal.compartilharOuBaixarPdf(
+        bytesPdf,
+        nomeArquivoOficial,
+        textoCompartilhamento,
       );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: corVerdeWhats,
+            content: Text(
+              kIsWeb
+                  ? (diretoParaImpressao ? '🖨️ PDF $nomeArquivoOficial salvo e pronto para impressão!' : '📄 PDF $nomeArquivoOficial baixado com sucesso!')
+                  : '📄 PDF gerado e pronto para compartilhamento!',
+            ),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.redAccent, content: Text('Erro: $e')));
     } finally {
@@ -1897,7 +1916,7 @@ class _TelaEmissaoDocState extends State<TelaEmissaoDoc> {
     }
   }
 
-  void _modalPuxarDoFaturamento() async {
+    void _modalPuxarDoFaturamento() async {
     List<Map<String, dynamic>> pendentes = [];
     try {
       final res = await supabase.from('servicos').select().order('id', ascending: false).timeout(const Duration(seconds: 15));

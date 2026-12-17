@@ -1679,6 +1679,36 @@ class PdfEngine {
     return cards;
   }
 
+  static Future<Uint8List> gerarBytesPdf({
+    dynamic cliente,
+    dynamic servico,
+    List<ItemServico>? itens,
+    String? tipoDoc,
+    String? destaque,
+    String? obs,
+    String? laudoDescritivo,
+    List<EquipamentoRelatorio>? equipamentos,
+    List<FotoRelatorio>? fotos,
+    String? observacoes,
+    double? valorTotal,
+    String? tecnico,
+  }) async {
+    final file = await apenasGerarPdf(
+      cliente: cliente,
+      servico: servico,
+      itens: itens,
+      tipoDoc: tipoDoc,
+      destaque: destaque,
+      obs: obs,
+      laudoDescritivo: laudoDescritivo,
+      equipamentos: equipamentos,
+      fotos: fotos,
+      observacoes: observacoes,
+      valorTotal: valorTotal,
+      tecnico: tecnico,
+    );
+    return await file.readAsBytes();
+  }
   static Future<File> apenasGerarPdf({
     dynamic cliente,
     dynamic servico,

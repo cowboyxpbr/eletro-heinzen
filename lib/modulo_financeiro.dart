@@ -5041,7 +5041,45 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       final num qtd = s['quantidade'] is num ? s['quantidade'] : 1;
                       final num val = s['valor_unitario'] is num ? s['valor_unitario'] : 0;
                       final t = (qtd * val).toDouble();
-                      final st = (s['status'] ?? '').toString().trim();
+
+                      final planoItem = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
+                      final bool temNfItem = planoItem != null && (
+                          planoItem.numeroNota.trim().isNotEmpty ||
+                          planoItem.notaIdApi.trim().isNotEmpty
+                      );
+                      final bool temBolItem = planoItem != null && (
+                          planoItem.parcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty)
+                      );
+                      final bool jaFaturadoOuEmitido = temNfItem || temBolItem;
+
+                      String st = (s['status'] ?? '').toString().trim();
+
+                      // AUTO-CURA E MIGRACAO FORCADA: Se ja tem NF ou Boleto gerado, NUNCA fica em A Faturar
+                      if (jaFaturadoOuEmitido && !st.startsWith('Faturado') && !st.startsWith('A Receber')) {
+                        final String stCorrigido = planoItem!.todasPagas
+                            ? (planoItem.tipoDoc == 'Nota Fiscal' ? 'Faturado (NF)' : 'Faturado (Recibo)')
+                            : (planoItem.formaPagamento == 'À Vista'
+                                ? 'A Receber (À Vista)'
+                                : 'A Receber (${planoItem.pagasCount}/${planoItem.totalParcelas})');
+                        s['status'] = stCorrigido;
+                        st = stCorrigido;
+
+                        final dynamic idAlvo = s['id'];
+                        final String idStr = (idAlvo ?? '').toString();
+                        Future.microtask(() async {
+                          try {
+                            if (idStr.startsWith('os_')) {
+                              final idOs = s['id_os_origem'] ?? int.tryParse(idStr.replaceFirst('os_', ''));
+                              if (idOs != null) {
+                                await supabase.from('ordens_servico').update({'status': CicloOSStatus.faturada}).eq('id', idOs);
+                              }
+                            } else if (idAlvo != null) {
+                              final idNum = int.tryParse(idStr) ?? idAlvo;
+                              await supabase.from('servicos').update({'status': stCorrigido}).eq('id', idNum);
+                            }
+                          } catch (_) {}
+                        });
+                      }
                       if (st == 'Faturado' || st == 'Quitado' || st.startsWith('Faturado')) {
                         totalFaturado += t;
                       } else if (st.startsWith('A Receber')) {
@@ -5067,7 +5105,13 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       final bool isReceber = st.startsWith('A Receber');
 
                       if (_aba == 'Pendente') {
-                        if (isQuitado || isReceber) return false;
+                        final plChecagem = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
+                        final bool jaTemDoc = plChecagem != null && (
+                            plChecagem.numeroNota.trim().isNotEmpty ||
+                            plChecagem.notaIdApi.trim().isNotEmpty ||
+                            plChecagem.parcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty)
+                        );
+                        if (isQuitado || isReceber || jaTemDoc) return false;
                       } else if (_aba == 'Receber') {
                         if (!isReceber) return false;
                         if (_somenteVencidasD1) {

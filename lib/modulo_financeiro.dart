@@ -6180,7 +6180,7 @@ class _TelaCancelamentosFiscaisBancariosState extends State<TelaCancelamentosFis
     }
 
     final String tituloTela = _modoEspecifico
-        ? 'NF & Boleto • O.S. #${(widget.filtroNumeroOS ?? "").isNotEmpty ? widget.filtroNumeroOS : _extrairOS(widget.servicoInicial ?? {})}'
+        ? 'NF & Boleto • O.S. #${(widget.filtroNumeroOS ?? "").isNotEmpty ? widget.filtroNumeroOS : _extrairOS(widget.servicoInicial ?? const <String, dynamic>{})}'
         : 'Cancelamentos NF & Boletos';
 
     return Scaffold(

@@ -5671,7 +5671,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                            onPressed: () => _alternarStatusFaturado(s),
                                                          ),
                                                      ],
-                                                      ),
                                                     const SizedBox(width: 6),
                                                     Container(
                                                       height: 26,

@@ -5904,7 +5904,7 @@ class _TelaCancelamentosFiscaisBancariosState extends State<TelaCancelamentosFis
           try {
             final idReal = int.tryParse(idStr) ?? alvo['id'];
             final fresco = await supabase.from('servicos').select().eq('id', idReal).maybeSingle().timeout(const Duration(seconds: 6));
-            if (fresco is Map) {
+            if (fresco != null) {
               carregados = [Map<String, dynamic>.from(fresco)];
             }
           } catch (_) {}

@@ -1866,16 +1866,46 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           _gerarDocDiretoDoServico(s, 'RECIBO');
                         },
                       ),
-                      if (!emReceber)
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(backgroundColor: fat ? Colors.amberAccent : corVerdeWhats, foregroundColor: fat ? Colors.black : Colors.white),
-                          icon: Icon(fat ? Icons.undo : Icons.check_circle, size: 16),
-                          label: Text(fat ? 'Reverter para A Faturar' : 'Faturar Agora', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            _alternarStatusFaturado(s);
-                          },
-                        ),
+                      ...(() {
+                        final bool temNfDet = plano != null && (plano.numeroNota.trim().isNotEmpty || plano.notaIdApi.trim().isNotEmpty);
+                        final bool temBolDet = plano != null && plano.parcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty);
+                        final bool faltaBoletoDet = plano != null && plano.formaPagamento == 'Boleto Parcelado' && !temBolDet;
+                        return <Widget>[
+                          if (faltaBoletoDet || (temNfDet && !temBolDet && !fat))
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(backgroundColor: Colors.orangeAccent, foregroundColor: Colors.black),
+                              icon: const Icon(Icons.account_balance_rounded, size: 16),
+                              label: Text(
+                                temNfDet ? 'Emitir Boleto Sicredi (NF Nº ${plano!.numeroNota} já emitida)' : 'Emitir Boleto Sicredi',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _modalFaturarComCobranca(s);
+                              },
+                            ),
+                          if (emReceber)
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.amberAccent), foregroundColor: Colors.amberAccent),
+                              icon: const Icon(Icons.undo, size: 16),
+                              label: const Text('Reverter para A Faturar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _reverterReceberParaAFaturar(s);
+                              },
+                            ),
+                          if (!emReceber && (fat || (!temNfDet && !temBolDet)))
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(backgroundColor: fat ? Colors.amberAccent : corVerdeWhats, foregroundColor: fat ? Colors.black : Colors.white),
+                              icon: Icon(fat ? Icons.undo : Icons.check_circle, size: 16),
+                              label: Text(fat ? 'Reverter para A Faturar' : 'Faturar Agora', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _alternarStatusFaturado(s);
+                              },
+                            ),
+                        ];
+                      }()),
                     ],
                   ),
                   const SizedBox(height: 24),
@@ -3059,16 +3089,21 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         );
         final descAuto = CobrancaHelper.injetarPlano((servico['descricao'] ?? '').toString(), plAuto);
         servico['descricao'] = descAuto;
-        final String novoStImediato = (formaPagamento == 'À Vista')
-            ? 'A Receber (À Vista)'
-            : 'A Receber (0/${parcsFinais.length})';
+        final String stExistenteVinc = (servico['status'] ?? '').toString().trim();
+        final bool jaTemBolOverride = parcelasOverride != null &&
+            parcelasOverride.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty);
+        final String novoStImediato = jaTemBolOverride
+            ? 'A Receber (0/${parcsFinais.length})'
+            : ((stExistenteVinc.startsWith('A Receber') || stExistenteVinc.startsWith('Faturado'))
+                ? stExistenteVinc
+                : (stExistenteVinc.isNotEmpty ? stExistenteVinc : 'Pendente'));
         servico['status'] = novoStImediato;
         await _salvarOuAtualizarServicoDeOS(
           servico: servico,
           novaDescricao: descAuto,
           totalAtualizado: vTotTmp,
           novoStatusServico: novoStImediato,
-          novoStatusOS: CicloOSStatus.faturada,
+          novoStatusOS: jaTemBolOverride ? CicloOSStatus.faturada : CicloOSStatus.aguardandoFaturamento,
           telefoneNovo: foneCtrl.text.trim(),
         );
         if (mounted) setState(() {});
@@ -4589,6 +4624,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       }
 
       servico['descricao'] = descPreservada;
+      servico['status'] = 'Pendente';
       await ServicoLicencaBugs.aplicarUpdateLocalEEnfileirarServico(
         id: servico['id'],
         numeroOS: numOS,
@@ -4596,9 +4632,11 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
       );
 
       if (mounted) {
+        setState(() => _aba = 'Pendente');
+        _carregarOfflineEOrcamentos();
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           backgroundColor: Colors.amber,
-          content: Text('↩️ Parcelamento cancelado e item retornado para A Faturar!'),
+          content: Text('↩️ Item revertido e liberado em A Faturar (NF preservada)!'),
           duration: Duration(seconds: 2),
         ));
       }
@@ -5055,7 +5093,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                       String st = (s['status'] ?? '').toString().trim();
 
                       // AUTO-CURA E MIGRACAO FORCADA: Se ja tem NF ou Boleto gerado, NUNCA fica em A Faturar
-                      if (jaFaturadoOuEmitido && !st.startsWith('Faturado') && !st.startsWith('A Receber')) {
+                      if (temBolItem && !st.startsWith('Faturado') && !st.startsWith('A Receber')) {
                         final String stCorrigido = planoItem!.todasPagas
                             ? (planoItem.tipoDoc == 'Nota Fiscal' ? 'Faturado (NF)' : 'Faturado (Recibo)')
                             : (planoItem.formaPagamento == 'À Vista'
@@ -5106,12 +5144,9 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 
                       if (_aba == 'Pendente') {
                         final plChecagem = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
-                        final bool jaTemDoc = plChecagem != null && (
-                            plChecagem.numeroNota.trim().isNotEmpty ||
-                            plChecagem.notaIdApi.trim().isNotEmpty ||
-                            plChecagem.parcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty)
-                        );
-                        if (isQuitado || isReceber || jaTemDoc) return false;
+                        final bool jaTemBoletoEmitido = plChecagem != null &&
+                            plChecagem.parcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty);
+                        if (isQuitado || isReceber || jaTemBoletoEmitido) return false;
                       } else if (_aba == 'Receber') {
                         if (!isReceber) return false;
                         if (_somenteVencidasD1) {
@@ -5525,6 +5560,21 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                           onPressed: () => _reverterReceberParaAFaturar(s),
                                                         ),
                                                         const SizedBox(width: 4),
+                                                        if (plano != null && plano.formaPagamento == 'Boleto Parcelado' && !plano.parcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty)) ...[
+                                                          OutlinedButton.icon(
+                                                            style: OutlinedButton.styleFrom(
+                                                              side: const BorderSide(color: Colors.orangeAccent, width: 1),
+                                                              foregroundColor: Colors.orangeAccent,
+                                                              visualDensity: VisualDensity.compact,
+                                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                            ),
+                                                            icon: const Icon(Icons.account_balance_rounded, size: 13),
+                                                            label: const Text('Emitir Boleto', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                                                            onPressed: () => _modalFaturarComCobranca(s),
+                                                          ),
+                                                          const SizedBox(width: 4),
+                                                        ],
                                                       ],
                                                       OutlinedButton.icon(
                                                         style: OutlinedButton.styleFrom(
@@ -5580,18 +5630,47 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                     ),
 
                                                     const SizedBox(width: 4),
-                                                    if (!emReceber)
-                                                      OutlinedButton.icon(
-                                                        style: OutlinedButton.styleFrom(
-                                                          side: BorderSide(color: fat ? Colors.amberAccent : corVerdeWhats, width: 1),
-                                                          foregroundColor: fat ? Colors.amberAccent : corVerdeWhats,
-                                                          visualDensity: VisualDensity.compact,
-                                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                                        ),
-                                                        icon: Icon(fat ? Icons.undo : Icons.check_circle, size: 13),
-                                                        label: Text(fat ? 'Reverter' : 'Faturar', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
-                                                        onPressed: () => _alternarStatusFaturado(s),
+                                                    if (!emReceber) ...[
+                                                       if (fat)
+                                                         OutlinedButton.icon(
+                                                           style: OutlinedButton.styleFrom(
+                                                             side: const BorderSide(color: Colors.amberAccent, width: 1),
+                                                             foregroundColor: Colors.amberAccent,
+                                                             visualDensity: VisualDensity.compact,
+                                                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                           ),
+                                                           icon: const Icon(Icons.undo, size: 13),
+                                                           label: const Text('Reverter', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
+                                                           onPressed: () => _alternarStatusFaturado(s),
+                                                         )
+                                                       else if (plano != null && (plano.numeroNota.trim().isNotEmpty || plano.notaIdApi.trim().isNotEmpty) && !plano.parcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty))
+                                                         OutlinedButton.icon(
+                                                           style: OutlinedButton.styleFrom(
+                                                             side: const BorderSide(color: Colors.orangeAccent, width: 1),
+                                                             foregroundColor: Colors.orangeAccent,
+                                                             visualDensity: VisualDensity.compact,
+                                                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                           ),
+                                                           icon: const Icon(Icons.account_balance_rounded, size: 13),
+                                                           label: const Text('Emitir Boleto', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
+                                                           onPressed: () => _modalFaturarComCobranca(s),
+                                                         )
+                                                       else if (!(plano != null && (plano.numeroNota.trim().isNotEmpty || plano.notaIdApi.trim().isNotEmpty || plano.parcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty))))
+                                                         OutlinedButton.icon(
+                                                           style: OutlinedButton.styleFrom(
+                                                             side: const BorderSide(color: corVerdeWhats, width: 1),
+                                                             foregroundColor: corVerdeWhats,
+                                                             visualDensity: VisualDensity.compact,
+                                                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                           ),
+                                                           icon: const Icon(Icons.check_circle, size: 13),
+                                                           label: const Text('Faturar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
+                                                           onPressed: () => _alternarStatusFaturado(s),
+                                                         ),
+                                                     ],
                                                       ),
                                                     const SizedBox(width: 6),
                                                     Container(

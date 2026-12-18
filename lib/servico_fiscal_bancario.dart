@@ -950,7 +950,7 @@ class ServicoFiscalBancario {
     return null;
   }
 
-  /// Recupera boleto ja cadastrado no Sicredi pelo seuNumero (Pág. 176 do Manual v3.9.1)
+  /// Recupera boleto ja cadastrado no Sicredi pelo seuNumero (Pag. 176 do Manual v3.9.1)
   static Future<Map<String, dynamic>?> consultarBoletoPorSeuNumero(
     ConfigFiscalBancaria cfg,
     String seuNumero,
@@ -962,7 +962,8 @@ class ServicoFiscalBancario {
     final userSic = ehSb ? '123456789' : '${cfg.sicrediBeneficiario.trim()}${cfg.sicrediCooperativa.trim()}';
     final passSic = ehSb ? 'teste123' : cfg.sicrediCodigoAcesso.trim();
     final coopSic = ehSb ? '6789' : cfg.sicrediCooperativa.trim();
-    final postoSic = ehSb ? '03' : (cfg.sicrediPosto.trim().isNotEmpty ? cfg.sicrediPosto.trim() : '22');
+    final postoRaw = cfg.sicrediPosto.trim();
+    final postoSic = ehSb ? '03' : ((postoRaw.isNotEmpty && postoRaw != '01') ? postoRaw : '22');
     final benSic = ehSb ? '12345' : (cfg.sicrediBeneficiario.trim().isNotEmpty ? cfg.sicrediBeneficiario.trim() : '06985');
 
     try {
@@ -999,12 +1000,84 @@ class ServicoFiscalBancario {
         if (dec is List && dec.isNotEmpty && dec.first is Map) {
           return Map<String, dynamic>.from(dec.first as Map);
         }
+        if (dec is Map) {
+          if (dec['content'] is List && (dec['content'] as List).isNotEmpty && (dec['content'] as List).first is Map) {
+            return Map<String, dynamic>.from((dec['content'] as List).first as Map);
+          }
+          if ((dec['nossoNumero'] ?? dec['linhaDigitavel'] ?? '').toString().trim().isNotEmpty) {
+            return Map<String, dynamic>.from(dec);
+          }
+        }
       }
     } catch (_) {}
     return null;
   }
 
-  /// Consulta se o boleto foi pago/liquidado conforme Manual API da Cobrança v3.9.1 (Págs. 150 a 162)
+  /// Varre candidatos de seuNumero na API Sicredi para recuperar boletos emitidos vinculados a NF/OS
+  static Future<List<Map<String, dynamic>>> recuperarBoletosOSNoSicredi({
+    required ConfigFiscalBancaria cfg,
+    String numeroNota = '',
+    String numeroOS = '',
+    int maxParcelas = 3,
+  }) async {
+    final List<Map<String, dynamic>> encontrados = [];
+    if (!cfg.temSicredi) return encontrados;
+
+    final nfLimpa = numeroNota.trim();
+    final bool nfEhUuid = nfLimpa.length >= 25 && nfLimpa.contains('-');
+    final nfDig = (!nfEhUuid && nfLimpa.isNotEmpty) ? nfLimpa.replaceAll(RegExp(r'[^0-9A-Za-z]'), '') : '';
+    final osDig = numeroOS.replaceAll(RegExp(r'[^0-9]'), '').trim();
+
+    final Set<String> candidatos = {};
+    if (nfDig.isNotEmpty) {
+      candidatos.add('nf$nfDig');
+      for (int i = 1; i <= maxParcelas; i++) {
+        candidatos.add('nf$nfDig-$i');
+      }
+      candidatos.add(nfDig);
+    }
+    if (osDig.isNotEmpty) {
+      for (int i = 1; i <= maxParcelas; i++) {
+        candidatos.add('${osDig}P$i');
+      }
+      candidatos.add(osDig);
+    }
+
+    final Set<String> nnVistos = {};
+    for (final sn in candidatos) {
+      final achado = await consultarBoletoPorSeuNumero(cfg, sn);
+      if (achado == null) continue;
+      final nn = (achado['nossoNumero'] ?? '').toString().trim();
+      final ld = (achado['linhaDigitavel'] ?? '').toString().trim();
+      if (nn.isEmpty && ld.isEmpty) continue;
+      final chave = nn.isNotEmpty ? nn : ld;
+      if (!nnVistos.add(chave)) continue;
+
+      String dtVencBr = (achado['dataVencimento'] ?? '').toString().trim();
+      if (dtVencBr.length >= 10 && dtVencBr.contains('-')) {
+        final pDt = dtVencBr.substring(0, 10).split('-');
+        if (pDt.length == 3) dtVencBr = '${pDt[2]}/${pDt[1]}/${pDt[0]}';
+      }
+      final sit = (achado['situacao'] ?? '').toString().toUpperCase().trim();
+      final bool pago = sit.contains('LIQUIDADO') || sit == 'PAGO';
+      encontrados.add({
+        'seuNumero': sn,
+        'nossoNumero': nn,
+        'linhaDigitavel': ld,
+        'qrCode': (achado['qrCode'] ?? achado['codigoQrCode'] ?? '').toString().trim(),
+        'valorNominal': double.tryParse((achado['valorNominal'] ?? 0).toString()) ?? 0.0,
+        'vencimentoBr': dtVencBr,
+        'situacao': sit,
+        'pago': pago,
+      });
+
+      // Se encontrou com 'nf$nfDig' (boleto unico), nao precisa continuar testando '-2', '-3'
+      if (sn == 'nf$nfDig') break;
+    }
+    return encontrados;
+  }
+
+    /// Consulta se o boleto foi pago/liquidado conforme Manual API da Cobrança v3.9.1 (Págs. 150 a 162)
   static Future<Map<String, dynamic>?> consultarLiquidacaoBoletoSicredi(
     ConfigFiscalBancaria cfg,
     String nossoNumero,

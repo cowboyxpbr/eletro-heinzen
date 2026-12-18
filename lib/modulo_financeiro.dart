@@ -5575,6 +5575,34 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                           ),
                                                           const SizedBox(width: 4),
                                                         ],
+                                                        OutlinedButton.icon(
+                                                          style: OutlinedButton.styleFrom(
+                                                            side: const BorderSide(color: Colors.redAccent, width: 1),
+                                                            foregroundColor: Colors.redAccent,
+                                                            visualDensity: VisualDensity.compact,
+                                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                          ),
+                                                          icon: const Icon(Icons.rule_folder_rounded, size: 13),
+                                                          label: const Text('Cancelar NF/Bol', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                                                          onPressed: () {
+                                                            final osRef = _extrairNumeroOS(s);
+                                                            Navigator.push(
+                                                              context,
+                                                              MaterialPageRoute(
+                                                                builder: (_) => TelaCancelamentosFiscaisBancarios(
+                                                                  servicoInicial: s,
+                                                                  filtroNumeroOS: osRef,
+                                                                  filtroNumeroNota: plano?.numeroNota,
+                                                                  abaInicial: 0,
+                                                                ),
+                                                              ),
+                                                            ).then((_) {
+                                                              if (mounted) _carregarOfflineEOrcamentos();
+                                                            });
+                                                          },
+                                                        ),
+                                                        const SizedBox(width: 4),
                                                       ],
                                                       OutlinedButton.icon(
                                                         style: OutlinedButton.styleFrom(
@@ -5716,7 +5744,19 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
 // ============================================================================
 class TelaCancelamentosFiscaisBancarios extends StatefulWidget {
   final UsuarioApp? usuarioLogado;
-  const TelaCancelamentosFiscaisBancarios({super.key, this.usuarioLogado});
+  final Map<String, dynamic>? servicoInicial;
+  final String? filtroNumeroOS;
+  final String? filtroNumeroNota;
+  final int abaInicial;
+
+  const TelaCancelamentosFiscaisBancarios({
+    super.key,
+    this.usuarioLogado,
+    this.servicoInicial,
+    this.filtroNumeroOS,
+    this.filtroNumeroNota,
+    this.abaInicial = 0,
+  });
 
   @override
   State<TelaCancelamentosFiscaisBancarios> createState() => _TelaCancelamentosFiscaisBancariosState();
@@ -5727,32 +5767,171 @@ class _TelaCancelamentosFiscaisBancariosState extends State<TelaCancelamentosFis
   String _busca = '';
   bool _carregando = true;
   bool _processando = false;
+  bool _sincronizandoSicredi = false;
   List<Map<String, dynamic>> _servicos = [];
+
+  bool get _modoEspecifico =>
+      widget.servicoInicial != null ||
+      (widget.filtroNumeroOS ?? '').trim().isNotEmpty ||
+      (widget.filtroNumeroNota ?? '').trim().isNotEmpty;
 
   @override
   void initState() {
     super.initState();
-    _carregarDados();
+    _abaIdx = widget.abaInicial;
+    _carregarDados(recuperarSicredi: true);
   }
 
-  Future<void> _carregarDados() async {
-    setState(() => _carregando = true);
+  Future<void> _recuperarBoletosFaltantesSicredi(List<Map<String, dynamic>> lista) async {
     try {
-      final res = await supabase.from('servicos').select().order('id', ascending: false).limit(100).timeout(const Duration(seconds: 8));
-      if (mounted) {
-        setState(() {
-          _servicos = List<Map<String, dynamic>>.from(res as List);
-          _carregando = false;
-        });
+      final cfg = await ServicoFiscalBancario.carregarConfig();
+      if (!cfg.temSicredi) return;
+      if (mounted) setState(() => _sincronizandoSicredi = true);
+
+      for (final s in lista) {
+        final pl = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
+        if (pl == null) continue;
+
+        final bool temNF = pl.numeroNota.trim().isNotEmpty || pl.notaIdApi.trim().isNotEmpty;
+        final bool faltaBoletoSalvo = pl.parcelas.isEmpty ||
+            pl.parcelas.any((p) => !p.paga && p.nossoNumero.trim().isEmpty);
+        if (!temNF && pl.formaPagamento != 'Boleto Parcelado') continue;
+        if (!faltaBoletoSalvo) continue;
+
+        final osNum = _extrairOS(s);
+        // Resolve numero real da NF na Notaas caso esteja salvo como UUID
+        if (pl.numeroNota.trim().length >= 25 && pl.numeroNota.contains('-') && cfg.temApiFiscal) {
+          try {
+            final recs = await ServicoFiscalBancario.listarNotasRecentesNotaas(cfg);
+            for (final n in recs) {
+              if ((n['id'] ?? '').toString() == pl.notaIdApi.trim() || (n['id'] ?? '').toString() == pl.numeroNota.trim()) {
+                final numR = (n['numero'] ?? '').toString().trim();
+                if (numR.isNotEmpty && numR.length < 20) {
+                  pl.numeroNota = numR;
+                  if (pl.notaIdApi.isEmpty) pl.notaIdApi = (n['id'] ?? '').toString();
+                  if (pl.notaPdfUrl.isEmpty) pl.notaPdfUrl = (n['pdfUrl'] ?? '').toString();
+                  if (pl.notaXmlUrl.isEmpty) pl.notaXmlUrl = (n['xmlUrl'] ?? '').toString();
+                }
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+
+        final achados = await ServicoFiscalBancario.recuperarBoletosOSNoSicredi(
+          cfg: cfg,
+          numeroNota: pl.numeroNota,
+          numeroOS: osNum,
+          maxParcelas: pl.parcelas.isNotEmpty ? pl.parcelas.length : 3,
+        );
+        if (achados.isEmpty) continue;
+
+        bool alterou = false;
+        for (int idx = 0; idx < achados.length; idx++) {
+          final b = achados[idx];
+          final nn = (b['nossoNumero'] ?? '').toString().trim();
+          final ld = (b['linhaDigitavel'] ?? '').toString().trim();
+          final qr = (b['qrCode'] ?? '').toString().trim();
+          final vencBr = (b['vencimentoBr'] ?? '').toString().trim();
+          final valNom = (b['valorNominal'] is num) ? (b['valorNominal'] as num).toDouble() : 0.0;
+          final bool pago = b['pago'] == true;
+
+          if (idx < pl.parcelas.length) {
+            final p = pl.parcelas[idx];
+            if (p.nossoNumero.trim().isEmpty && nn.isNotEmpty) {
+              p.nossoNumero = nn;
+              alterou = true;
+            }
+            if (p.linhaDigitavel.trim().isEmpty && ld.isNotEmpty) {
+              p.linhaDigitavel = ld;
+              alterou = true;
+            }
+            if (p.qrCodePix.trim().isEmpty && qr.isNotEmpty) {
+              p.qrCodePix = qr;
+              alterou = true;
+            }
+            if (p.vencimento.trim().isEmpty && vencBr.isNotEmpty) {
+              p.vencimento = vencBr;
+              alterou = true;
+            }
+            if (pago && !p.paga) {
+              p.paga = true;
+              p.obsBaixa = 'Baixa Confirmada Sicredi API';
+              alterou = true;
+            }
+          } else {
+            pl.parcelas.add(ParcelaCobranca(
+              numero: idx + 1,
+              valor: valNom > 0 ? valNom : pl.valorTotal,
+              vencimento: vencBr.isNotEmpty ? vencBr : DateFormat('dd/MM/yyyy').format(DateTime.now().add(const Duration(days: 7))),
+              paga: pago,
+              linhaDigitavel: ld,
+              qrCodePix: qr,
+              nossoNumero: nn,
+              origemBoleto: 'API_SICREDI',
+              seuNumero: (b['seuNumero'] ?? '').toString(),
+            ));
+            alterou = true;
+          }
+        }
+
+        if (alterou) {
+          final novaDesc = CobrancaHelper.injetarPlano((s['descricao'] ?? '').toString(), pl);
+          s['descricao'] = novaDesc;
+          final idStr = (s['id'] ?? '').toString();
+          if (!idStr.startsWith('os_') && s['id'] != null) {
+            try {
+              final idReal = int.tryParse(idStr) ?? s['id'];
+              await supabase.from('servicos').update({'descricao': novaDesc}).eq('id', idReal).timeout(const Duration(seconds: 5));
+            } catch (_) {}
+          }
+        }
       }
     } catch (_) {
-      final loc = await ServicoLicencaBugs.lerCacheTabelaLocal('servicos');
-      if (mounted) {
-        setState(() {
-          _servicos = loc;
-          _carregando = false;
-        });
+    } finally {
+      if (mounted) setState(() => _sincronizandoSicredi = false);
+    }
+  }
+
+  Future<void> _carregarDados({bool recuperarSicredi = false}) async {
+    setState(() => _carregando = true);
+    List<Map<String, dynamic>> carregados = [];
+    try {
+      if (_modoEspecifico && widget.servicoInicial != null) {
+        final alvo = Map<String, dynamic>.from(widget.servicoInicial!);
+        final idStr = (alvo['id'] ?? '').toString();
+        if (!idStr.startsWith('os_') && alvo['id'] != null) {
+          try {
+            final idReal = int.tryParse(idStr) ?? alvo['id'];
+            final fresco = await supabase.from('servicos').select().eq('id', idReal).maybeSingle().timeout(const Duration(seconds: 6));
+            if (fresco is Map) {
+              carregados = [Map<String, dynamic>.from(fresco)];
+            }
+          } catch (_) {}
+        }
+        if (carregados.isEmpty) carregados = [alvo];
+      } else {
+        final res = await supabase.from('servicos').select().order('id', ascending: false).limit(150).timeout(const Duration(seconds: 8));
+        carregados = List<Map<String, dynamic>>.from(res as List);
       }
+    } catch (_) {
+      if (_modoEspecifico && widget.servicoInicial != null) {
+        carregados = [Map<String, dynamic>.from(widget.servicoInicial!)];
+      } else {
+        carregados = await ServicoLicencaBugs.lerCacheTabelaLocal('servicos');
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _servicos = carregados;
+        _carregando = false;
+      });
+    }
+
+    if (recuperarSicredi && carregados.isNotEmpty) {
+      await _recuperarBoletosFaltantesSicredi(carregados);
+      if (mounted) setState(() {});
     }
   }
 
@@ -5763,7 +5942,22 @@ class _TelaCancelamentosFiscaisBancariosState extends State<TelaCancelamentosFis
     return m != null ? (m.group(1) ?? '') : '';
   }
 
-  Future<void> _dialogCancelarNF(Map<String, dynamic>? servico, PlanoCobranca? plano) async {
+  bool _bateComFiltroEspecifico(Map<String, dynamic> s, PlanoCobranca pl) {
+    if (!_modoEspecifico) return true;
+    if (widget.servicoInicial != null && s['id'] != null && widget.servicoInicial!['id'] != null) {
+      if (s['id'].toString() == widget.servicoInicial!['id'].toString()) return true;
+    }
+    final osFiltro = (widget.filtroNumeroOS ?? '').replaceAll(RegExp(r'[^0-9]'), '').trim();
+    final osItem = _extrairOS(s).replaceAll(RegExp(r'[^0-9]'), '').trim();
+    if (osFiltro.isNotEmpty && osItem.isNotEmpty && osFiltro == osItem) return true;
+
+    final nfFiltro = (widget.filtroNumeroNota ?? '').trim();
+    if (nfFiltro.isNotEmpty && (pl.numeroNota.trim() == nfFiltro || pl.notaIdApi.trim() == nfFiltro)) return true;
+
+    return false;
+  }
+
+    Future<void> _dialogCancelarNF(Map<String, dynamic>? servico, PlanoCobranca? plano) async {
     final cfg = await ServicoFiscalBancario.carregarConfig();
     final idCtrl = TextEditingController(text: plano?.notaIdApi ?? '');
     final motivoCtrl = TextEditingController(text: 'Erro nos dados da emissao original');
@@ -5968,6 +6162,8 @@ class _TelaCancelamentosFiscaisBancariosState extends State<TelaCancelamentosFis
     for (final s in _servicos) {
       final pl = CobrancaHelper.extrairPlano((s['descricao'] ?? '').toString());
       if (pl == null) continue;
+      if (!_bateComFiltroEspecifico(s, pl)) continue;
+
       final cli = (s['cliente'] ?? '').toString().toLowerCase();
       final os = _extrairOS(s).toLowerCase();
       if (_busca.isNotEmpty && !cli.contains(_busca) && !os.contains(_busca) && !pl.numeroNota.toLowerCase().contains(_busca)) {
@@ -5983,18 +6179,38 @@ class _TelaCancelamentosFiscaisBancariosState extends State<TelaCancelamentosFis
       }
     }
 
+    final String tituloTela = _modoEspecifico
+        ? 'NF & Boleto • O.S. #${(widget.filtroNumeroOS ?? "").isNotEmpty ? widget.filtroNumeroOS : _extrairOS(widget.servicoInicial ?? {})}'
+        : 'Cancelamentos NF & Boletos';
+
     return Scaffold(
       backgroundColor: corFundoApp,
       appBar: AppBar(
         backgroundColor: corCardFundo,
-        title: const Text('Cancelamentos NF & Boletos', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+        title: Text(tituloTela, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.bold)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_ios_new, color: corCianoEletrico, size: 18), onPressed: () => Navigator.pop(context)),
         actions: [
-          IconButton(icon: const Icon(Icons.refresh_rounded, color: corCianoEletrico), onPressed: _carregarDados),
+          IconButton(
+            tooltip: 'Sincronizar NFs e Boletos na API Sicredi',
+            icon: _sincronizandoSicredi
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.orangeAccent, strokeWidth: 2))
+                : const Icon(Icons.sync_rounded, color: corCianoEletrico),
+            onPressed: _sincronizandoSicredi ? null : () => _carregarDados(recuperarSicredi: true),
+          ),
         ],
       ),
       body: Column(
         children: [
+          if (_sincronizandoSicredi)
+            Container(
+              width: double.infinity,
+              color: Colors.orangeAccent.withOpacity(0.15),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              child: const Text(
+                '🔎 Consultando API Sicredi para sincronizar boletos vinculados às NFs...',
+                style: TextStyle(color: Colors.orangeAccent, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
           if (_processando) const LinearProgressIndicator(color: Colors.redAccent),
           // 2 BOTÕES SUPERIORES DE SELEÇÃO
           Padding(
@@ -6038,7 +6254,7 @@ class _TelaCancelamentosFiscaisBancariosState extends State<TelaCancelamentosFis
               onChanged: (v) => setState(() => _busca = v.trim().toLowerCase()),
             ),
           ),
-          if (_abaIdx == 0)
+          if (_abaIdx == 0 && !_modoEspecifico)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: SizedBox(

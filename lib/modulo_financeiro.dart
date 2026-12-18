@@ -3011,7 +3011,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     String formaPagamento = 'Boleto Parcelado';
     bool recebidoNaHora = false;
     DateTime vencAVista = hoje.add(const Duration(days: 7));
-    DateTime primeiroVencBoleto = hoje.add(const Duration(days: 30));
+    DateTime? primeiroVencBoleto;
 
     final planoJaSalvo = CobrancaHelper.extrairPlano((servico['descricao'] ?? '').toString());
     final cliCadInit = _buscarClienteDoServico(servico);
@@ -3055,6 +3055,11 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
         if (p.qrCodePix.isNotEmpty) pixSicrediGerados[p.numero] = p.qrCodePix;
         if (p.nossoNumero.isNotEmpty) nossoNumSicrediGerados[p.numero] = p.nossoNumero;
       }
+      if (linhasSicrediGeradas.isNotEmpty || nossoNumSicrediGerados.isNotEmpty) {
+        try {
+          primeiroVencBoleto = fmtData.parseStrict(planoJaSalvo.parcelas.first.vencimento.trim());
+        } catch (_) {}
+      }
     }
     final Map<int, Uint8List> boletosPdfCache = {};
     String notaIdApiRet = planoJaSalvo?.notaIdApi ?? '';
@@ -3064,6 +3069,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
     Uint8List? xmlBytesRet;
     bool desbloquearReemissaoNF = false;
     bool buscandoHistoricoNotaas = false;
+    bool buscandoHistoricoSicredi = false;
     bool salvando = false;
 
     Future<void> salvarVinculoNotaImediato({List<ParcelaCobranca>? parcelasOverride}) async {
@@ -3073,7 +3079,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
             ? parcelasOverride
             : ((planoJaSalvo != null && planoJaSalvo.parcelas.isNotEmpty)
                 ? planoJaSalvo.parcelas
-                : [ParcelaCobranca(numero: 1, valor: vTotTmp, vencimento: fmtData.format(vencAVista))]);
+                : (formaPagamento == 'Boleto Parcelado' ? <ParcelaCobranca>[] : [ParcelaCobranca(numero: 1, valor: vTotTmp, vencimento: fmtData.format(vencAVista))]));
         final plAuto = PlanoCobranca(
           tipoDoc: tipoDoc,
           numeroNota: notaCtrl.text.trim(),
@@ -3136,11 +3142,12 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
           final int intervaloP = int.tryParse(intervaloDiasCtrl.text.trim()) ?? 30;
           final bool intervaloValido = intervaloP >= 1 && intervaloP <= 90;
 
-          final List<ParcelaCobranca> previewParcelas = (formaPagamento == 'Boleto Parcelado' && vAParcelar > 0 && qtdP >= 1 && intervaloValido)
+          final DateTime? vencBoletoAtual = primeiroVencBoleto;
+          final List<ParcelaCobranca> previewParcelas = (formaPagamento == 'Boleto Parcelado' && vencBoletoAtual != null && vAParcelar > 0 && qtdP >= 1 && intervaloValido)
               ? CobrancaHelper.gerarParcelas(
                   valorAParcelar: vAParcelar,
                   qtdParcelas: qtdP,
-                  primeiroVencimento: primeiroVencBoleto,
+                  primeiroVencimento: vencBoletoAtual,
                   intervaloDias: intervaloP,
                 )
               : [];
@@ -3551,18 +3558,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                 ),
                                               ),
                                             );
-                                            if (true) {
-                                              _abrirCentralEnvioDownloadNFSe(
-                                                servico: servico,
-                                                numeroNota: ret.numeroDocumento,
-                                                pdfUrl: ret.pdfUrl,
-                                                xmlUrl: ret.xmlUrl,
-                                                pdfBytesCache: ret.pdfBytes,
-                                                xmlBytesCache: ret.xmlBytes,
-                                                parcelasOverride: previewParcelas,
-                                                boletosPdfCache: boletosPdfCache,
-                                              );
-                                            }
+
                                           }
                                                 } else {
                                                   if (ctx.mounted) {
@@ -3598,34 +3594,6 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                               },
                             ),
                           ],
-                        ),
-                      ),
-                    ],
-                    if (notaPdfUrlRet.isNotEmpty || notaXmlUrlRet.isNotEmpty || pdfBytesRet != null || boletosPdfCache.isNotEmpty || linhasSicrediGeradas.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(side: const BorderSide(color: corVerdeWhats), foregroundColor: corVerdeWhats, visualDensity: VisualDensity.compact),
-                          icon: const Icon(Icons.share_rounded, size: 15),
-                          label: Text(
-                            (notaPdfUrlRet.isNotEmpty || pdfBytesRet != null) && (boletosPdfCache.isNotEmpty || linhasSicrediGeradas.isNotEmpty)
-                                ? '📤 Enviar / Baixar NF ${notaCtrl.text} + Boleto(s)'
-                                : ((boletosPdfCache.isNotEmpty || linhasSicrediGeradas.isNotEmpty)
-                                    ? '📤 Enviar / Baixar Boleto(s) Sicredi'
-                                    : '📤 Enviar / Baixar DANFSe & XML (NF ${notaCtrl.text})'),
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                          onPressed: () => _abrirCentralEnvioDownloadNFSe(
-                            servico: servico,
-                            numeroNota: notaCtrl.text.trim(),
-                            pdfUrl: notaPdfUrlRet,
-                            xmlUrl: notaXmlUrlRet,
-                            pdfBytesCache: pdfBytesRet,
-                            xmlBytesCache: xmlBytesRet,
-                            parcelasOverride: previewParcelas,
-                            boletosPdfCache: boletosPdfCache,
-                          ),
                         ),
                       ),
                     ],
@@ -3751,7 +3719,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                 ),
                                                 trailing: ElevatedButton(
                                                   style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white, visualDensity: VisualDensity.compact),
-                                                  child: const Text('Vincular & Abrir', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                                  child: const Text('Vincular Nota', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                                   onPressed: () async {
                                                     Navigator.pop(hCtx);
                                                     setM(() {
@@ -3763,13 +3731,8 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                                     });
                                                     await salvarVinculoNotaImediato();
                                                     if (ctx.mounted) {
-                                                      _abrirCentralEnvioDownloadNFSe(
-                                                        servico: servico,
-                                                        numeroNota: nDoc,
-                                                        pdfUrl: notaPdfUrlRet,
-                                                        xmlUrl: notaXmlUrlRet,
-                                                        parcelasOverride: previewParcelas,
-                                                        boletosPdfCache: boletosPdfCache,
+                                                      ScaffoldMessenger.of(ctx).showSnackBar(
+                                                        SnackBar(backgroundColor: corVerdeWhats, content: Text('✅ NFS-e Nº $nDoc vinculada! Emita o boleto abaixo ou clique em Enviar Documentos.')),
                                                       );
                                                     }
                                                   },
@@ -3807,7 +3770,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                           ),
                           title: Text(
                             formaPagamento == 'Boleto Parcelado'
-                                ? '🏦 Boleto Sicredi (${qtdP}x • 1º Venc: ${fmtData.format(primeiroVencBoleto)})'
+                                ? (vencBoletoAtual != null ? '🏦 Boleto Sicredi (${qtdP}x • 1º Venc: ${fmtData.format(vencBoletoAtual)})' : '🏦 Boleto Sicredi (${qtdP}x • Selecione o 1º Vencimento *)')
                                 : '💵 À Vista Dinheiro/Pix (A Receber • Baixa Manual)',
                             style: TextStyle(
                               fontSize: 12,
@@ -3888,7 +3851,7 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                       onTap: () async {
                                         final esc = await showDatePicker(
                                           context: ctx,
-                                          initialDate: primeiroVencBoleto,
+                                          initialDate: vencBoletoAtual ?? hoje.add(const Duration(days: 1)),
                                           firstDate: hoje,
                                           lastDate: DateTime(2035),
                                         );
@@ -3896,13 +3859,28 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                                       },
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                        decoration: BoxDecoration(color: const Color(0xFF0E1A2B), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.orangeAccent.withOpacity(0.5))),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF0E1A2B),
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(color: (vencBoletoAtual == null ? Colors.redAccent : Colors.orangeAccent).withOpacity(0.7)),
+                                        ),
                                         child: Row(
                                           children: [
-                                            const Icon(Icons.event, color: Colors.orangeAccent, size: 16),
+                                            Icon(Icons.event, color: vencBoletoAtual == null ? Colors.redAccent : Colors.orangeAccent, size: 16),
                                             const SizedBox(width: 8),
-                                            Expanded(child: Text("1º Vencimento do Boleto: ${fmtData.format(primeiroVencBoleto)}", style: const TextStyle(color: Colors.orangeAccent, fontSize: 12, fontWeight: FontWeight.bold))),
-                                            const Text('Alterar Data', style: TextStyle(color: corCianoSuave, fontSize: 10)),
+                                            Expanded(
+                                              child: Text(
+                                                vencBoletoAtual == null
+                                                    ? '1º Vencimento do Boleto: Selecione a data obrigatória *'
+                                                    : '1º Vencimento do Boleto: ${fmtData.format(vencBoletoAtual)}',
+                                                style: TextStyle(
+                                                  color: vencBoletoAtual == null ? Colors.amberAccent : Colors.orangeAccent,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                            Text(vencBoletoAtual == null ? 'Selecionar *' : 'Alterar Data', style: const TextStyle(color: corCianoSuave, fontSize: 10)),
                                           ],
                                         ),
                                       ),
@@ -3936,157 +3914,339 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                     ],
                     const SizedBox(height: 10),
                     // BOTÃO DEDICADO DE EMISSÃO DE BOLETO SICREDI SEMPRE VISÍVEL
-                    if (formaPagamento == 'Boleto Parcelado')
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.orangeAccent,
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                        ),
-                        icon: transmitindoSicredi
-                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
-                            : const Icon(Icons.account_balance_rounded, size: 17),
-                        label: Text(
-                          formaPagamento == 'Boleto Parcelado'
-                              ? '🏦 Emitir Boleto(s) de Produção Sicredi (${previewParcelas.length}x)'
-                              : '🏦 Mudar p/ Boleto e Emitir no Sicredi (1x À Vista)',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                        onPressed: transmitindoSicredi
-                            ? null
-                            : () async {
-                                if (formaPagamento != 'Boleto Parcelado') {
-                                  setM(() {
-                                    formaPagamento = 'Boleto Parcelado';
-                                    qtdParcelasCtrl.text = '1';
-                                    primeiroVencBoleto = vencAVista;
-                                  });
-                                }
-                                final parcelasParaEmitir = (formaPagamento == 'Boleto Parcelado' && previewParcelas.isNotEmpty)
-                                    ? previewParcelas
-                                    : CobrancaHelper.gerarParcelas(
-                                        valorAParcelar: vAParcelar > 0 ? vAParcelar : vTotal,
-                                        qtdParcelas: qtdP >= 1 ? qtdP : 1,
-                                        primeiroVencimento: primeiroVencBoleto,
-                                        intervaloDias: intervaloP >= 1 ? intervaloP : 30,
-                                      );
+                    if (formaPagamento == 'Boleto Parcelado') ...[
+                      Builder(
+                        builder: (_) {
+                          final bool todosBoletosEmitidos = previewParcelas.isNotEmpty &&
+                              previewParcelas.every((p) => p.nossoNumero.trim().isNotEmpty || p.linhaDigitavel.trim().isNotEmpty);
+                          return Column(
+                            children: [
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: todosBoletosEmitidos ? Colors.grey.shade800 : Colors.orangeAccent,
+                                    foregroundColor: todosBoletosEmitidos ? Colors.white70 : Colors.black,
+                                    disabledBackgroundColor: const Color(0xFF1B2838),
+                                    disabledForegroundColor: corVerdeWhats,
+                                    padding: const EdgeInsets.symmetric(vertical: 11),
+                                  ),
+                                  icon: transmitindoSicredi
+                                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
+                                      : Icon(todosBoletosEmitidos ? Icons.lock_rounded : Icons.account_balance_rounded, size: 17),
+                                  label: Text(
+                                    todosBoletosEmitidos
+                                        ? '🔒 Boleto(s) Sicredi já emitido(s) nesta O.S. (${previewParcelas.length}x)'
+                                        : (vencBoletoAtual == null
+                                            ? '🏦 Selecione o 1º Vencimento p/ Emitir Boleto (${qtdP}x)'
+                                            : '🏦 Emitir Boleto(s) de Produção Sicredi (${previewParcelas.length}x)'),
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                  ),
+                                  onPressed: (transmitindoSicredi || todosBoletosEmitidos)
+                                      ? null
+                                      : () async {
+                                          final DateTime? vencSel = primeiroVencBoleto;
+                                          if (vencSel == null) {
+                                            ScaffoldMessenger.of(ctx).showSnackBar(
+                                              const SnackBar(
+                                                backgroundColor: Colors.redAccent,
+                                                content: Text('⚠️ Preencha obrigatoriamente a data do 1º Vencimento do Boleto antes de emitir!'),
+                                              ),
+                                            );
+                                            return;
+                                          }
+                                          final parcelasParaEmitir = previewParcelas.isNotEmpty
+                                              ? previewParcelas
+                                              : CobrancaHelper.gerarParcelas(
+                                                  valorAParcelar: vAParcelar > 0 ? vAParcelar : vTotal,
+                                                  qtdParcelas: qtdP >= 1 ? qtdP : 1,
+                                                  primeiroVencimento: vencSel,
+                                                  intervaloDias: intervaloP >= 1 ? intervaloP : 30,
+                                                );
 
-                                setM(() => transmitindoSicredi = true);
-                                String ultimoRetorno = '';
-                                int registrados = 0;
+                                          setM(() => transmitindoSicredi = true);
+                                          String ultimoRetorno = '';
+                                          int registrados = 0;
 
-                                String cidBol = 'Itapema';
-                                String ufBol = 'SC';
-                                final cidBrutaB = cidTomadorCtrl.text.trim();
-                                if (cidBrutaB.contains('-')) {
-                                  final sp = cidBrutaB.split('-');
-                                  cidBol = sp[0].trim();
-                                  if (sp[1].trim().length == 2) ufBol = sp[1].trim().toUpperCase();
-                                } else if (cidBrutaB.contains('/')) {
-                                  final sp = cidBrutaB.split('/');
-                                  cidBol = sp[0].trim();
-                                  if (sp[1].trim().length == 2) ufBol = sp[1].trim().toUpperCase();
-                                } else if (cidBrutaB.isNotEmpty) {
-                                  cidBol = cidBrutaB;
-                                }
-                                final String cepBol = cepTomadorCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
-                                final String endBol = endTomadorCtrl.text.trim().isNotEmpty ? endTomadorCtrl.text.trim() : (servico['endereco'] ?? 'Centro').toString();
+                                          String cidBol = 'Itapema';
+                                          String ufBol = 'SC';
+                                          final cidBrutaB = cidTomadorCtrl.text.trim();
+                                          if (cidBrutaB.contains('-')) {
+                                            final sp = cidBrutaB.split('-');
+                                            cidBol = sp[0].trim();
+                                            if (sp[1].trim().length == 2) ufBol = sp[1].trim().toUpperCase();
+                                          } else if (cidBrutaB.contains('/')) {
+                                            final sp = cidBrutaB.split('/');
+                                            cidBol = sp[0].trim();
+                                            if (sp[1].trim().length == 2) ufBol = sp[1].trim().toUpperCase();
+                                          } else if (cidBrutaB.isNotEmpty) {
+                                            cidBol = cidBrutaB;
+                                          }
+                                          final String cepBol = cepTomadorCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+                                          final String endBol = endTomadorCtrl.text.trim().isNotEmpty ? endTomadorCtrl.text.trim() : (servico['endereco'] ?? 'Centro').toString();
 
-                                for (final p in parcelasParaEmitir) {
-                                  // Protecao anti-duplicidade: nunca reemitir parcela que ja possui Nosso Numero ou Linha Digitavel
-                                  if (p.nossoNumero.trim().isNotEmpty || p.linhaDigitavel.trim().isNotEmpty) {
-                                    p.origemBoleto = 'API_SICREDI';
-                                    registrados++;
-                                    continue;
-                                  }
+                                          for (final p in parcelasParaEmitir) {
+                                            if (p.nossoNumero.trim().isNotEmpty || p.linhaDigitavel.trim().isNotEmpty) {
+                                              p.origemBoleto = 'API_SICREDI';
+                                              registrados++;
+                                              continue;
+                                            }
 
-                                  DateTime dtVenc = primeiroVencBoleto;
-                                  try { dtVenc = fmtData.parseStrict(p.vencimento); } catch (_) {}
-                                  final seuNumGerado = notaCtrl.text.trim().isNotEmpty && notaCtrl.text.trim().length <= 8
-                                      ? (parcelasParaEmitir.length == 1 ? 'nf${notaCtrl.text.trim()}' : 'nf${notaCtrl.text.trim()}-${p.numero}')
-                                      : '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}';
+                                            DateTime dtVenc = vencSel;
+                                            try { dtVenc = fmtData.parseStrict(p.vencimento); } catch (_) {}
+                                            final seuNumGerado = notaCtrl.text.trim().isNotEmpty && notaCtrl.text.trim().length <= 8
+                                                ? (parcelasParaEmitir.length == 1 ? 'nf${notaCtrl.text.trim()}' : 'nf${notaCtrl.text.trim()}-${p.numero}')
+                                                : '${numOS.replaceAll(RegExp(r'[^0-9]'), '')}P${p.numero}';
 
-                                  final retB = await ServicoFiscalBancario.emitirBoletoSicrediOficial(
-                                    cfg: cfgFiscal,
-                                    clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
-                                    clienteDoc: cpfCtrl.text.trim(),
-                                    clienteEndereco: endBol,
-                                    clienteCidade: cidBol,
-                                    clienteUf: ufBol,
-                                    clienteCep: cepBol,
-                                    valor: p.valor,
-                                    vencimentoIso: fmtIso.format(dtVenc),
-                                    seuNumero: seuNumGerado,
-                                  );
-                                  ultimoRetorno = retB.mensagem;
-                                  if (retB.sucesso) {
-                                    registrados++;
-                                    p.origemBoleto = 'API_SICREDI';
-                                    p.seuNumero = seuNumGerado;
-                                    p.situacaoBancaria = 'EM_ABERTO';
-                                    p.ultimaConsultaApi = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
-                                    p.erroUltimaConsulta = '';
-                                    p.linhaDigitavel = retB.codigoBarrasOuLinha;
-                                    p.qrCodePix = retB.qrCodePix;
-                                    p.nossoNumero = retB.numeroDocumento;
-                                    p.registrarEvento('Boleto emitido oficialmente via API Sicredi (NN ${p.nossoNumero})');
-                                    linhasSicrediGeradas[p.numero] = retB.codigoBarrasOuLinha;
-                                    if (retB.qrCodePix.isNotEmpty) pixSicrediGerados[p.numero] = retB.qrCodePix;
-                                    if (retB.numeroDocumento.isNotEmpty) nossoNumSicrediGerados[p.numero] = retB.numeroDocumento;
-                                    if (retB.pdfBytes != null && retB.pdfBytes!.isNotEmpty) {
-                                      boletosPdfCache[p.numero] = retB.pdfBytes!;
-                                    }
-                                  } else {
-                                    p.erroUltimaConsulta = retB.mensagem;
-                                    p.registrarEvento('Falha na emissão API Sicredi: ${retB.mensagem}');
-                                    break;
-                                  }
-                                }
-                                                                setM(() => transmitindoSicredi = false);
-                                if (registrados > 0) {
-                                  await salvarVinculoNotaImediato(parcelasOverride: parcelasParaEmitir);
-                                }
-                                if (ctx.mounted) {
-                                  showDialog(
-                                    context: ctx,
-                                    builder: (bCtx) => AlertDialog(
-                                      backgroundColor: corCardFundo,
-                                      title: Text(
-                                        registrados > 0 ? '✅ Boleto(s) Sicredi Emitido(s) ($registrados/${parcelasParaEmitir.length})' : '⚠️ Retorno API Sicredi',
-                                        style: TextStyle(color: registrados > 0 ? corVerdeWhats : Colors.orangeAccent, fontSize: 14.5, fontWeight: FontWeight.bold),
-                                      ),
-                                      content: SelectableText(ultimoRetorno, style: const TextStyle(color: corTextoClaro, fontSize: 12)),
-                                      actions: [
-                                        TextButton(onPressed: () => Navigator.pop(bCtx), child: const Text('Fechar', style: TextStyle(color: Colors.grey))),
-                                        if (registrados > 0)
-                                          ElevatedButton.icon(
-                                            style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
-                                            icon: const Icon(Icons.share_rounded, size: 15),
-                                            label: const Text('📤 Enviar / Baixar NF + Boleto(s)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                            onPressed: () {
-                                              Navigator.pop(bCtx);
-                                              if (ctx.mounted) Navigator.pop(ctx);
-                                              _carregarOfflineEOrcamentos();
-                                              _abrirCentralEnvioDownloadNFSe(
-                                                servico: servico,
-                                                numeroNota: notaCtrl.text.trim(),
-                                                pdfUrl: notaPdfUrlRet,
-                                                xmlUrl: notaXmlUrlRet,
-                                                pdfBytesCache: pdfBytesRet,
-                                                xmlBytesCache: xmlBytesRet,
-                                                parcelasOverride: parcelasParaEmitir,
-                                                boletosPdfCache: boletosPdfCache,
+                                            final retB = await ServicoFiscalBancario.emitirBoletoSicrediOficial(
+                                              cfg: cfgFiscal,
+                                              clienteNome: (servico['cliente'] ?? 'Cliente').toString(),
+                                              clienteDoc: cpfCtrl.text.trim(),
+                                              clienteEndereco: endBol,
+                                              clienteCidade: cidBol,
+                                              clienteUf: ufBol,
+                                              clienteCep: cepBol,
+                                              valor: p.valor,
+                                              vencimentoIso: fmtIso.format(dtVenc),
+                                              seuNumero: seuNumGerado,
+                                            );
+                                            ultimoRetorno = retB.mensagem;
+                                            if (retB.sucesso) {
+                                              registrados++;
+                                              p.origemBoleto = 'API_SICREDI';
+                                              p.seuNumero = seuNumGerado;
+                                              p.situacaoBancaria = 'EM_ABERTO';
+                                              p.ultimaConsultaApi = DateFormat('dd/MM/yyyy HH:mm').format(DateTime.now());
+                                              p.erroUltimaConsulta = '';
+                                              p.linhaDigitavel = retB.codigoBarrasOuLinha;
+                                              p.qrCodePix = retB.qrCodePix;
+                                              p.nossoNumero = retB.numeroDocumento;
+                                              p.registrarEvento('Boleto emitido oficialmente via API Sicredi (NN ${p.nossoNumero})');
+                                              linhasSicrediGeradas[p.numero] = retB.codigoBarrasOuLinha;
+                                              if (retB.qrCodePix.isNotEmpty) pixSicrediGerados[p.numero] = retB.qrCodePix;
+                                              if (retB.numeroDocumento.isNotEmpty) nossoNumSicrediGerados[p.numero] = retB.numeroDocumento;
+                                              if (retB.pdfBytes != null && retB.pdfBytes!.isNotEmpty) {
+                                                boletosPdfCache[p.numero] = retB.pdfBytes!;
+                                              }
+                                            } else {
+                                              p.erroUltimaConsulta = retB.mensagem;
+                                              p.registrarEvento('Falha na emissão API Sicredi: ${retB.mensagem}');
+                                              break;
+                                            }
+                                          }
+                                          setM(() => transmitindoSicredi = false);
+                                          if (registrados > 0) {
+                                            await salvarVinculoNotaImediato(parcelasOverride: parcelasParaEmitir);
+                                          }
+                                          if (ctx.mounted) {
+                                            showDialog(
+                                              context: ctx,
+                                              builder: (bCtx) => AlertDialog(
+                                                backgroundColor: corCardFundo,
+                                                title: Text(
+                                                  registrados > 0 ? '✅ Boleto(s) Sicredi Emitido(s) ($registrados/${parcelasParaEmitir.length})' : '⚠️ Retorno API Sicredi',
+                                                  style: TextStyle(color: registrados > 0 ? corVerdeWhats : Colors.orangeAccent, fontSize: 14.5, fontWeight: FontWeight.bold),
+                                                ),
+                                                content: SelectableText(ultimoRetorno, style: const TextStyle(color: corTextoClaro, fontSize: 12)),
+                                                actions: [
+                                                  TextButton(onPressed: () => Navigator.pop(bCtx), child: const Text('Fechar', style: TextStyle(color: Colors.grey))),
+                                                  if (registrados > 0)
+                                                    ElevatedButton.icon(
+                                                      style: ElevatedButton.styleFrom(backgroundColor: corVerdeWhats, foregroundColor: Colors.white),
+                                                      icon: const Icon(Icons.share_rounded, size: 15),
+                                                      label: const Text('📤 Enviar / Baixar Documentos', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                                      onPressed: () {
+                                                        Navigator.pop(bCtx);
+                                                        if (ctx.mounted) Navigator.pop(ctx);
+                                                        _carregarOfflineEOrcamentos();
+                                                        _abrirCentralEnvioDownloadNFSe(
+                                                          servico: servico,
+                                                          numeroNota: notaCtrl.text.trim(),
+                                                          pdfUrl: notaPdfUrlRet,
+                                                          xmlUrl: notaXmlUrlRet,
+                                                          pdfBytesCache: pdfBytesRet,
+                                                          xmlBytesCache: xmlBytesRet,
+                                                          parcelasOverride: parcelasParaEmitir,
+                                                          boletosPdfCache: boletosPdfCache,
+                                                        );
+                                                      },
+                                                    ),
+                                                ],
+                                              ),
+                                            );
+                                          }
+                                        },
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    side: const BorderSide(color: corCianoEletrico),
+                                    foregroundColor: corCianoEletrico,
+                                    padding: const EdgeInsets.symmetric(vertical: 9),
+                                  ),
+                                  icon: buscandoHistoricoSicredi
+                                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: corCianoEletrico))
+                                      : const Icon(Icons.history_rounded, size: 16),
+                                  label: Text(
+                                    buscandoHistoricoSicredi ? 'Consultando API Sicredi...' : '🔎 Recuperar Boleto já Emitido no Sicredi',
+                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                                  ),
+                                  onPressed: buscandoHistoricoSicredi
+                                      ? null
+                                      : () async {
+                                          setM(() => buscandoHistoricoSicredi = true);
+                                          String nfBusca = notaCtrl.text.trim();
+                                          if ((nfBusca.isEmpty || nfBusca.length >= 25) && cfgFiscal.temApiFiscal) {
+                                            try {
+                                              final recs = await ServicoFiscalBancario.listarNotasRecentesNotaas(cfgFiscal);
+                                              for (final n in recs) {
+                                                if ((n['id'] ?? '').toString() == notaIdApiRet || (n['id'] ?? '').toString() == nfBusca) {
+                                                  final numR = (n['numero'] ?? '').toString().trim();
+                                                  if (numR.isNotEmpty && numR.length < 20) {
+                                                    nfBusca = numR;
+                                                    notaCtrl.text = numR;
+                                                  }
+                                                  break;
+                                                }
+                                              }
+                                            } catch (_) {}
+                                          }
+                                          final achados = await ServicoFiscalBancario.recuperarBoletosOSNoSicredi(
+                                            cfg: cfgFiscal,
+                                            numeroNota: nfBusca,
+                                            numeroOS: numOS,
+                                            maxParcelas: qtdP >= 1 ? qtdP : 3,
+                                          );
+                                          if (achados.isEmpty) {
+                                            setM(() => buscandoHistoricoSicredi = false);
+                                            if (ctx.mounted) {
+                                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                                const SnackBar(backgroundColor: Colors.amber, content: Text('ℹ️ Nenhum boleto encontrado na API Sicredi para esta O.S./NF.')),
                                               );
-                                            },
-                                          ),
-                                      ],
-                                    ),
-                                  );
-                                }
-                              },
+                                            }
+                                            return;
+                                          }
+
+                                          final List<ParcelaCobranca> parcsRec = [];
+                                          DateTime? dtPrim;
+                                          for (int idx = 0; idx < achados.length; idx++) {
+                                            final b = achados[idx];
+                                            final nn = (b['nossoNumero'] ?? '').toString().trim();
+                                            final ld = (b['linhaDigitavel'] ?? '').toString().trim();
+                                            final qr = (b['qrCode'] ?? '').toString().trim();
+                                            final vencBr = (b['vencimentoBr'] ?? '').toString().trim();
+                                            final valNom = (b['valorNominal'] is num) ? (b['valorNominal'] as num).toDouble() : vTotal;
+                                            final bool pago = b['pago'] == true;
+                                            if (idx == 0 && vencBr.isNotEmpty) {
+                                              try { dtPrim = fmtData.parseStrict(vencBr); } catch (_) {}
+                                            }
+                                            final numP = idx + 1;
+                                            if (ld.isNotEmpty) {
+                                              linhasSicrediGeradas[numP] = ld;
+                                              try {
+                                                final pdfB = await ServicoFiscalBancario.baixarPdfBoletoSicredi(cfgFiscal, ld);
+                                                if (pdfB != null && pdfB.isNotEmpty) boletosPdfCache[numP] = pdfB;
+                                              } catch (_) {}
+                                            }
+                                            if (qr.isNotEmpty) pixSicrediGerados[numP] = qr;
+                                            if (nn.isNotEmpty) nossoNumSicrediGerados[numP] = nn;
+                                            parcsRec.add(ParcelaCobranca(
+                                              numero: numP,
+                                              valor: valNom > 0 ? valNom : vTotal,
+                                              vencimento: vencBr.isNotEmpty ? vencBr : fmtData.format(hoje),
+                                              paga: pago,
+                                              obsBaixa: pago ? 'Baixa Confirmada Sicredi API' : '',
+                                              linhaDigitavel: ld,
+                                              qrCodePix: qr,
+                                              nossoNumero: nn,
+                                              origemBoleto: 'API_SICREDI',
+                                              seuNumero: (b['seuNumero'] ?? '').toString(),
+                                            ));
+                                          }
+
+                                          setM(() {
+                                            buscandoHistoricoSicredi = false;
+                                            qtdParcelasCtrl.text = parcsRec.length.toString();
+                                            if (dtPrim != null) primeiroVencBoleto = dtPrim;
+                                          });
+                                          await salvarVinculoNotaImediato(parcelasOverride: parcsRec);
+
+                                          if (ctx.mounted) {
+                                            showDialog(
+                                              context: ctx,
+                                              builder: (rCtx) => AlertDialog(
+                                                backgroundColor: corCardFundo,
+                                                title: const Text('✅ Boleto(s) Recuperado(s) do Sicredi!', style: TextStyle(color: corVerdeWhats, fontSize: 14.5, fontWeight: FontWeight.bold)),
+                                                content: Text(
+                                                  parcsRec.map((p) => 'Parcela ${p.numero}/${parcsRec.length} • NN ${p.nossoNumero} • Venc: ${p.vencimento} • ${moeda.format(p.valor)}').join('\n'),
+                                                  style: const TextStyle(color: corTextoClaro, fontSize: 12),
+                                                ),
+                                                actions: [TextButton(onPressed: () => Navigator.pop(rCtx), child: const Text('OK', style: TextStyle(color: corCianoEletrico)))],
+                                              ),
+                                            );
+                                          }
+                                        },
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
+                    ],
+                    // BOTAO UNIFICADO DE ENVIO (FUNCIONA PARA 1 DOCUMENTO OU OS 2 JUNTOS SEM TRAVAR!)
+                    Builder(
+                      builder: (_) {
+                        final bool temNotaParaEnviar = notaCtrl.text.trim().isNotEmpty ||
+                            notaIdApiRet.isNotEmpty ||
+                            notaPdfUrlRet.isNotEmpty ||
+                            notaXmlUrlRet.isNotEmpty ||
+                            pdfBytesRet != null;
+                        final bool temBoletoParaEnviar = boletosPdfCache.isNotEmpty ||
+                            linhasSicrediGeradas.isNotEmpty ||
+                            nossoNumSicrediGerados.isNotEmpty ||
+                            previewParcelas.any((p) => p.linhaDigitavel.trim().isNotEmpty || p.nossoNumero.trim().isNotEmpty);
+
+                        if (!temNotaParaEnviar && !temBoletoParaEnviar) return const SizedBox.shrink();
+
+                        final String rotuloEnvio = (temNotaParaEnviar && temBoletoParaEnviar)
+                            ? '📤 Enviar NF ${notaCtrl.text} + Boleto(s) Juntos (E-mail / WhatsApp)'
+                            : (temBoletoParaEnviar
+                                ? '📤 Enviar Boleto(s) Sicredi (E-mail / WhatsApp)'
+                                : '📤 Enviar Nota Fiscal ${notaCtrl.text} (E-mail / WhatsApp)');
+
+                        final List<ParcelaCobranca>? parcsEnvio = previewParcelas.isNotEmpty
+                            ? previewParcelas
+                            : ((planoJaSalvo != null && planoJaSalvo.parcelas.isNotEmpty) ? planoJaSalvo.parcelas : null);
+
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: corVerdeWhats,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                              ),
+                              icon: const Icon(Icons.send_rounded, size: 17),
+                              label: Text(rotuloEnvio, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              onPressed: () => _abrirCentralEnvioDownloadNFSe(
+                                servico: servico,
+                                numeroNota: notaCtrl.text.trim(),
+                                pdfUrl: notaPdfUrlRet,
+                                xmlUrl: notaXmlUrlRet,
+                                pdfBytesCache: pdfBytesRet,
+                                xmlBytesCache: xmlBytesRet,
+                                parcelasOverride: parcsEnvio,
+                                boletosPdfCache: boletosPdfCache,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -4115,6 +4275,12 @@ class _TelaFaturamentoState extends State<TelaFaturamento> {
                         if (tipoDoc == 'Nota Fiscal' && numNota.isEmpty) {
                           ScaffoldMessenger.of(ctx).showSnackBar(
                             const SnackBar(backgroundColor: Colors.amber, content: Text('⚠️ Informe o Nº da Nota Fiscal ou clique em Emitir NFS-e Oficial!')),
+                          );
+                          return;
+                        }
+                        if (formaPagamento == 'Boleto Parcelado' && primeiroVencBoleto == null) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(backgroundColor: Colors.redAccent, content: Text('⚠️ Preencha obrigatoriamente a data do 1º Vencimento do Boleto!')),
                           );
                           return;
                         }
